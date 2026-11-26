@@ -50,6 +50,7 @@ impl NrdApi {
         let authorization = api.authorization.clone().context("权益查询缺少账号凭据")?;
         let nonce = uuid::Uuid::new_v4().simple().to_string();
         let mut headers = api.signed_headers_with_nonce(
+            &crate::protocol::official_version::client(),
             "GET",
             PATH,
             &[],

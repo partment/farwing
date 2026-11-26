@@ -619,6 +619,12 @@ mod terminal_rpc_tests {
             tag_of(PbRpcResponsePayload::DrawResp(Default::default())),
             (23, 2)
         );
+        assert_eq!(
+            tag_of(PbRpcResponsePayload::UserEntitlementSyncRsp(
+                PbEntitlementSyncResponse { error_code: 0 }
+            )),
+            (27, 2)
+        );
     }
 
     /// The rename reply's own shape, likewise from the reference descriptor:

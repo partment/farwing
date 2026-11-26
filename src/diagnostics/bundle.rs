@@ -305,7 +305,7 @@ fn export(
         "logging": snapshot.settings,
         "dropped_logs": snapshot.dropped,
         "official_reference": {"client": official_version::REFERENCE_CLIENT, "streamer": official_version::REFERENCE_SDK},
-        "advertised_protocol": {"client": official_version::CLIENT, "streamer": official_version::SDK}
+        "advertised_protocol": {"client": official_version::client(), "streamer": official_version::SDK}
     });
     for key in ["USERNAME", "USERPROFILE", "USER", "HOME"] {
         if let Ok(value) = std::env::var(key) {
