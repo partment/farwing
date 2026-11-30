@@ -621,6 +621,9 @@ impl Active {
                 };
             mfx.__bindgen_anon_1.__bindgen_anon_1 = v::mfxInfoMFX__bindgen_ty_1__bindgen_ty_1 {
                 TargetUsage: 7,
+                // Left unset, the AV1 encoder starts a GOP every 248 frames. Send
+                // keyframes on request only, as the NVENC and AMF paths do.
+                GopPicSize: u16::MAX,
                 GopRefDist: 1,
                 GopOptFlag: 1,
                 RateControlMethod: 2,
@@ -1041,16 +1044,22 @@ fn set_rate(params: &mut v::mfxVideoParam, rate: Rate) {
     unsafe {
         let mfx = &mut params.__bindgen_anon_1.mfx;
         let peak = rate.peak.max(rate.target) / 1000;
-        let factor = peak.div_ceil(u16::MAX as u32).max(1);
+        // Taken from the ceiling so that the multiplier, and the AV1 buffer
+        // below, stay the same for every rate of one session.
+        let ceiling = rate.quality_target.bitrate.div_ceil(1000).max(peak);
+        let factor = ceiling.div_ceil(u16::MAX as u32).max(1);
         mfx.BRCParamMultiplier = factor as u16;
         let encoding = &mut mfx.__bindgen_anon_1.__bindgen_anon_1;
         encoding.__bindgen_anon_2.TargetKbps = (rate.target / 1000).div_ceil(factor).max(1) as u16;
         encoding.__bindgen_anon_3.MaxKbps = peak.div_ceil(factor) as u16;
         if mfx.CodecId == v::MFX_CODEC_AV1 as u32 {
-            encoding.BufferSizeInKB = (rate.target / rate.fps.max(1) / 8000)
-                .div_ceil(factor)
-                .max(1)
-                .min(u16::MAX as u32) as u16;
+            // The driver rejects a Reset (-14) whose VBV buffer differs from the
+            // initialized one, and raises any buffer below two average frames
+            // plus 1 KB. A buffer of one frame at the current target therefore
+            // changed with every rate, and no rate change was accepted. Size it
+            // once, for the ceiling at the slowest configured frame rate.
+            let frame = ceiling.div_ceil(rate.quality_target.fps.clamp(1, 30) * 8);
+            encoding.BufferSizeInKB = (frame * 2 + 1).div_ceil(factor).min(u16::MAX as u32) as u16;
             encoding.__bindgen_anon_1.InitialDelayInKB = 0;
         }
         mfx.FrameInfo.FrameRateExtN = rate.fps;

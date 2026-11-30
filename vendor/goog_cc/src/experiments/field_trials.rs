@@ -94,6 +94,14 @@ pub struct FieldTrials {
 
     /// WebRTC-Bwe-ReceiverLimitCapsOnly
     pub receiver_limit_caps_only: bool,
+
+    /// WebRTC-Bwe-AlrLimitedBackoff (since removed from libwebrtc). While
+    /// application limited, an overuse backs off from the previous estimate
+    /// instead of the acknowledged bitrate, which only reflects how little
+    /// the application chose to send. Unlike libwebrtc, the first overuse is
+    /// not exempt: a session starts application limited, so the exemption
+    /// sent the estimate to the floor seconds after every start.
+    pub alr_limited_backoff: bool,
 }
 
 impl Default for FieldTrials {
@@ -125,6 +133,7 @@ impl Default for FieldTrials {
             bwe_throughput_window_config: BitrateEstimatorConfig::default(),
             loss_experiment: BweLossExperiment::default(),
             receiver_limit_caps_only: false,
+            alr_limited_backoff: false,
         }
     }
 }

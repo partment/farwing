@@ -37,6 +37,10 @@ fn field_trials() -> FieldTrials {
     field_trials.safe_reset_on_route_change.enabled = false;
     field_trials.loss_based_control.enabled = false;
     field_trials.loss_based_bwe_v2.enabled = false;
+    // Not part of the UU SDK. A desktop stream is application limited almost
+    // all the time, so a path stall would cut the estimate to 0.85 x a few
+    // hundred kbps, which is the floor. Back off from the estimate instead.
+    field_trials.alr_limited_backoff = true;
     field_trials
 }
 

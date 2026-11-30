@@ -901,7 +901,8 @@ impl NetworkControllerInterface for GoogCcNetworkController {
 
         let recovered_from_overuse = result.recovered_from_overuse;
 
-        if recovered_from_overuse {
+        // A backoff taken in ALR was not measured, so ask for a probe as well.
+        if recovered_from_overuse || result.backoff_in_alr {
             self.probe_controller.set_alr_start_time_ms(alr_start_time);
             let mut probes = self.probe_controller.request_probe(report.feedback_time);
             update.probe_cluster_configs.append(&mut probes);

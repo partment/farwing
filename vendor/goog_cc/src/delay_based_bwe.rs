@@ -41,6 +41,7 @@ pub struct DelayBasedBweResult {
     pub probe: bool,
     pub target_bitrate: DataRate,
     pub recovered_from_overuse: bool,
+    pub backoff_in_alr: bool,
     pub delay_detector_state: BandwidthUsage,
 }
 
@@ -51,6 +52,7 @@ impl Default for DelayBasedBweResult {
             probe: false,
             target_bitrate: DataRate::zero(),
             recovered_from_overuse: false,
+            backoff_in_alr: false,
             delay_detector_state: BandwidthUsage::Normal,
         }
     }
@@ -84,6 +86,7 @@ pub struct DelayBasedBwe {
     rate_control: AimdRateControl,
     prev_bitrate: DataRate,
     prev_state: BandwidthUsage,
+    alr_limited_backoff: bool,
 }
 
 impl DelayBasedBwe {
@@ -116,6 +119,7 @@ impl DelayBasedBwe {
             rate_control: AimdRateControl::new(field_trials, true), // send_side
             prev_bitrate: DataRate::zero(),
             prev_state: BandwidthUsage::Normal,
+            alr_limited_backoff: field_trials.alr_limited_backoff,
 
             // Note: Not initialized in C++ but this avoids needing an Option
             audio_inter_arrival_delta: InterArrivalDelta::new(Self::SEND_TIME_GROUP_LENGTH),
@@ -317,14 +321,26 @@ impl DelayBasedBwe {
         probe_bitrate: Option<DataRate>,
         //_state_estimate: Option<NetworkStateEstimate>,
         recovered_from_overuse: bool,
-        _in_alr: bool,
+        in_alr: bool,
         at_time: Timestamp,
     ) -> DelayBasedBweResult {
         let mut result = DelayBasedBweResult::default();
 
         // Currently overusing the bandwidth.
         if self.active_delay_detector_state() == BandwidthUsage::Overusing {
-            if let Some(acked_bitrate) = acked_bitrate {
+            if in_alr && self.alr_limited_backoff {
+                if self
+                    .rate_control
+                    .time_to_reduce_further(at_time, self.prev_bitrate)
+                {
+                    result.updated = self.update_estimate(
+                        at_time,
+                        Some(self.prev_bitrate),
+                        &mut result.target_bitrate,
+                    );
+                    result.backoff_in_alr = true;
+                }
+            } else if let Some(acked_bitrate) = acked_bitrate {
                 if self
                     .rate_control
                     .time_to_reduce_further(at_time, acked_bitrate)
@@ -1363,5 +1379,51 @@ mod test {
             assert!(last_bitrate <= bwe.bitrate_observer.latest_bitrate());
             last_bitrate = bwe.bitrate_observer.latest_bitrate();
         }
+    }
+
+    // An application-limited sender: the acknowledged bitrate stays at 100 kbps
+    // whatever the path could carry. Returns the estimate after the first
+    // reduction of the first overuse.
+    fn overuse_in_alr(alr_limited_backoff: bool) -> DataRate {
+        const ESTIMATE: DataRate = DataRate::from_kilobits_per_sec(8000);
+        let mut bwe = DelayBasedBwe::new(&FieldTrials {
+            alr_limited_backoff,
+            ..Default::default()
+        });
+        bwe.set_start_bitrate(ESTIMATE);
+        let acked = Some(DataRate::from_kilobits_per_sec(100));
+        let mut send = Timestamp::from_millis(1000);
+        let mut receive = send;
+        // Packets leave 10 ms apart and arrive 20 ms apart: a growing delay.
+        for sequence_number in 1..=100 {
+            send += TimeDelta::from_millis(10);
+            receive += TimeDelta::from_millis(20);
+            let msg = TransportPacketsFeedback {
+                feedback_time: receive,
+                packet_feedbacks: vec![PacketResult {
+                    receive_time: receive,
+                    sent_packet: SentPacket {
+                        send_time: send,
+                        size: DataSize::from_bytes(1000),
+                        sequence_number,
+                        ..Default::default()
+                    },
+                    ..Default::default()
+                }],
+                ..Default::default()
+            };
+            let result =
+                bwe.incoming_packet_feedback_vector(&msg, acked, None, /*in_alr*/ true);
+            if result.updated && result.target_bitrate < ESTIMATE {
+                return result.target_bitrate;
+            }
+        }
+        panic!("the overuse did not reduce the estimate");
+    }
+
+    #[test]
+    fn alr_limited_backoff() {
+        assert!(overuse_in_alr(false) < DataRate::from_kilobits_per_sec(200));
+        assert!(overuse_in_alr(true) > DataRate::from_kilobits_per_sec(6000));
     }
 } // namespace webrtc
