@@ -416,6 +416,12 @@ impl StreamControlHandle {
                 "剪贴板同步条件"
             );
         }
+        self.clipboard.openuuyc_peer(
+            state
+                .capability
+                .as_ref()
+                .is_some_and(|capability| capability.openuuyc_host),
+        );
         self.clipboard.policy(
             clipboard_ready,
             state.peer_clipboard >= 2 && state.clipboard_files_allowed,

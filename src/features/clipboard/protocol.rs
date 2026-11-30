@@ -50,7 +50,17 @@ pub struct ClipboardFormatListRequest {
     pub has_action: i32,
     #[prost(oneof = "ClipboardFormatListRequestKind", tags = "3, 4")]
     pub drag_drop_action: Option<ClipboardFormatListRequestKind>,
+    /// OpenUUYC 扩展，官方客户端不认识、会直接跳过。带了它，这份清单就不是「刚复制的」，
+    /// 而是「会话接通之前就在剪贴板上的」，值是它已经复制了多少毫秒。两边都有内容时
+    /// 被控端拿它比谁的新；不带的清单照旧直接收下。
+    #[prost(uint64, optional, tag = "100")]
+    pub openuuyc_age_ms: Option<u64>,
 }
+
+/// OpenUUYC 扩展：主控端刚接通、自己剪贴板上没有可同步的内容，请被控端把它现有的报过来。
+/// 只发给 OpenUUYC 被控端；旧版本不认识这个请求，会当成空请求丢掉。
+#[derive(Clone, PartialEq, Message)]
+pub struct ClipboardFormatListAsk {}
 
 #[derive(Clone, PartialEq, Oneof)]
 pub enum ClipboardFormatListRequestKind {
@@ -71,6 +81,11 @@ pub struct ClipboardFormatDataAsk {
     pub block_key: String,
     #[prost(string, tag = "3")]
     pub format_name: String,
+    /// OpenUUYC 扩展：问的这一方会解压，也会一块一块及时回确认。答的一方据此可以把整份
+    /// 内容压了再发（见 `ClipboardFormatDataConfirm::openuuyc_inflated`）。官方客户端
+    /// 不带这一项，所以它永远收不到压过的数据。
+    #[prost(bool, tag = "100")]
+    pub openuuyc_deflate: bool,
 }
 
 #[derive(Clone, PartialEq, Message)]
@@ -81,6 +96,10 @@ pub struct ClipboardFormatDataConfirm {
     pub block_key: String,
     #[prost(int32, tag = "3")]
     pub block_count: i32,
+    /// OpenUUYC 扩展：不为 0 就是后面那些数据块合起来是一份 deflate 流，解开后正好这么多
+    /// 字节。只在对面的请求带了 `openuuyc_deflate` 时才会不为 0。
+    #[prost(uint64, tag = "100")]
+    pub openuuyc_inflated: u64,
 }
 
 #[derive(Clone, PartialEq, Message)]
@@ -260,7 +279,7 @@ pub struct ClipboardTextChangeResponse {
 
 #[derive(Clone, PartialEq, Message)]
 pub struct ClipboardRequest {
-    #[prost(oneof = "ClipboardRequestKind", tags = "1, 2, 3, 4, 5, 6, 7, 8")]
+    #[prost(oneof = "ClipboardRequestKind", tags = "1, 2, 3, 4, 5, 6, 7, 8, 100")]
     pub which: Option<ClipboardRequestKind>,
 }
 
@@ -282,6 +301,8 @@ pub enum ClipboardRequestKind {
     DescSegment(ClipboardFileDescriptorSegment),
     #[prost(message, tag = "8")]
     AutoSaveComplete(DragDropAutoSaveComplete),
+    #[prost(message, tag = "100")]
+    OpenuuycFormatListAsk(ClipboardFormatListAsk),
 }
 
 #[derive(Clone, PartialEq, Message)]

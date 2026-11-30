@@ -58,6 +58,8 @@ pub fn run(options: GuiOptions) -> Result<()> {
     #[cfg(windows)]
     let _user_backend = crate::platform::windows::host_service::user_backend::Server::start()?;
     #[cfg(windows)]
+    crate::features::clipboard::track();
+    #[cfg(windows)]
     let _migration = crate::platform::windows::components::migration::UserRecovery::start();
     // 接管过 `uuremote://` 的话，把注册的命令改回当前这份程序（更新或换目录之后
     // 路径会变）。没接管过就什么都不做，不能因为启动一次就去抢别人的协议。

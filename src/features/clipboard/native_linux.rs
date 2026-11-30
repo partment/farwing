@@ -789,7 +789,8 @@ fn process(state: &mut State, command: Command) {
             state.drag_files.remove(&id);
             state.drag_tasks.retain(|(session, _), _| *session != id);
         }
-        Command::Offer(weak, epoch, formats, drop) => {
+        // 最后一项是「接通之前就在的内容复制了多久」：Linux 这边还不比新旧，照旧直接收下。
+        Command::Offer(weak, epoch, formats, drop, _) => {
             if let Some(session) = weak.upgrade().filter(|session| session.valid(epoch))
                 && let Err(error) = if drop.is_some() || session.file_offers.is_some() {
                     // A dropped, auto-saved or dragged file list is not a
@@ -850,6 +851,7 @@ fn process(state: &mut State, command: Command) {
                             formats: links.into_iter().map(|format| format.wire).collect(),
                             has_action: 1,
                             drag_drop_action: Some(action),
+                            openuuyc_age_ms: None,
                         }),
                     ),
                 )?;
@@ -882,6 +884,7 @@ fn process(state: &mut State, command: Command) {
                             formats: links.into_iter().map(|format| format.wire).collect(),
                             has_action: 0,
                             drag_drop_action: None,
+                            openuuyc_age_ms: None,
                         }),
                     ),
                 )
@@ -1365,6 +1368,7 @@ fn poll_local(state: &mut State) -> Result<()> {
                     formats: links.into_iter().map(|format| format.wire).collect(),
                     has_action: 0,
                     drag_drop_action: None,
+                    openuuyc_age_ms: None,
                 }),
             ),
         )?;
@@ -1508,7 +1512,7 @@ fn serve(
             })();
             match result {
                 Ok(data) if !data.is_empty() => {
-                    session.enqueue(Outbound::Blocks(epoch, id, ask.block_key, data))
+                    session.enqueue(Outbound::blocks(epoch, id, ask, data))
                 }
                 _ => session.emit(
                     epoch,
@@ -1518,6 +1522,7 @@ fn serve(
                             err: 2,
                             block_key: ask.block_key,
                             block_count: 0,
+                            openuuyc_inflated: 0,
                         }),
                     ),
                 ),

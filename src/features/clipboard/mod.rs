@@ -29,7 +29,7 @@ use std::{
         Arc, Condvar, Mutex, Weak,
         atomic::{AtomicBool, AtomicI32, AtomicU32, AtomicU64, Ordering},
     },
-    time::Duration,
+    time::{Duration, Instant},
 };
 use tokio::sync::mpsc;
 use webrtc::data_channel::RTCDataChannel;
@@ -39,8 +39,23 @@ const FILE_BLOCK: usize = 512000;
 const MAX_DATA: usize = 128 * 1024 * 1024;
 const MAX_FILES: usize = 100_000;
 const MAX_PENDING: usize = 64;
+/// 发数据块时，OpenUUYC 对端还没确认的块最多攒这么多就先停手等它。它一路上的队列都是
+/// 32 格，8 块（1 MiB）挤不满哪一格；别的对端一次只放一块在路上。
+const WINDOW: u32 = 8;
+/// OpenUUYC 对端每一块都回确认，所以只照确认放行；连着这么多个节拍（一秒）没有一块是靠
+/// 确认放行的，才每个节拍硬发一块——那是它卡住了，或者中途停用、不再回了。别的对端回不回
+/// 确认不知道，一个节拍没放行就硬发，和以前每个节拍一块一样快。
+const PATIENCE: u32 = 50;
 pub(crate) fn shutdown() {
     native::shutdown();
+}
+/// 程序一起来就开始记本机剪贴板是哪一刻变的（只记时刻，不读内容）。等会话接通才开始
+/// 记就晚了：接通之前复制的东西分不出和对面那份谁新。
+#[cfg(windows)]
+pub(crate) fn track() {
+    if let Err(error) = native::start() {
+        tracing::warn!(%error, "剪贴板变化记录没有启动");
+    }
 }
 fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
     m.lock().unwrap_or_else(|e| e.into_inner())
@@ -103,6 +118,10 @@ struct Inner {
     incoming_drops: AtomicU32,
     drop_pointer: AtomicU32,
     host_role: AtomicBool,
+    openuuyc_peer: AtomicBool,
+    /// 对面新确认了几块我们发出去的数据，发送循环取走后清零；`acked` 负责叫醒它。
+    acks: AtomicU32,
+    acked: tokio::sync::Notify,
 }
 static SEND_BYTES: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
 struct SendBudget(usize);
@@ -119,7 +138,56 @@ enum Outbound {
     Packets(u64, std::collections::VecDeque<Envelope>),
     Cleanup(Envelope),
     Message(u64, Envelope),
-    Blocks(u64, i64, String, Vec<u8>),
+    Blocks(u64, i64, Stream),
+}
+/// 一份要分块发出去的剪贴板内容。
+struct Stream {
+    key: String,
+    data: Vec<u8>,
+    /// 不为 0：`data` 是压过的，解开后这么长。
+    inflated: u64,
+    /// 问的是 OpenUUYC：发送循环对它用 `WINDOW` 和 `PATIENCE`。
+    openuuyc: bool,
+    offset: usize,
+}
+impl Outbound {
+    /// 回答一次取数据的请求。问的是 OpenUUYC（只有它带 `openuuyc_deflate`）就可以多攒
+    /// 几块在路上；内容不止一块、压了又确实变小，就压了再发——位图一压常常只剩几分之一。
+    fn blocks(epoch: u64, id: i64, ask: ClipboardFormatDataAsk, data: Vec<u8>) -> Self {
+        let mut stream = Stream {
+            key: ask.block_key,
+            data,
+            inflated: 0,
+            openuuyc: ask.openuuyc_deflate,
+            offset: 0,
+        };
+        if ask.openuuyc_deflate && stream.data.len() > BLOCK {
+            use std::io::Write as _;
+            let mut packed =
+                flate2::write::DeflateEncoder::new(Vec::new(), flate2::Compression::fast());
+            if packed.write_all(&stream.data).is_ok()
+                && let Ok(packed) = packed.finish()
+                && packed.len() < stream.data.len()
+            {
+                stream.inflated = stream.data.len() as u64;
+                stream.data = packed;
+            }
+        }
+        Self::Blocks(epoch, id, stream)
+    }
+}
+/// 解开对面压过的剪贴板内容。长度必须正好是对面事先报的那么多，多了少了都当坏数据。
+fn inflate(packed: &[u8], size: usize) -> Result<Value, String> {
+    use std::io::Read as _;
+    let mut data = Vec::new();
+    let read = flate2::read::DeflateDecoder::new(packed)
+        .take(size as u64 + 1)
+        .read_to_end(&mut data);
+    if read.is_ok() && data.len() == size {
+        Ok(Value::Data(data))
+    } else {
+        Err("剪贴板压缩数据无效".into())
+    }
 }
 enum Value {
     Data(Vec<u8>),
@@ -144,6 +212,8 @@ enum Collect {
         count: Option<usize>,
         next: i32,
         bytes: Vec<u8>,
+        /// 不为 0：对面把内容压过了，收齐后要解开成这么长。
+        inflated: usize,
     },
     Files {
         task: u32,
@@ -192,6 +262,10 @@ impl Clipboard {
     pub(crate) fn host_role(&self) {
         self.0.host_role.store(true, Ordering::Release);
     }
+    /// 对端是不是 OpenUUYC。只有它认得我们加的请求，官方客户端一条也不会收到。
+    pub(crate) fn openuuyc_peer(&self, known: bool) {
+        self.0.openuuyc_peer.store(known, Ordering::Release);
+    }
     pub fn new() -> Self {
         Self::guarded(None)
     }
@@ -230,6 +304,9 @@ impl Clipboard {
             incoming_drops: AtomicU32::new(0),
             drop_pointer: AtomicU32::new(0),
             host_role: AtomicBool::new(false),
+            openuuyc_peer: AtomicBool::new(false),
+            acks: AtomicU32::new(0),
+            acked: tokio::sync::Notify::new(),
         }))
     }
     pub(crate) async fn publish_files(
@@ -369,8 +446,7 @@ impl Clipboard {
         let owner = self.clone();
         async move {
             let this = &owner;
-            let mut streams =
-                std::collections::VecDeque::<(u64, String, Vec<u8>, usize, SendBudget)>::new();
+            let mut streams = std::collections::VecDeque::<(u64, Stream, SendBudget)>::new();
             let mut packets = std::collections::VecDeque::<(
                 u64,
                 std::collections::VecDeque<Envelope>,
@@ -378,19 +454,23 @@ impl Clipboard {
             )>::new();
             let mut tick = tokio::time::interval(Duration::from_millis(20));
             tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+            // 发出去、对面还没确认的数据块数；连着几个节拍没有哪一块是靠对面的确认放行的。
+            let mut unconfirmed = 0u32;
+            let mut quiet = 0u32;
             loop {
-                let result = tokio::select! {
+                let mut ticked = false;
+                let mut result = tokio::select! {
                     biased;
                     queued=rx.recv()=> {
                         let Some(Queued{item,budget})=queued else{break;};
                         match item {
-                            Outbound::Message(epoch,_)|Outbound::Blocks(epoch,_,_,_)|Outbound::Packets(epoch,_) if !this.0.valid(epoch)=>Ok(()),
+                            Outbound::Message(epoch,_)|Outbound::Blocks(epoch,_,_)|Outbound::Packets(epoch,_) if !this.0.valid(epoch)=>Ok(()),
                             Outbound::Cleanup(msg)=>send(this.0.epoch.load(Ordering::Acquire), msg.encode_to_vec()).await,
                             Outbound::Message(epoch,msg)=>this.0.send(&mut send,epoch,msg).await,
-                            Outbound::Blocks(epoch,id,key,data)=> {
-                                let count=data.len().div_ceil(BLOCK) as i32;
-                                let result=this.0.send(&mut send,epoch,response(id,ClipboardResponseKind::FormatDataConfirm(ClipboardFormatDataConfirm{err:1,block_key:key.clone(),block_count:count}))).await;
-                                if result.is_ok(){streams.push_back((epoch,key,data,0,budget));}
+                            Outbound::Blocks(epoch,id,stream)=> {
+                                let count=stream.data.len().div_ceil(BLOCK) as i32;
+                                let result=this.0.send(&mut send,epoch,response(id,ClipboardResponseKind::FormatDataConfirm(ClipboardFormatDataConfirm{err:1,block_key:stream.key.clone(),block_count:count,openuuyc_inflated:stream.inflated}))).await;
+                                if result.is_ok(){streams.push_back((epoch,stream,budget));}
                                 result
                             },
                             Outbound::Packets(epoch,messages)=>{packets.push_back((epoch,messages,budget));Ok(())},
@@ -403,16 +483,58 @@ impl Clipboard {
                             let result=this.0.send(&mut send,epoch,msg).await;
                             if result.is_ok() && !messages.is_empty(){packets.push_back((epoch,messages,budget));}
                             result
-                        }else if let Some((epoch,key,data,offset,budget))=streams.pop_front() {
-                            if !this.0.valid(epoch){continue;}
-                            let end=(offset+BLOCK).min(data.len());
-                            let msg=request(this.0.next(),ClipboardRequestKind::DataBlock(ClipboardDataBlock{block_key:key.clone(),block_id:(offset/BLOCK+1) as i32,data:data[offset..end].to_vec()}));
-                            let result=this.0.send(&mut send,epoch,msg).await;
-                            if result.is_ok() && end<data.len(){streams.push_back((epoch,key,data,end,budget));}
-                            result
-                        }else{Ok(())}
+                        }else{
+                            quiet=quiet.saturating_add(1);
+                            ticked=true;
+                            Ok(())
+                        }
                     },
+                    _=this.0.acked.notified(),if !streams.is_empty()=>Ok(()),
                 };
+                // 对面每确认一块就放行下一块，不等节拍。以前固定每 20 毫秒发一块，一张大图
+                // 要好几秒，粘贴它的程序就卡那么久。
+                unconfirmed = unconfirmed.saturating_sub(this.0.acks.swap(0, Ordering::AcqRel));
+                while result.is_ok() {
+                    let Some((epoch, mut stream, budget)) = streams.pop_front() else {
+                        break;
+                    };
+                    if !this.0.valid(epoch) {
+                        continue;
+                    }
+                    // 对面还没确认的块攒够了就停手，等它确认。硬发只在节拍上：OpenUUYC 对端
+                    // 慢多半是网络慢，硬塞只会把被控端一路上的队列塞满、整次粘贴作废，所以
+                    // 干等满 `PATIENCE` 个节拍；别的对端照旧每个节拍一块。
+                    let (window, patience) = if stream.openuuyc {
+                        (WINDOW, PATIENCE)
+                    } else {
+                        (1, 1)
+                    };
+                    if unconfirmed < window {
+                        quiet = 0;
+                    } else if !(std::mem::take(&mut ticked) && quiet > patience) {
+                        streams.push_front((epoch, stream, budget));
+                        break;
+                    }
+                    let end = (stream.offset + BLOCK).min(stream.data.len());
+                    let msg = request(
+                        this.0.next(),
+                        ClipboardRequestKind::DataBlock(ClipboardDataBlock {
+                            block_key: stream.key.clone(),
+                            block_id: (stream.offset / BLOCK + 1) as i32,
+                            data: stream.data[stream.offset..end].to_vec(),
+                        }),
+                    );
+                    result = this.0.send(&mut send, epoch, msg).await;
+                    unconfirmed += 1;
+                    stream.offset = end;
+                    if result.is_ok() && end < stream.data.len() {
+                        streams.push_back((epoch, stream, budget));
+                    }
+                }
+                // 没有内容在发了：还没等到的确认不再算数（对面中途停用时根本不回）。
+                if streams.is_empty() {
+                    unconfirmed = 0;
+                }
                 if let Err(error) = result {
                     if this.0.active.load(Ordering::Acquire) {
                         this.0.fail(error.to_string());
@@ -502,6 +624,7 @@ impl Clipboard {
                             self.0.epoch.load(Ordering::Acquire),
                             list.formats,
                             list.drag_drop_action,
+                            list.openuuyc_age_ms,
                         ))?;
                     }
                     kind => native::post(native::Command::Request(
@@ -559,7 +682,7 @@ impl Inner {
     fn enqueue(&self, item: Outbound) -> Result<()> {
         let size = match &item {
             Outbound::Cleanup(m) | Outbound::Message(_, m) => m.encoded_len(),
-            Outbound::Blocks(_, _, _, v) => v.len(),
+            Outbound::Blocks(_, _, stream) => stream.data.len(),
             Outbound::Packets(_, v) => v.iter().map(Message::encoded_len).sum(),
         };
         SEND_BYTES
@@ -641,25 +764,41 @@ impl Inner {
         }
     }
     fn data(&self, epoch: u64, format: &ClipboardFormat) -> Result<Vec<u8>> {
+        let started = Instant::now();
         let key = format!("openuuyc-{}-{}", self.id, self.next());
-        let (id, w) = self.begin(
-            epoch,
-            ClipboardRequestKind::FormatDataAsk(ClipboardFormatDataAsk {
-                format_id: format.id,
-                format_name: format.name.clone(),
-                block_key: key.clone(),
-            }),
-            Collect::Data {
-                key,
-                count: None,
-                next: 1,
-                bytes: Vec::new(),
-            },
-        )?;
-        match self.wait(epoch, id, w)? {
-            Value::Data(v) => Ok(v),
-            _ => bail!("剪贴板响应类型错误"),
-        }
+        let result = self
+            .begin(
+                epoch,
+                ClipboardRequestKind::FormatDataAsk(ClipboardFormatDataAsk {
+                    format_id: format.id,
+                    format_name: format.name.clone(),
+                    block_key: key.clone(),
+                    openuuyc_deflate: true,
+                }),
+                Collect::Data {
+                    key,
+                    count: None,
+                    next: 1,
+                    bytes: Vec::new(),
+                    inflated: 0,
+                },
+            )
+            .and_then(|(id, w)| self.wait(epoch, id, w))
+            .and_then(|value| match value {
+                Value::Data(v) => Ok(v),
+                _ => bail!("剪贴板响应类型错误"),
+            });
+        // 粘贴失败时调用方只把错误转成 COM 错误码，不留日志。取哪个格式、多大、等了多久、
+        // 为什么失败，只有这里看得到。
+        tracing::info!(
+            format = format.id,
+            name = %format.name,
+            bytes = result.as_ref().map_or(0, Vec::len),
+            elapsed_ms = started.elapsed().as_millis() as u64,
+            error = result.as_ref().err().map(tracing::field::display),
+            "向对面取剪贴板内容"
+        );
+        result
     }
     fn descriptors(&self, epoch: u64, task: u32) -> Result<Vec<ClipboardFileDescriptor>> {
         ensure!(self.file_allowed(), "文件剪贴板已关闭");
@@ -716,15 +855,23 @@ impl Inner {
         match r {
             ClipboardResponseKind::FormatDataConfirm(v) => {
                 if let Some(p) = pending.get_mut(&id) {
-                    if let Collect::Data { key, count, .. } = &mut p.collect {
+                    if let Collect::Data {
+                        key,
+                        count,
+                        inflated,
+                        ..
+                    } = &mut p.collect
+                    {
                         if v.err != 1
                             || v.block_key != *key
                             || v.block_count <= 0
                             || v.block_count as usize > MAX_DATA / BLOCK
+                            || v.openuuyc_inflated > MAX_DATA as u64
                         {
                             p.waiter.finish(Err("远端无法提供剪贴板内容".into()));
                         } else {
                             *count = Some(v.block_count as usize);
+                            *inflated = v.openuuyc_inflated as usize;
                         }
                     }
                 }
@@ -759,6 +906,11 @@ impl Inner {
                     }
                 }
             }
+            // 对面收下了我们发的一块：发送循环照这个节奏放行下一块。
+            ClipboardResponseKind::DataBlockConfirm(_) => {
+                self.acks.fetch_add(1, Ordering::AcqRel);
+                self.acked.notify_one();
+            }
             _ => {}
         }
         Ok(())
@@ -766,6 +918,7 @@ impl Inner {
     fn block(&self, id: i64, b: ClipboardDataBlock) -> Result<()> {
         let epoch = self.epoch.load(Ordering::Acquire);
         let mut ok = false;
+        let mut done = None;
         {
             let mut pending = lock(&self.pending);
             let used = pending
@@ -781,6 +934,7 @@ impl Inner {
                     count,
                     next,
                     bytes,
+                    inflated,
                 } = &mut p.collect
                 {
                     if *key == b.block_key {
@@ -798,12 +952,20 @@ impl Inner {
                         *next += 1;
                         ok = true;
                         if (*next - 1) as usize == count.unwrap() {
-                            p.waiter.finish(Ok(Value::Data(std::mem::take(bytes))));
+                            done = Some((p.waiter.clone(), std::mem::take(bytes), *inflated));
                         }
                         break;
                     }
                 }
             }
+        }
+        // 解压放在锁外面做：一张大图要几十毫秒，别的请求不该等它。
+        if let Some((waiter, bytes, inflated)) = done {
+            waiter.finish(if inflated == 0 {
+                Ok(Value::Data(bytes))
+            } else {
+                inflate(&bytes, inflated)
+            });
         }
         self.emit(
             epoch,
@@ -916,6 +1078,7 @@ fn unavailable(req: Request) -> Option<Envelope> {
                 err: 2,
                 block_key: v.block_key,
                 block_count: 0,
+                openuuyc_inflated: 0,
             })
         }
         ClipboardRequestKind::FileDescListRequest(v) => {
@@ -935,4 +1098,69 @@ fn unavailable(req: Request) -> Option<Envelope> {
         _ => return None,
     };
     Some(response(id, kind))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn stream(deflate: bool, data: Vec<u8>) -> Stream {
+        let ask = ClipboardFormatDataAsk {
+            format_id: 8,
+            block_key: "key".into(),
+            format_name: String::new(),
+            openuuyc_deflate: deflate,
+        };
+        match Outbound::blocks(1, 1, ask, data) {
+            Outbound::Blocks(_, _, stream) => stream,
+            _ => unreachable!(),
+        }
+    }
+
+    /// 一张单色位图：压了只剩零头，解开要和原来一字节不差。
+    #[test]
+    fn large_content_is_deflated_for_a_peer_that_asked_for_it() {
+        let bitmap = vec![0x7f; 3 * BLOCK + 5];
+        let stream = stream(true, bitmap.clone());
+        assert_eq!(stream.inflated, bitmap.len() as u64);
+        assert!(stream.data.len() < BLOCK);
+        assert!(stream.openuuyc);
+        let restored = inflate(&stream.data, bitmap.len());
+        assert!(matches!(restored, Ok(Value::Data(data)) if data == bitmap));
+    }
+
+    /// 官方客户端不会解压，也不该被一次塞好几块。
+    #[test]
+    fn a_peer_that_did_not_ask_gets_the_content_as_is() {
+        let bitmap = vec![0x7f; 3 * BLOCK + 5];
+        let stream = stream(false, bitmap.clone());
+        assert_eq!((stream.inflated, stream.openuuyc), (0, false));
+        assert_eq!(stream.data, bitmap);
+    }
+
+    /// 压了不变小的（本来就压过的图片）和不满一块的，原样发。
+    #[test]
+    fn content_that_would_not_shrink_is_sent_as_is() {
+        let mut seed = 0x9e37_79b9_7f4a_7c15_u64;
+        let noise: Vec<u8> = (0..2 * BLOCK)
+            .map(|_| {
+                seed ^= seed << 13;
+                seed ^= seed >> 7;
+                seed ^= seed << 17;
+                seed as u8
+            })
+            .collect();
+        assert_eq!(stream(true, noise).inflated, 0);
+        assert_eq!(stream(true, vec![0; BLOCK]).inflated, 0);
+    }
+
+    /// 解出来的长度和对面事先报的对不上就是坏数据，多一个字节少一个字节都不收。
+    #[test]
+    fn inflated_size_must_match_what_the_peer_declared() {
+        let packed = stream(true, vec![1; 2 * BLOCK]).data;
+        assert!(inflate(&packed, 2 * BLOCK).is_ok());
+        assert!(inflate(&packed, 2 * BLOCK - 1).is_err());
+        assert!(inflate(&packed, 2 * BLOCK + 1).is_err());
+        assert!(inflate(b"not deflate", 16).is_err());
+    }
 }
