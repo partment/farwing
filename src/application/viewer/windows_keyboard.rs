@@ -480,7 +480,12 @@ impl Router {
         let mut ignored = 0;
         let mut intercepted = 0;
         for i in 8..255 {
-            let canonical = keyboard_key(i as u16);
+            // Japanese/Korean layouts latch these IME mode keys, or pick them
+            // from the modifiers held at each edge (kbd101: Alt+` goes DOWN as
+            // VK_KANJI, but UP as VK_OEM_3 once Alt is released). Async state
+            // then stays DOWN with nothing held, so they are neither an
+            // activation barrier nor an inherited hold.
+            let canonical = keyboard_key(i as u16) && !matches!(i, 0x15 | 0x19 | 0xf0..=0xf6);
             let sampled = down(i as u16);
             ignored += usize::from(sampled && !canonical);
             // An intercepted DOWN may never enter Windows' async state. Its
