@@ -30,6 +30,11 @@ use webrtc::{
 type Result<T> = std::result::Result<T, Error>;
 type Writer = Arc<dyn RTPWriter + Send + Sync>;
 const FORMAT_EPOCH_ATTRIBUTE: usize = 0x5555_484f_5354_4550;
+// A whole RTP packet, before the SRTP tag and the IP/UDP headers. 1200 is the
+// customary WebRTC video size: the datagram stays under 1280 bytes on the wire,
+// so it crosses small-MTU links such as WireGuard unfragmented and fits the
+// 1460-byte read buffer of receivers built on webrtc-rs.
+const PACKET_LIMIT: usize = 1200;
 
 #[cfg(target_os = "windows")]
 mod timer {
@@ -626,9 +631,6 @@ impl Transport {
     fn network_overhead(&self) -> usize {
         self.0.network_overhead.load(Ordering::Relaxed) as usize
     }
-    pub(crate) fn packet_limit(&self) -> usize {
-        1460.min(1500usize.saturating_sub(self.overhead()))
-    }
     pub(crate) fn wire_size(&self, rtp: usize) -> usize {
         rtp + self.overhead()
     }
@@ -643,7 +645,7 @@ impl Transport {
         } else {
             0
         };
-        self.packet_limit().saturating_sub(header + repair.max(2))
+        PACKET_LIMIT.saturating_sub(header + repair.max(2))
     }
     pub(crate) fn media_ready(&self) -> bool {
         lock(&self.0.history).primary.is_some()

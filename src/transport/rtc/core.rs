@@ -36,6 +36,9 @@ impl ConnectionCore {
         settings.set_srtp_replay_protection_window(1024);
         settings.set_srtcp_replay_protection_window(128);
         settings.set_continual_gathering(true);
+        // The default 1460-byte read buffer silently drops larger datagrams,
+        // and hosts that fill a 1500-byte MTU send up to 1472 bytes of SRTP.
+        settings.set_receive_mtu(1500);
         settings
     }
 
