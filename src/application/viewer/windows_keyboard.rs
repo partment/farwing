@@ -1,5 +1,5 @@
 //! Foreground keyboard routing. The hook never waits for transport or logs keys.
-use std::collections::{BTreeMap, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::sync::{Mutex, MutexGuard, OnceLock, mpsc};
 use std::thread::JoinHandle;
 
@@ -148,6 +148,8 @@ struct Router {
     scope_started: u32,
     pending: VecDeque<PendingKey>,
     windows: BTreeMap<u64, crate::features::stream_control::StreamControlHandle>,
+    // Viewer windows whose control a session lock revoked; restored on unlock.
+    locked_out: BTreeSet<u64>,
 }
 
 impl Default for Router {
@@ -170,6 +172,7 @@ impl Default for Router {
             scope_started: unsafe { GetTickCount64() } as u32,
             pending: VecDeque::new(),
             windows: BTreeMap::new(),
+            locked_out: BTreeSet::new(),
         }
     }
 }
@@ -267,6 +270,7 @@ impl Drop for SessionNotifications {
         }
         with_router(|r| {
             r.windows.remove(&self.owner);
+            r.locked_out.remove(&self.owner);
         });
     }
 }
@@ -310,11 +314,17 @@ pub(super) fn message(pointer: *const std::ffi::c_void) -> bool {
     );
     with_router(|r| {
         if msg.message == windows::Win32::UI::WindowsAndMessaging::WM_WTSSESSION_CHANGE
-            && matches!(msg.wParam.0, 2 | 4 | 6 | 7) // console/remote disconnect, logoff, lock
             && r.windows.contains_key(&(msg.hwnd.0 as u64))
         {
-            r.suspend_desktop();
-            return false;
+            match msg.wParam.0 {
+                // console/remote disconnect, logoff, lock
+                2 | 4 | 6 | 7 => {
+                    r.suspend_desktop();
+                    return false;
+                }
+                8 => r.resume_desktop(), // unlock
+                _ => {}
+            }
         }
         if !key_message {
             r.drain_keys();
@@ -572,10 +582,11 @@ impl Router {
     fn suspend_desktop(&mut self) {
         // This is a control revocation, not a synthetic remote lock command.
         // Release obligations already handed to transport remain in its queue.
-        for control in self.windows.values() {
+        for (owner, control) in &self.windows {
             let state = control.snapshot();
             if state.mouse_mode != MouseMode::View || state.mouse_pending {
                 let _ = control.suspend_mouse_control();
+                self.locked_out.insert(*owner);
             }
             control.mouse().reconcile_keyboard_releases();
         }
@@ -586,7 +597,18 @@ impl Router {
         self.native = NativeKeys::default();
         self.blocked = [false; 256];
         self.consumed = [false; 256];
-        tracing::debug!("local desktop transition revoked remote input");
+        tracing::info!("local desktop transition revoked remote input");
+    }
+
+    fn resume_desktop(&mut self) {
+        // Only windows the lock took control from; the focused viewer then
+        // restores it through the same neutral activation as a reconnect.
+        for owner in std::mem::take(&mut self.locked_out) {
+            if let Some(control) = self.windows.get(&owner) {
+                control.restore_input_after_unlock();
+                tracing::info!("session unlocked; remote input resumes on focus");
+            }
+        }
     }
     // One observation per stage/source/activation. No per-event keys or text.
     fn diagnostic(&mut self, stage: u8, injected: bool, reason: &'static str) {

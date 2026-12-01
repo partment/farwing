@@ -118,6 +118,17 @@ impl StreamControlHandle {
         self.change_mouse_mode(MouseMode::View, false)
     }
 
+    /// A session lock revoked control without changing the saved intent. Arm
+    /// the restore a reconnect uses, so the viewer takes control again as soon
+    /// as it is focused after the unlock.
+    #[cfg_attr(not(windows), allow(dead_code))]
+    pub(crate) fn restore_input_after_unlock(&self) {
+        let mut state = lock(&self.shared);
+        state.restore_input_pending = state.device_preferences.control_enabled;
+        drop(state);
+        self.mouse.repaint();
+    }
+
     pub(crate) fn reconcile_mouse_failure(&self) {
         // RemoteInput already released the failed activation. Update cursor and
         // clipboard policy without canceling restoration armed by a concurrent
