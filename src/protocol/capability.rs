@@ -46,6 +46,8 @@ pub(crate) struct DeviceCapability {
     /// cropping syntax, and encoders limited to aligned pictures (AMD VCN4)
     /// pad instead; older receivers would show that padding.
     pub openuuyc_av1_visible_size: bool,
+    /// Both applications can negotiate media settings on a direct UDP LAN path.
+    pub openuuyc_lan_media: bool,
     pub ice_id: String,
     pub display_info: Vec<DisplayCapability>,
     pub video_codec_capability: Vec<CodecCapability>,
@@ -87,6 +89,8 @@ pub(crate) struct DualCapability {
     /// 对端是 OpenUUYC：凡是申报了 SDR10 的版本，都接受桌面控制器发来的原生触摸。
     #[serde(skip)]
     pub openuuyc_host: bool,
+    #[serde(skip)]
+    pub peer_lan_media: bool,
 }
 
 impl DualCapability {
@@ -185,6 +189,7 @@ impl DualCapability {
         }
         Self {
             openuuyc_host: remote.openuuyc_sdr_10bit,
+            peer_lan_media: remote.openuuyc_lan_media,
             preferred_codec: local
                 .preferred_codec
                 .filter(|c| matches!(c, 1 | 2 | 5))

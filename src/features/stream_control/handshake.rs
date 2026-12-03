@@ -1,7 +1,7 @@
 //! Channel and protocol handshake state transitions.
 use super::input::{expire_cursor_request, fail_cursor_request, smart_mouse_requested};
 use super::settings::{
-    apply_capture_setting_response, prepare_initial_capture_sync, refresh_active_screen,
+    apply_capture_setting_response, finish_request, prepare_initial_capture_sync, refresh_active_screen,
     reported_auto_quality, restore_confirmed_capture, update_screen_baseline,
     viewing_quality_label,
 };
@@ -11,6 +11,7 @@ use super::wire::{
 };
 use super::{
     ACTION_TYPE_ECHO_REQUEST, ACTION_TYPE_ECHO_RESPONSE, PbHandshakeStatus, PbMessageSource,
+    RouteCaptureSync,
     StreamControlHandle, StreamControlProtocol, StreamControlState, VIDEO_QUALITY_AUTO,
     ViewingPreferenceUpdate, lock, microphone, protocol,
 };
@@ -19,8 +20,11 @@ use crate::protocol::capability::DualCapability;
 use anyhow::{Result, anyhow};
 use prost::Message as _;
 use std::sync::Arc;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 use tokio::sync::Notify;
+
+const ROUTE_CAPTURE_RETRY_DELAY: Duration = Duration::from_secs(1);
+const ROUTE_CAPTURE_ACK_TIMEOUT: Duration = Duration::from_secs(10);
 
 impl StreamControlHandle {
     pub(crate) fn poll_timeouts(&self) {
@@ -28,6 +32,20 @@ impl StreamControlHandle {
         self.drive_display_changes(&mut state);
         expire_cursor_request(&mut state);
         self.refresh_mouse_policy(&mut state);
+        if let Some(sync) = &state.route_capture_sync
+            && let Some(sequence) = sync.sequence
+            && Instant::now() >= sync.retry_at
+        {
+            finish_request(
+                &mut state,
+                sequence,
+                vec!["换路后的串流设置确认超时".into()],
+                Vec::new(),
+            );
+        }
+        if state.route_capture_sync.is_some() {
+            self.maybe_send_initial_capture_sync(&mut state);
+        }
     }
 
     pub(crate) fn set_data_channel_open(&self, label: &str, open: bool) {
@@ -90,6 +108,9 @@ impl StreamControlHandle {
             }
             state.pending_sequences.clear();
             state.pending_capture_preferences.clear();
+            if state.route_capture_sync.is_some() {
+                state.route_capture_sync = Some(RouteCaptureSync::new());
+            }
         }
         self.maybe_send_initial_capture_sync(&mut state);
         if open
@@ -136,7 +157,9 @@ impl StreamControlHandle {
         tracing::info!(capability = %serde_json::to_string(&capability).expect("integer capability fields serialize"),
             "official dual capability model updated");
         let mut state = lock(&self.shared);
+        let was_local = super::entitlements::local_media_settings(&state);
         state.capability = Some(capability);
+        self.update_media_entitlements(&mut state, was_local);
         // Complete a pending initial configuration once its actual inputs
         // exist. After it is submitted, late/duplicate capabilities do not
         // trigger stream changes or decoder restarts.
@@ -160,6 +183,7 @@ impl StreamControlHandle {
         if state.display_changes.send_failed(sequence, error) {
             return;
         }
+        finish_route_capture_sync(&mut state, sequence, false);
         state
             .pending_capture_preferences
             .retain(|pending| pending.sequence != sequence);
@@ -342,7 +366,7 @@ impl StreamControlHandle {
                     if state.confirmed_preferences.settings == state.settings
                         && state.pending_capture_preferences.is_empty()
                         && state.confirmed_preferences.auto_frame_quality != auto_quality
-                        && super::entitlements::can_save_auto_quality(&state)
+                        && super::entitlements::can_save_auto_quality(&state, auto_quality)
                     {
                         state.confirmed_preferences.auto_frame_quality = auto_quality;
                         let update = if state.user_settings_requested {
@@ -480,15 +504,61 @@ impl StreamControlHandle {
             return;
         }
         self.maybe_register_video_tracks(state);
-        let outgoing = match prepare_initial_capture_sync(state) {
+        if let Some(sync) = &state.route_capture_sync {
+            if sync.sequence.is_some() || sync.attempts_left == 0 || Instant::now() < sync.retry_at {
+                return;
+            }
+            state.initial_capture_sync_sent = false;
+        }
+        let route_sync = state.route_capture_sync.is_some();
+        let outgoing = match (|| {
+            if route_sync {
+                super::entitlements::apply_media_limits(state)?;
+            }
+            prepare_initial_capture_sync(state)
+        })() {
             Ok(Some(outgoing)) => outgoing,
             Ok(None) => return,
             Err(error) => {
                 state.last_error = Some(format!("初始串流设置未发送：{error}"));
                 tracing::warn!(%error, "failed to prepare official initial capture-setting sync");
+                if let Some(sync) = &mut state.route_capture_sync {
+                    sync.attempts_left -= 1;
+                    sync.retry_at = Instant::now() + ROUTE_CAPTURE_RETRY_DELAY;
+                }
                 return;
             }
         };
-        let _ = self.send_locked(state, outgoing, None, false);
+        let sent = self.send_locked(state, outgoing, None, false);
+        if let Some(sync) = &mut state.route_capture_sync {
+            sync.attempts_left -= 1;
+            sync.sequence = sent.ok();
+            sync.retry_at = Instant::now()
+                + if sync.sequence.is_some() {
+                    ROUTE_CAPTURE_ACK_TIMEOUT
+                } else {
+                    ROUTE_CAPTURE_RETRY_DELAY
+                };
+        }
+    }
+}
+
+pub(super) fn finish_route_capture_sync(
+    state: &mut StreamControlState,
+    sequence: i64,
+    applied: bool,
+) {
+    let Some(sync) = state
+        .route_capture_sync
+        .as_mut()
+        .filter(|sync| sync.sequence == Some(sequence))
+    else {
+        return;
+    };
+    if applied {
+        state.route_capture_sync = None;
+    } else {
+        sync.sequence = None;
+        sync.retry_at = Instant::now() + ROUTE_CAPTURE_RETRY_DELAY;
     }
 }

@@ -1,7 +1,10 @@
 mod actions;
 mod headless;
 // Fixed negotiated video-track pool; captures are attached/detached independently.
-use super::{Published, media};
+use super::{
+    Published, media,
+    media_policy::{MediaLimits, MediaPolicy},
+};
 use crate::features::host::{
     Lease, VideoConfig, capture, format::Negotiated, lock, track::VideoTrack, transport::Transport,
 };
@@ -168,6 +171,7 @@ pub(crate) struct Slot {
 }
 pub(crate) struct Screens {
     entitlements: Option<crate::protocol::entitlements::Snapshot>,
+    media_policy: Option<watch::Sender<MediaPolicy>>,
     inventory_revision: u64,
     layout_error: Option<String>,
     pub displays: Arc<crate::features::host::displays::Session>,
@@ -334,6 +338,7 @@ impl Screens {
         deferred: Option<Deferred>,
         prefill_tracks: bool,
         entitlements: Option<crate::protocol::entitlements::Snapshot>,
+        media_policy: Option<watch::Sender<MediaPolicy>>,
     ) -> Result<Self> {
         let reports = Arc::new(Reports {
             media_ready: Arc::new(AtomicBool::new(false)),
@@ -383,6 +388,7 @@ impl Screens {
         }
         let mut state = Self {
             entitlements,
+            media_policy,
             inventory_revision: 0,
             layout_error: None,
             displays,
@@ -441,10 +447,16 @@ impl Screens {
     }
 
     pub fn refresh_entitlement_limits(&mut self) {
-        // 4.48.1 preserves the running capture on an entitlement update or
-        // period boundary. A new capture/settings request resolves the current
-        // limit; the transition notification itself does not reconfigure video.
+        // Legacy controllers resolve the limit on their next capture request.
         self.base.entitlement_quality_limit = self.entitlement_quality_limit();
+        if let Some(policy) = &self.media_policy {
+            let limits = MediaLimits::from_snapshot(self.entitlements.as_ref());
+            policy.send_if_modified(|current| {
+                let changed = current.public_limits != limits;
+                current.public_limits = limits;
+                changed
+            });
+        }
     }
     pub(crate) fn entitlement_quality_limit(&self) -> i32 {
         self.entitlements.as_ref().map_or(2, |e| e.quality_limit())
@@ -773,6 +785,7 @@ impl Screens {
             self.connected.clone(),
             self.reports.media_ready.clone(),
             slot.config.clone(),
+            self.media_policy.as_ref().map(watch::Sender::subscribe),
             slot.negotiated.clone(),
             slot.transport.clone(),
             tx,

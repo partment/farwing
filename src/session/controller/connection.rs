@@ -259,18 +259,6 @@ impl ResolvedConnection {
             self.target_version = device.version_name.clone();
             self.refresh_after_upgrade = false;
         }
-        let bitrate_limit = if room.as_ref().is_some_and(|room| room.international_connect) {
-            match cancellable(cancel, self.client.international_bitrate_limit()).await {
-                Ok(limit) => limit,
-                Err(error) if cancel.is_cancelled() => return Err(error),
-                Err(error) => {
-                    tracing::warn!(%error,"international bitrate configuration unavailable");
-                    None
-                }
-            }
-        } else {
-            None
-        };
         let mut persistence_error = None;
         let store = match self.client.viewing_settings_store(&self.target_device_id) {
             Ok(store) => Some(store),
@@ -310,9 +298,6 @@ impl ResolvedConnection {
                 Err(error) if cancel.is_cancelled() => return Err(error),
                 Err(error) => persistence_error = Some(error.to_string()),
             }
-        }
-        if let Some(preferences) = self.preferences.as_mut() {
-            preferences.custom_bitrate_limit = bitrate_limit;
         }
         let mut audio_persistence_error = None;
         if self.audio_preferences.is_none() {
@@ -389,7 +374,6 @@ impl ResolvedConnection {
                 cancel,
             ));
         }
-        handle.set_custom_bitrate_limit(bitrate_limit);
         handle.mouse().set_keyboard_platform(self.target_platform);
         handle.set_persistence_error(persistence_error);
         handle.set_audio_persistence_error(audio_persistence_error);

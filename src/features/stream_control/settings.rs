@@ -26,23 +26,14 @@ impl StreamControlHandle {
         if state.initial_capture_sync_sent || state.baseline.codec_type != 0 {
             bail!("串流偏好必须在新房间选择视频轨道之前恢复");
         }
-        state.custom_bitrate_limit = preferences
-            .custom_bitrate_limit
-            .unwrap_or(MAX_CUSTOM_BITRATE_MBPS);
-        let mut effective = Some(preferences);
-        if let Some(table) = state.entitlements.as_ref().and_then(|r| r.borrow().clone()) {
-            let mut profile = crate::media::ConnectionMediaOptions {
-                frame_rate: preferences.settings.frame_rate,
-                ..Default::default()
-            }
-            .resolve(state.local_display)?;
-            super::entitlements::constrain_initial(&table, &mut profile, &mut effective)?;
+        if let Some(limit) = preferences.custom_bitrate_limit {
+            state.custom_bitrate_limit = limit;
         }
-        let effective = effective.expect("initial preferences");
+        let effective = super::entitlements::media_settings(&state, preferences)?;
         set_requested_settings(&mut state, effective.settings)?;
-        state.baseline.auto_frame_quality = preferences.auto_frame_quality;
+        state.baseline.auto_frame_quality = effective.auto_frame_quality;
         state.entitlement_preferences =
-            (effective.settings != preferences.settings).then_some(preferences);
+            (effective.saved() != preferences.saved()).then_some(preferences);
         state.confirmed_preferences = effective;
         if let Some(audio) = preferences.audio {
             self.audio.set_settings(audio);
@@ -132,11 +123,11 @@ impl StreamControlHandle {
             }
             anyhow::ensure!(
                 settings.quality != StreamQuality::Custom
-                    || settings.custom_bitrate_mbps <= state.custom_bitrate_limit
+                    || settings.custom_bitrate_mbps <= super::entitlements::custom_bitrate_limit(state)
                     || (state.settings.quality == StreamQuality::Custom
                         && settings.custom_bitrate_mbps == state.settings.custom_bitrate_mbps),
                 "当前连接自定义码率最高为 {} Mbps",
-                state.custom_bitrate_limit
+                super::entitlements::custom_bitrate_limit(state)
             );
             let quality_changed = settings.quality != state.settings.quality;
             let color_changed = settings.true_color != state.settings.true_color;
@@ -260,7 +251,10 @@ pub(super) fn set_requested_settings(
     };
     state.baseline.max_custom_bitrate = match settings.quality {
         StreamQuality::Custom => {
-            settings.custom_bitrate_mbps.min(state.custom_bitrate_limit) * 1_000_000
+            settings
+                .custom_bitrate_mbps
+                .min(super::entitlements::custom_bitrate_limit(state))
+                * 1_000_000
         }
         _ => 0,
     };
@@ -778,10 +772,19 @@ pub(super) fn finish_request(
     state
         .pending_sequences
         .retain(|pending| *pending != request_id);
+    super::handshake::finish_route_capture_sync(state, request_id, failures.is_empty());
     if failures.is_empty() {
         // A successful complete snapshot supersedes older snapshots. A
         // refusal does not: older requests still retain their own ACKs.
+        let mut explicit_settings = completed.explicit_settings;
         for earlier in state.pending_capture_preferences.drain(..index) {
+            explicit_settings |= earlier.explicit_settings
+                && earlier.preferences.saved() == completed.preferences.saved();
+            if let Some(sync) = &state.route_capture_sync
+                && sync.sequence == Some(earlier.sequence)
+            {
+                state.route_capture_sync = None;
+            }
             state
                 .pending_sequences
                 .retain(|seq| *seq != earlier.sequence);
@@ -795,13 +798,21 @@ pub(super) fn finish_request(
         {
             state.cursor_pending = None;
         }
-        let replaced_retained = completed.persist && state.entitlement_preferences.take().is_some();
+        let replaced_retained = explicit_settings && state.entitlement_preferences.is_some();
+        if explicit_settings {
+            let requested = completed.preferences;
+            state.entitlement_preferences = super::entitlements::media_settings(state, requested)
+                .map_or(true, |effective| effective.saved() != requested.saved())
+                .then_some(requested);
+        }
         let settings_changed = replaced_retained
             || state.confirmed_preferences.saved() != completed.preferences.saved();
         state.confirmed_preferences = completed.preferences;
         // Reapplying a confirmed choice must repair a failed local save even
         // when it equals the in-memory default restored after a read failure.
-        if completed.persist && (settings_changed || state.persistence_error.is_some()) {
+        if (explicit_settings || (completed.persist && state.entitlement_preferences.is_none()))
+            && (settings_changed || state.persistence_error.is_some())
+        {
             state
                 .preference_updates
                 .send_replace(Some(ViewingPreferenceUpdate::Settings(
@@ -840,7 +851,10 @@ pub(super) fn finish_request(
 }
 
 pub(super) fn restore_confirmed_capture(state: &mut StreamControlState) {
-    let confirmed = state.confirmed_preferences;
+    let Ok(confirmed) = super::entitlements::media_settings(state, state.confirmed_preferences)
+    else {
+        return;
+    };
     let _ = set_requested_settings(state, confirmed.settings);
     state.baseline.auto_frame_quality = confirmed.auto_frame_quality;
     if let Ok(Some(selected)) = validate_format(

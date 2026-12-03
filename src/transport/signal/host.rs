@@ -367,6 +367,11 @@ impl Session {
                         .or_else(|| data_only.then(|| serde_json::json!({})))
                         .context("缺少主控解码能力")?,
                 )?;
+                let public_bitrate_limit_mbps = streamer
+                    .get("openuuyc_public_bitrate_limit_mbps")
+                    .and_then(Value::as_u64)
+                    .and_then(|limit| u32::try_from(limit).ok())
+                    .filter(|limit| (1..=crate::features::stream_control::MAX_CUSTOM_BITRATE_MBPS).contains(limit));
                 // OpenUUYC extension; the ordinary UU connection type stays desktop.
                 let audio_control = streamer
                     .get("openuuyc_audio_control")
@@ -490,6 +495,7 @@ impl Session {
                     let result = async {
                         let mut display_ms = 0;
                         let mut media_ms = 0;
+                        let controller_lan_media = remote.openuuyc_lan_media;
                         let (screen, config, negotiated, capabilities, deferred) = if audio_only
                             || data_only
                         {
@@ -582,6 +588,8 @@ impl Session {
                             crate::protocol::entitlements::Schedule::parse(&options.entitlement_data)
                                 .and_then(|data|crate::protocol::entitlements::Snapshot::new(data,options.current_server_time))
                                 .ok(),
+                            controller_lan_media,
+                            public_bitrate_limit_mbps,
                         )
                         .await?;
                         tracing::info!(display_ms, media_ms,
@@ -772,6 +780,7 @@ impl Session {
             preferred_codec: self.preferred_codec,
             openuuyc_sdr_10bit: true,
             openuuyc_av1_visible_size: true,
+            openuuyc_lan_media: true,
             ice_id: self.ice_id.clone(),
             display_info: self.peer.as_ref().context("缺少被控会话")?.displays(),
             video_codec_capability: self.capabilities.iter().map(|c| c.wire()).collect(),

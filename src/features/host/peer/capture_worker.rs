@@ -6,6 +6,7 @@ use super::super::encoder;
 use super::super::lock;
 use super::super::output_size;
 use super::Published;
+use super::media_policy::MediaPolicy;
 use crate::features::host::format::{Backend, Color, Format};
 use anyhow::Context as _;
 use anyhow::Result;
@@ -36,6 +37,7 @@ pub(super) fn capture_loop(
     connected: Arc<AtomicBool>,
     business_ready: Arc<AtomicBool>,
     config: Arc<Mutex<VideoConfig>>,
+    media_policy: Option<tokio::sync::watch::Receiver<MediaPolicy>>,
     keyframe: Arc<AtomicBool>,
     sender: mpsc::Sender<encoder::Encoded>,
     started: Instant,
@@ -85,6 +87,7 @@ pub(super) fn capture_loop(
     // 时长，否则 144Hz 屏上的 60fps 会被卡成 48fps。
     let mut next_frame_at = None::<Instant>;
 
+    let mut effective_config: Option<((VideoConfig, MediaPolicy), VideoConfig)> = None;
     while !cancel.is_cancelled() && handle.requested() {
         let iteration_started = Instant::now();
         let mut wanted = *lock(&config);
@@ -105,6 +108,28 @@ pub(super) fn capture_loop(
             }
             wanted.revision = previous.wrapping_add(1);
             *active = wanted;
+        }
+
+        if let Some(policy) = media_policy.as_ref().map(|policy| *policy.borrow()) {
+            let requested = (wanted, policy);
+            if let Some((previous, effective)) = effective_config
+                && requested == previous
+                && negotiated.permits_format(effective.format)
+            {
+                wanted = effective;
+            } else {
+                let (chroma, hdr) = policy.apply(&mut wanted);
+                if chroma != wanted.format.chroma || hdr != wanted.color.is_hdr() {
+                    negotiated.apply(
+                        &mut wanted,
+                        None,
+                        chroma,
+                        hdr,
+                        (screen.width, screen.height),
+                    )?;
+                }
+                effective_config = Some((requested, wanted));
+            }
         }
 
         let requested_hdr = wanted.color.is_hdr();

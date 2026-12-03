@@ -156,6 +156,13 @@ pub(crate) struct Snapshot {
 }
 
 impl Snapshot {
+    pub fn builtin_free() -> &'static Self {
+        static FREE: std::sync::LazyLock<Snapshot> = std::sync::LazyLock::new(|| {
+            Snapshot::new(Schedule::builtin_free(), 0).expect("static free entitlements")
+        });
+        &FREE
+    }
+
     pub fn new(mut schedule: Schedule, server_time: i64) -> Result<Self> {
         ensure!(server_time >= 0, "权益服务器时间无效");
         if server_time == 0 {

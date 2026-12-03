@@ -9,6 +9,32 @@ impl StreamControlHandle {
         self.network.bind_entitlements(updates.clone());
         lock(&self.shared).entitlements = Some(updates);
     }
+    pub(crate) fn set_udp_lan_route(&self, direct: bool) {
+        let mut state = lock(&self.shared);
+        let was_local = local_media_settings(&state);
+        state.udp_lan_route = direct;
+        self.update_media_entitlements(&mut state, was_local);
+    }
+
+    pub(super) fn update_media_entitlements(&self, state: &mut StreamControlState, was_local: bool) {
+        let local = local_media_settings(state);
+        if local == was_local {
+            return;
+        }
+        tracing::info!(enabled = local, "OpenUUYC LAN media settings changed");
+        match apply_media_limits(state) {
+            Ok(changed) if changed || state.route_capture_sync.is_some() => {
+                state.initial_capture_sync_sent = false;
+                state.route_capture_sync = Some(RouteCaptureSync::new());
+                self.maybe_send_initial_capture_sync(state);
+            }
+            Ok(_) => {}
+            Err(error) => {
+                tracing::warn!(%error, "could not apply current media limits");
+                state.last_error = Some(error.to_string());
+            }
+        }
+    }
     pub(crate) fn require_entitlement(&self, feature: &str, label: &str) -> Result<()> {
         require(&lock(&self.shared), feature, None, label)
     }
@@ -144,17 +170,106 @@ impl StreamControlHandle {
     }
 }
 
+pub(super) fn apply_media_limits(state: &mut StreamControlState) -> Result<bool> {
+    let retained = state.entitlement_preferences.unwrap_or(state.confirmed_preferences);
+    let requested = state
+        .pending_capture_preferences
+        .iter()
+        .rev()
+        .find(|pending| pending.explicit_settings)
+        .map_or(retained, |pending| pending.preferences);
+    let effective = media_settings(state, requested)?;
+    if effective.saved() != requested.saved() {
+        state.entitlement_preferences = Some(retained);
+    }
+    if effective.settings == state.settings
+        && effective.auto_frame_quality == state.baseline.auto_frame_quality
+    {
+        return Ok(false);
+    }
+    super::settings::set_requested_settings(state, effective.settings)?;
+    state.baseline.auto_frame_quality = effective.auto_frame_quality;
+    Ok(true)
+}
+
+pub(super) fn local_media_settings(state: &StreamControlState) -> bool {
+    state.udp_lan_route && state.capability.as_ref().is_some_and(|cap| cap.peer_lan_media)
+}
+
+pub(super) fn custom_bitrate_limit(state: &StreamControlState) -> u32 {
+    if local_media_settings(state) {
+        MAX_CUSTOM_BITRATE_MBPS
+    } else {
+        state.custom_bitrate_limit
+    }
+}
+
+fn media_entitlements(state: &StreamControlState) -> Option<Arc<Entitlements>> {
+    state
+        .entitlements
+        .as_ref()
+        .and_then(|r| r.borrow().clone())
+        .or_else(|| {
+            state.capability.as_ref().filter(|cap| cap.peer_lan_media)?;
+            static FREE: std::sync::LazyLock<Arc<Entitlements>> = std::sync::LazyLock::new(|| {
+                Arc::new(Entitlements {
+                    version: 0,
+                    expired_at: i64::MAX,
+                    checkpoint_at: Some(0),
+                    snapshot: Snapshot::builtin_free().clone(),
+                })
+            });
+            Some(Arc::clone(&FREE))
+        })
+}
+
+pub(super) fn media_settings(
+    state: &StreamControlState,
+    requested: StreamControlPreferences,
+) -> Result<StreamControlPreferences> {
+    if local_media_settings(state) {
+        return Ok(requested);
+    }
+    let mut effective = requested;
+    if let Some(table) = media_entitlements(state) {
+        let mut profile = crate::media::ConnectionMediaOptions {
+            frame_rate: requested.settings.frame_rate,
+            ..Default::default()
+        }
+        .resolve(state.local_display)?;
+        let mut preferences = Some(requested);
+        constrain_initial(&table, &mut profile, &mut preferences)?;
+        effective = preferences.expect("media preferences");
+        if state.capability.as_ref().is_some_and(|cap| cap.peer_lan_media) {
+            effective.auto_frame_quality = effective
+                .auto_frame_quality
+                .min(table.snapshot.quality_limit());
+        }
+    }
+    if effective.settings.quality == StreamQuality::Custom {
+        effective.settings.custom_bitrate_mbps = effective
+            .settings
+            .custom_bitrate_mbps
+            .min(custom_bitrate_limit(state));
+    }
+    Ok(effective)
+}
+
 pub(super) fn require(
     state: &StreamControlState,
     feature: &str,
     value: Option<serde_json::Value>,
     label: &str,
 ) -> Result<()> {
-    if let Some(table) = state
-        .entitlements
-        .as_ref()
-        .and_then(|rx| rx.borrow().clone())
-    {
+    let table = match feature {
+        "screen_refresh_rate"
+        | "screen_quality"
+        | "screen_custom_bitrate"
+        | "screen_true_color"
+        | "screen_hdr" => media_entitlements(state),
+        _ => state.entitlements.as_ref().and_then(|rx| rx.borrow().clone()),
+    };
+    if let Some(table) = table {
         anyhow::ensure!(
             table.allows(feature, value),
             "当前账号权益不支持{label}，可在 UU 远程官方客户端查看或开通会员"
@@ -164,6 +279,9 @@ pub(super) fn require(
 }
 
 pub(super) fn settings(state: &StreamControlState, next: StreamControlSettings) -> Result<()> {
+    if local_media_settings(state) {
+        return Ok(());
+    }
     use serde_json::json;
     let old = state.settings;
     if next.frame_rate != old.frame_rate {
@@ -205,9 +323,12 @@ pub(super) fn settings(state: &StreamControlState, next: StreamControlSettings) 
     Ok(())
 }
 
-pub(super) fn can_save_auto_quality(state: &StreamControlState) -> bool {
+pub(super) fn can_save_auto_quality(state: &StreamControlState, auto_quality: i32) -> bool {
     if state.entitlement_preferences.is_some() {
         return false;
+    }
+    if local_media_settings(state) {
+        return true;
     }
     let Some(rights) = &state.entitlements else {
         return true;
@@ -215,7 +336,7 @@ pub(super) fn can_save_auto_quality(state: &StreamControlState) -> bool {
     let Some(table) = rights.borrow().clone() else {
         return false;
     };
-    let saved = match state.confirmed_preferences.auto_frame_quality {
+    let saved = match auto_quality {
         4 => "bluray",
         3 => "hd",
         _ => "general",
@@ -275,9 +396,12 @@ pub(crate) fn constrain_initial(
             .snapshot
             .current("screen_custom_bitrate")
             .and_then(|p| p.limit["max_bitrate"].as_u64())
+            .filter(|limit| *limit >= 1_000_000)
         {
-            anyhow::ensure!(limit >= 1_000_000, "当前账号未开放可用的自定义码率");
-            settings.custom_bitrate_mbps = (limit / 1_000_000).min(500) as u32;
+            settings.custom_bitrate_mbps =
+                (limit / 1_000_000).min(u64::from(MAX_CUSTOM_BITRATE_MBPS)) as u32;
+        } else {
+            settings.quality = StreamQuality::Auto;
         }
     }
     settings.true_color &= table.allows("screen_true_color", None);
@@ -286,4 +410,176 @@ pub(crate) fn constrain_initial(
         p.settings = settings;
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::diagnostics::performance::PerformanceMonitor;
+    use crate::media::{ConnectionMediaOptions, FrameRateChoice, LocalDisplayInfo};
+    use crate::protocol::capability::FrameQualityCapability;
+    use crate::protocol::entitlements::Schedule;
+    use super::super::settings::finish_request;
+
+    #[test]
+    fn lan_media_restores_saved_settings_only_with_peer_support() -> Result<()> {
+        let profile = ConnectionMediaOptions::default().resolve(LocalDisplayInfo::FALLBACK)?;
+        let (handle, ..) = StreamControlHandle::new(profile, PerformanceMonitor::new("test"));
+        let (_rights_tx, rights) = watch::channel(Some(Arc::new(Entitlements {
+            version: 1,
+            expired_at: i64::MAX,
+            checkpoint_at: Some(0),
+            snapshot: Snapshot::new(Schedule::builtin_free(), 0)?,
+        })));
+        handle.bind_entitlements(rights);
+
+        let mut preferences = handle.preferences();
+        preferences.settings.frame_rate = FrameRateChoice::Fps90;
+        preferences.settings.quality = StreamQuality::Custom;
+        preferences.settings.custom_bitrate_mbps = 100;
+        preferences.custom_bitrate_limit = Some(4);
+        handle.restore_preferences(preferences)?;
+        let current = || lock(&handle.shared).settings;
+        assert_eq!(current().frame_rate, FrameRateChoice::Fps30);
+        assert_eq!(current().custom_bitrate_mbps, 4);
+
+        handle.set_udp_lan_route(true);
+        assert_eq!(current().frame_rate, FrameRateChoice::Fps30);
+        handle.set_capability(DualCapability::negotiate(
+            &Default::default(),
+            crate::protocol::capability::DeviceCapability {
+                openuuyc_lan_media: true,
+                ..Default::default()
+            },
+        ));
+        assert_eq!(current(), preferences.settings);
+        assert_eq!(handle.snapshot().custom_bitrate_limit, MAX_CUSTOM_BITRATE_MBPS);
+        assert_eq!(lock(&handle.shared).baseline.max_custom_bitrate, 100_000_000);
+        let higher_bitrate = StreamControlSettings {
+            custom_bitrate_mbps: 120,
+            ..preferences.settings
+        };
+        assert!(settings(&lock(&handle.shared), higher_bitrate).is_ok());
+        assert!(handle.require_entitlement("multi_window", "多屏独立窗口").is_err());
+
+        handle.set_udp_lan_route(false);
+        assert_eq!(current().frame_rate, FrameRateChoice::Fps30);
+        assert_eq!(current().custom_bitrate_mbps, 4);
+        assert_eq!(handle.snapshot().custom_bitrate_limit, 4);
+        assert_eq!(lock(&handle.shared).baseline.max_custom_bitrate, 4_000_000);
+        assert!(settings(&lock(&handle.shared), higher_bitrate).is_err());
+        assert_eq!(handle.preferences().settings, preferences.settings);
+        handle.set_udp_lan_route(true);
+        assert_eq!(current(), preferences.settings);
+        Ok(())
+    }
+
+    fn ready_lan_viewer() -> Result<(
+        StreamControlHandle,
+        tokio::sync::mpsc::UnboundedReceiver<OutgoingControlMessage>,
+    )> {
+        let profile = ConnectionMediaOptions::default().resolve(LocalDisplayInfo::FALLBACK)?;
+        let (handle, mut outgoing, _) =
+            StreamControlHandle::new(profile, PerformanceMonitor::new("test"));
+        let mut preferences = handle.preferences();
+        preferences.settings.frame_rate = FrameRateChoice::Fps90;
+        handle.restore_preferences(preferences)?;
+        {
+            let mut cap = DualCapability::default();
+            cap.peer_lan_media = true;
+            cap.frame_quality_capability.push(FrameQualityCapability {
+                video_codec: 1,
+                chroma_sampling: 1,
+                bit_depth: 8,
+                max_width: 1920,
+                max_height: 1080,
+                max_frame_quality: VIDEO_QUALITY_GENERAL,
+                result: 0,
+            });
+            let mut state = lock(&handle.shared);
+            state.capability = Some(cap);
+            state.control_channel_open = true;
+            state.text_channel_open = true;
+            state.pb_connected = true;
+            state.peer_capture_setting = 6;
+            state.baseline.codec_type = 1;
+            state.remote_display = Some(RemoteDisplayState {
+                screen_id: 0,
+                video_track_index: 0,
+                width: 1920,
+                height: 1080,
+                refresh_hz: 144,
+            });
+            state.udp_lan_route = true;
+            handle.maybe_send_initial_capture_sync(&mut state);
+            finish_request(
+                &mut state, outgoing.try_recv()?.sequence, Vec::new(), Vec::new(),
+            );
+        }
+        Ok((handle, outgoing))
+    }
+
+    #[test]
+    fn explicit_fps_ack_updates_retained_preference_with_cursor_pending() -> Result<()> {
+        let (handle, mut outgoing) = ready_lan_viewer()?;
+        let mut preferences = handle.preferences();
+        lock(&handle.shared).entitlement_preferences = Some(preferences);
+        preferences.settings.frame_rate = FrameRateChoice::Fps60;
+        let fps = handle.apply(preferences.settings)?;
+        assert_eq!(outgoing.try_recv()?.sequence, fps);
+        let updates = handle.preference_updates();
+        let mut state = lock(&handle.shared);
+        let cursor = handle.request_cursor_locked(&mut state, false)?;
+        assert_eq!(outgoing.try_recv()?.sequence, cursor);
+        assert_eq!(state.latest_requested_sequence, Some(cursor));
+        finish_request(&mut state, fps, Vec::new(), Vec::new());
+        assert!(state.entitlement_preferences.is_none());
+        assert!(matches!(*updates.borrow(), Some(ViewingPreferenceUpdate::Settings(saved))
+            if saved.settings.frame_rate == FrameRateChoice::Fps60));
+        drop(state);
+        assert_eq!(handle.preferences().settings, preferences.settings);
+        Ok(())
+    }
+
+    #[test]
+    fn route_capture_retries_keep_public_limits_after_send_failure_and_rejection() -> Result<()> {
+        let (handle, mut outgoing) = ready_lan_viewer()?;
+        handle.set_udp_lan_route(false);
+        let first = outgoing.try_recv()?.sequence;
+        handle.mark_send_failed(first, "test send failure");
+        assert_eq!(handle.snapshot().settings.frame_rate, FrameRateChoice::Fps30);
+        assert_eq!(handle.preferences().settings.frame_rate, FrameRateChoice::Fps90);
+
+        lock(&handle.shared).route_capture_sync.as_mut().unwrap().retry_at = Instant::now();
+        handle.poll_timeouts();
+        let second = outgoing.try_recv()?.sequence;
+        finish_request(
+            &mut lock(&handle.shared), second, vec!["test rejection".into()], Vec::new(),
+        );
+        assert_eq!(handle.snapshot().settings.frame_rate, FrameRateChoice::Fps30);
+
+        lock(&handle.shared).route_capture_sync.as_mut().unwrap().retry_at = Instant::now();
+        handle.poll_timeouts();
+        let third = outgoing.try_recv()?.sequence;
+        lock(&handle.shared).route_capture_sync.as_mut().unwrap().retry_at = Instant::now();
+        handle.poll_timeouts();
+        {
+            let mut state = lock(&handle.shared);
+            assert!(!state.pending_sequences.contains(&third));
+            state.route_capture_sync.as_mut().unwrap().retry_at = Instant::now();
+        }
+        handle.poll_timeouts();
+        assert!(outgoing.try_recv().is_err());
+        assert_eq!(handle.snapshot().settings.frame_rate, FrameRateChoice::Fps30);
+
+        handle.set_udp_lan_route(true);
+        assert_eq!(handle.snapshot().settings.frame_rate, FrameRateChoice::Fps90);
+        let restored = outgoing.try_recv()?.sequence;
+        finish_request(
+            &mut lock(&handle.shared), restored, Vec::new(), Vec::new(),
+        );
+        assert!(lock(&handle.shared).route_capture_sync.is_none());
+        assert_eq!(handle.preferences().settings.frame_rate, FrameRateChoice::Fps90);
+        Ok(())
+    }
 }

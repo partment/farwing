@@ -679,6 +679,7 @@ pub(crate) fn detect_native_decoder_support(
             preferred_codec: profile.codec.preferred(),
             openuuyc_sdr_10bit: true,
             openuuyc_av1_visible_size: true,
+            openuuyc_lan_media: true,
             ice_id: String::new(),
             display_info: crate::platform::display_hdr::capabilities(
                 profile.local_display.refresh_hz,

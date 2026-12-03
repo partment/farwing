@@ -69,6 +69,7 @@ pub(crate) struct SideChannelRequest {
     pub(crate) purpose: crate::session::negotiation::ControlPurpose,
     /// 主控账号的最新权益快照，随控制握手一起发给被控端。
     pub(crate) entitlements: Option<crate::protocol::entitlements::Snapshot>,
+    pub(crate) public_bitrate_limit_mbps: Option<u32>,
 }
 
 pub struct SignalSession {
@@ -316,6 +317,7 @@ impl SignalSession {
         preferences: Option<crate::features::stream_control::StreamControlPreferences>,
         purpose: crate::session::negotiation::ControlPurpose,
         entitlements: Option<&crate::protocol::entitlements::Snapshot>,
+        public_bitrate_limit_mbps: Option<u32>,
     ) -> Result<ControlSessionInfo> {
         tracing::debug!(?profile, "starting control handshake");
         let decoder_support =
@@ -335,6 +337,7 @@ impl SignalSession {
             preferences,
             purpose,
             entitlements,
+            public_bitrate_limit_mbps,
         )?;
         let app_control_id = frames.app_control_id;
         self.send_binary_packet(frames.header, frames.attachment)?;
@@ -767,6 +770,7 @@ impl SignalSession {
                                         None,
                                         request.purpose,
                                         request.entitlements.as_ref(),
+                                        request.public_bitrate_limit_mbps,
                                     )
                                     .await
                                     .context("room session control handshake")?;
@@ -792,6 +796,8 @@ impl SignalSession {
                                 )
                                 .await
                                 .context("room session peer")?;
+                                peer.stream_control_handle()
+                                    .set_custom_bitrate_limit(request.public_bitrate_limit_mbps);
                                 self.negotiate(&control, &peer, None)
                                     .await
                                     .context("room session negotiate")?;

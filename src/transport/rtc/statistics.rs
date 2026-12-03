@@ -438,6 +438,24 @@ pub(super) async fn sample_network_performance(
     }
 }
 
+pub(crate) fn is_direct_udp_lan(
+    pair: &webrtc::ice_transport::ice_candidate_pair::RTCIceCandidatePair,
+) -> bool {
+    use webrtc::ice_transport::ice_protocol::RTCIceProtocol;
+
+    pair.local.protocol == RTCIceProtocol::Udp
+        && pair.remote.protocol == RTCIceProtocol::Udp
+        && connection_route(
+            pair.local.typ,
+            &pair.local.address,
+            pair.remote.typ,
+            &pair.remote.address,
+        ) == "LAN"
+        && pair.local.address.parse::<IpAddr>().is_ok_and(|ip| {
+            !webrtc::ice::socks5::is_proxied(std::net::SocketAddr::new(ip, pair.local.port))
+        })
+}
+
 pub(super) fn connection_route(
     local_type: RTCIceCandidateType,
     local_address: &str,
@@ -497,5 +515,41 @@ pub(super) fn private_route_address(address: &str) -> bool {
                     .to_ipv4_mapped()
                     .is_some_and(|v4| v4.is_private() || v4.is_link_local() || v4.is_loopback())
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use webrtc::ice_transport::{
+        ice_candidate::RTCIceCandidate, ice_candidate_pair::RTCIceCandidatePair,
+        ice_protocol::RTCIceProtocol,
+    };
+
+    #[test]
+    fn only_direct_lan_udp_qualifies_for_local_media() {
+        let mut pair = RTCIceCandidatePair::new(
+            RTCIceCandidate {
+                address: "192.168.88.102".into(),
+                protocol: RTCIceProtocol::Udp,
+                typ: RTCIceCandidateType::Host,
+                ..Default::default()
+            },
+            RTCIceCandidate {
+                address: "192.168.88.1".into(),
+                protocol: RTCIceProtocol::Udp,
+                typ: RTCIceCandidateType::Prflx,
+                ..Default::default()
+            },
+        );
+        assert!(is_direct_udp_lan(&pair));
+        pair.remote.protocol = RTCIceProtocol::Tcp;
+        assert!(!is_direct_udp_lan(&pair));
+        pair.remote.protocol = RTCIceProtocol::Udp;
+        pair.remote.typ = RTCIceCandidateType::Relay;
+        assert!(!is_direct_udp_lan(&pair));
+        pair.remote.typ = RTCIceCandidateType::Prflx;
+        pair.remote.address = "198.51.100.1".into();
+        assert!(!is_direct_udp_lan(&pair));
     }
 }

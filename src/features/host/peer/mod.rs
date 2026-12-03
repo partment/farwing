@@ -141,6 +141,8 @@ impl Peer {
         terminal: bool,
         update_resume: Option<super::update_resume::Context>,
         entitlements: Option<crate::protocol::entitlements::Snapshot>,
+        controller_lan_media: bool,
+        public_bitrate_limit_mbps: Option<u32>,
     ) -> Result<Self> {
         initial.entitlement_quality_limit = entitlements.as_ref().map_or(2, |e| e.quality_limit());
         if let Some(snapshot) = &entitlements {
@@ -151,7 +153,7 @@ impl Peer {
                 "controller entitlements accepted at connection"
             );
         }
-        if initial.quality == 5 {
+        if !controller_lan_media && initial.quality == 5 {
             initial.auto_quality = initial.auto_quality.min(initial.entitlement_quality_limit);
         }
         let audio_only = deferred.is_some() && !data_only;
@@ -441,6 +443,14 @@ impl Peer {
         audio.set_media_allowed(!data_only);
         let started = std::time::Instant::now();
         tracing::debug!("preparing host video tracks and screen inventory");
+        let media_policy = controller_lan_media.then(|| {
+            tokio::sync::watch::channel(media_policy::MediaPolicy {
+                udp_lan: false,
+                public_limits: media_policy::MediaLimits::from_snapshot(entitlements.as_ref()),
+                public_bitrate_limit: public_bitrate_limit_mbps.map(|limit| limit * 1_000_000),
+            })
+            .0
+        });
         let screen_pool = screens::Screens::new(
             connection.clone(),
             handle.clone(),
@@ -461,6 +471,7 @@ impl Peer {
                 crate::protocol::peer_platform::PeerPlatform::Mac
             ),
             entitlements,
+            media_policy.clone(),
         )
         .await?;
         tracing::debug!(
@@ -641,6 +652,14 @@ impl Peer {
                 route_transport.route_changed();
                 route_transport.selected_route(&pair);
                 let transport = route_transport.clone();
+                if let Some(policy) = &media_policy {
+                    let udp_lan = crate::transport::rtc::is_direct_udp_lan(&pair);
+                    policy.send_if_modified(|current| {
+                        let changed = current.udp_lan != udp_lan;
+                        current.udp_lan = udp_lan;
+                        changed
+                    });
+                }
                 Box::pin(async move {
                     let ip = if pair
                         .local
@@ -1258,6 +1277,7 @@ mod channels;
 mod cursor;
 mod ingress;
 mod media;
+mod media_policy;
 pub(crate) mod screens;
 use channels::bind_channel;
 use channels::publish_state;

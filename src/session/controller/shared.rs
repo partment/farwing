@@ -73,6 +73,7 @@ pub(super) async fn acquire_connection(
 pub(super) struct Room {
     key: String,
     pub requests: tokio::sync::mpsc::UnboundedSender<crate::transport::signal::RoomRequest>,
+    pub international_connect: bool,
 }
 impl Drop for Room {
     fn drop(&mut self) {
@@ -97,10 +98,12 @@ pub(super) fn room(key: &str) -> Option<Arc<Room>> {
 pub(super) fn publish_room(
     key: &str,
     requests: tokio::sync::mpsc::UnboundedSender<crate::transport::signal::RoomRequest>,
+    international_connect: bool,
 ) -> Arc<Room> {
     let room = Arc::new(Room {
         key: key.to_owned(),
         requests,
+        international_connect,
     });
     lock(rooms()).insert(key.to_owned(), Arc::downgrade(&room));
     room
@@ -210,6 +213,7 @@ impl Session {
                     transport,
                     purpose,
                     entitlements: None,
+                    public_bitrate_limit_mbps: None,
                 },
             ))
             .map_err(|_| anyhow!("设备会话已结束，无法再开一路会话"))?;

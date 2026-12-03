@@ -252,6 +252,15 @@ impl NativePeer {
             Box::pin(async {})
         }));
 
+        let media_route = data_channels.stream_control.clone();
+        connection
+            .sctp()
+            .transport()
+            .ice_transport()
+            .on_selected_candidate_pair_change(Box::new(move |pair| {
+                media_route.set_udp_lan_route(super::is_direct_udp_lan(&pair));
+                Box::pin(async {})
+            }));
         let (connection_state_tx, connection_states) = mpsc::unbounded_channel();
         let mouse_transport = data_channels.stream_control.clone();
         connection.on_peer_connection_state_change(Box::new(move |state| {

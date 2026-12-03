@@ -47,6 +47,7 @@ pub(crate) fn build_control_frames(
     preferences: Option<crate::features::stream_control::StreamControlPreferences>,
     purpose: ControlPurpose,
     entitlements: Option<&crate::protocol::entitlements::Snapshot>,
+    public_bitrate_limit_mbps: Option<u32>,
 ) -> Result<ControlFrames> {
     build_control_frames_with_id(
         controller_device_id,
@@ -58,6 +59,7 @@ pub(crate) fn build_control_frames(
         preferences,
         purpose,
         entitlements,
+        public_bitrate_limit_mbps,
     )
 }
 
@@ -71,6 +73,7 @@ fn build_control_frames_with_id(
     preferences: Option<crate::features::stream_control::StreamControlPreferences>,
     purpose: ControlPurpose,
     entitlements: Option<&crate::protocol::entitlements::Snapshot>,
+    public_bitrate_limit_mbps: Option<u32>,
 ) -> Result<ControlFrames> {
     if controller_device_id.len() != 16
         || !controller_device_id
@@ -84,7 +87,7 @@ fn build_control_frames_with_id(
     if selected_capabilities.is_empty() {
         bail!("cannot build control request without a UU-compatible video decoder");
     }
-    let streamer_data = serde_json::to_string(&json!({
+    let mut streamer = json!({
         "control_id": app_control_id,
         "openuuyc_audio_only": purpose == ControlPurpose::Audio,
         "openuuyc_audio_control": 1,
@@ -95,7 +98,11 @@ fn build_control_frames_with_id(
         "openuuyc_diagnostics": if purpose == ControlPurpose::Terminal { 0 } else { 1 },
         "openuuyc_drag_drop": 1,
         "device_capability": decoder_support
-    }))?;
+    });
+    if let Some(limit) = public_bitrate_limit_mbps {
+        streamer["openuuyc_public_bitrate_limit_mbps"] = json!(limit);
+    }
+    let streamer_data = serde_json::to_string(&streamer)?;
     let event = json!([
         "control",
         {

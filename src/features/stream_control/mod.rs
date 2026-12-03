@@ -422,6 +422,23 @@ struct PendingCapturePreferences {
     preferences: StreamControlPreferences,
     cursor_capture: bool,
     persist: bool,
+    explicit_settings: bool,
+}
+
+struct RouteCaptureSync {
+    sequence: Option<i64>,
+    attempts_left: u8,
+    retry_at: Instant,
+}
+
+impl RouteCaptureSync {
+    fn new() -> Self {
+        Self {
+            sequence: None,
+            attempts_left: 3,
+            retry_at: Instant::now(),
+        }
+    }
 }
 
 struct StreamControlState {
@@ -474,6 +491,7 @@ struct StreamControlState {
     settings: StreamControlSettings,
     baseline: CaptureSettingBaseline,
     capability: Option<DualCapability>,
+    udp_lan_route: bool,
     remote_display: Option<RemoteDisplayState>,
     control_channel_open: bool,
     text_channel_open: bool,
@@ -481,6 +499,7 @@ struct StreamControlState {
     pb_connected: bool,
     peer_capture_setting: u32,
     initial_capture_sync_sent: bool,
+    route_capture_sync: Option<RouteCaptureSync>,
     viewing_enabled: bool,
     next_sequence: i64,
     pending_sequences: VecDeque<i64>,
@@ -582,6 +601,7 @@ impl StreamControlHandle {
                 max_scale_height: 1080,
             },
             capability: None,
+            udp_lan_route: false,
             remote_display: None,
             control_channel_open: false,
             text_channel_open: false,
@@ -589,6 +609,7 @@ impl StreamControlHandle {
             pb_connected: false,
             peer_capture_setting: 0,
             initial_capture_sync_sent: false,
+            route_capture_sync: None,
             viewing_enabled: true,
             entitlements: None,
             entitlement_sync: None,
@@ -721,7 +742,7 @@ impl StreamControlHandle {
             hdr_unavailable: format_proposal(&state, None, Some(true))
                 .err()
                 .map(|e| e.to_string()),
-            custom_bitrate_limit: state.custom_bitrate_limit,
+            custom_bitrate_limit: entitlements::custom_bitrate_limit(&state),
             auto_quality_label: format!(
                 "自动（{}）",
                 quality_name(state.baseline.auto_frame_quality)
@@ -923,7 +944,10 @@ impl StreamControlHandle {
                 },
                 cursor_capture: state.baseline.cursor_capture,
                 persist: state.user_settings_requested
-                    && (explicit_settings || state.entitlement_preferences.is_none()),
+                    && (explicit_settings
+                        || (state.route_capture_sync.is_none()
+                            && state.entitlement_preferences.is_none())),
+                explicit_settings,
             });
         Ok(sequence)
     }

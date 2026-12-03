@@ -34,6 +34,7 @@ async fn attach_room(
     transport: crate::media::TransportChoice,
     purpose: crate::session::negotiation::ControlPurpose,
     entitlements: Option<crate::protocol::entitlements::Snapshot>,
+    public_bitrate_limit_mbps: Option<u32>,
     cancel: &CancellationToken,
 ) -> Result<crate::transport::signal::Attached> {
     let (reply, receiver) = oneshot::channel();
@@ -46,6 +47,7 @@ async fn attach_room(
                 transport,
                 purpose,
                 entitlements,
+                public_bitrate_limit_mbps,
             },
         ))
         .map_err(|_| anyhow!("设备房间已结束，无法再开会话"))?;
@@ -71,6 +73,7 @@ pub(crate) async fn attach_terminal(
         profile,
         transport,
         crate::session::negotiation::ControlPurpose::Terminal,
+        None,
         None,
         cancel,
     )
@@ -490,6 +493,7 @@ impl ControllerConnection {
         purpose: crate::session::negotiation::ControlPurpose,
     ) -> Result<Self> {
         let saved_preferences = preferences;
+        let requested_profile = profile;
         let _membership_slot = cancellable(cancel, async {
             Ok(account.membership.connecting.lock().await)
         })
@@ -505,13 +509,7 @@ impl ControllerConnection {
         let initial_snapshot = initial_rights
             .as_ref()
             .map(|t| t.snapshot.clone())
-            .unwrap_or_else(|| {
-                crate::protocol::entitlements::Snapshot::new(
-                    crate::protocol::entitlements::Schedule::builtin_free(),
-                    0,
-                )
-                .expect("static rights")
-            });
+            .unwrap_or_else(|| crate::protocol::entitlements::Snapshot::builtin_free().clone());
         if let Some(table) = &initial_rights {
             if matches!(
                 purpose,
@@ -533,7 +531,26 @@ impl ControllerConnection {
         tracing::info!(?profile, ?transport, "establishing controller connection");
         // 房间按设备分配，一个房间只有一条信令 socket：本机已经在这台设备上
         // 有房间（观看或终端）就挂上去，否则自己开一个。
-        let (requests, owner, room_handle) = match shared::room(room_key) {
+        let shared_room = shared::room(room_key);
+        let international_connect = shared_room.as_ref().map_or_else(
+            || room.as_ref().is_some_and(|room| room.international_connect),
+            |room| room.international_connect,
+        );
+        let public_bitrate_limit_mbps = if international_connect
+            && purpose != crate::session::negotiation::ControlPurpose::Terminal
+        {
+            match cancellable(cancel, account.international_bitrate_limit()).await {
+                Ok(limit) => limit,
+                Err(error) if cancel.is_cancelled() => return Err(error),
+                Err(error) => {
+                    tracing::warn!(%error, "international bitrate configuration unavailable");
+                    None
+                }
+            }
+        } else {
+            None
+        };
+        let (requests, owner, room_handle) = match shared_room {
             Some(existing) => (existing.requests.clone(), None, existing),
             None => {
                 report_progress(
@@ -563,7 +580,7 @@ impl ControllerConnection {
                     receiver,
                     expiration.take(),
                 ));
-                let room = shared::publish_room(room_key, sender.clone());
+                let room = shared::publish_room(room_key, sender.clone(), international_connect);
                 (sender, Some((shutdown_sender, task)), room)
             }
         };
@@ -583,7 +600,8 @@ impl ControllerConnection {
             profile,
             transport,
             purpose,
-            Some(initial_snapshot.clone()),
+            Some(initial_snapshot),
+            public_bitrate_limit_mbps,
             cancel,
         )
         .await
@@ -600,6 +618,25 @@ impl ControllerConnection {
             .set_viewing_enabled(purpose == crate::session::negotiation::ControlPurpose::Viewing);
         peer.stream_control_handle()
             .set_display_connection_type(connect_type);
+        let saved_preferences = saved_preferences
+            .or_else(|| {
+                (requested_profile.stream_fps != profile.stream_fps).then(|| {
+                    use crate::features::stream_control::{
+                        LoadedStreamControl, StreamControlPreferences, default_auto_quality,
+                    };
+                    StreamControlPreferences::from_saved(
+                        LoadedStreamControl {
+                            settings: None,
+                            auto_frame_quality: default_auto_quality(),
+                        },
+                        requested_profile,
+                    )
+                })
+            })
+            .map(|mut preferences| {
+                preferences.custom_bitrate_limit = public_bitrate_limit_mbps;
+                preferences
+            });
         if let Some(preferences) = saved_preferences
             && let Err(error) = peer
                 .stream_control_handle()
