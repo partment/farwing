@@ -452,9 +452,12 @@ impl Agent {
     }
 
     /// Reconfigures which candidates and ICE servers the next gathering
-    /// generation may use. Existing candidates and the selected connection are
-    /// deliberately retained until a newer generation is nominated.
+    /// generation may use. Existing connections keep carrying media while
+    /// the next generation checks connectivity.
     pub fn set_gathering_configuration(&self, candidate_types: Vec<CandidateType>, urls: Vec<Url>) {
+        self.internal
+            .relay_only_gathering
+            .store(candidate_types == [CandidateType::Relay], Ordering::Release);
         *self
             .candidate_types
             .write()

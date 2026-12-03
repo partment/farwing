@@ -372,10 +372,6 @@ impl AgentInternal {
     }
 
     fn uu_pair_candidate_cmp(&self, a: &CandidatePair, b: &CandidatePair) -> CmpOrdering {
-        // UU 4.38.3 sub_18027D03C intentionally promotes the combined ICE
-        // generation before network cost and pair priority. This differs from
-        // upstream libwebrtc and lets a restart generation replace the old
-        // selected path while that old path continues carrying media.
         let a_generation = a
             .local_candidate()
             .generation()
@@ -384,17 +380,35 @@ impl AgentInternal {
             .local_candidate()
             .generation()
             .saturating_add(b.remote.generation());
-        let generation = a_generation.cmp(&b_generation);
-        if generation != CmpOrdering::Equal {
-            return generation;
-        }
-        self.uu_pair_network_policy_cmp(a, b)
+        a_generation
+            .cmp(&b_generation)
+            .then_with(|| self.uu_pair_network_policy_cmp(a, b))
             .then_with(|| a.priority().cmp(&b.priority()))
             .then_with(|| {
                 b.pruned
                     .load(Ordering::Relaxed)
                     .cmp(&a.pruned.load(Ordering::Relaxed))
             })
+    }
+
+    fn is_udp_lan(pair: &CandidatePair) -> bool {
+        let local = pair.local_candidate();
+        let local_ip = local.addr().ip();
+        let remote_ip = pair.remote.addr().ip();
+        local.network_type().is_udp()
+            && pair.remote.network_type().is_udp()
+            && local.candidate_type() != CandidateType::Relay
+            && pair.remote.candidate_type() != CandidateType::Relay
+            && (crate::socks5::is_lan_ip(local_ip) && crate::socks5::is_lan_ip(remote_ip)
+                || matches!((local_ip, remote_ip), (std::net::IpAddr::V6(a), std::net::IpAddr::V6(b))
+                    if local.candidate_type() == CandidateType::Host
+                        && pair.remote.candidate_type() == CandidateType::Host
+                        && a.segments()[0] & 0xe000 == 0x2000
+                        && a.segments()[..4] == b.segments()[..4]))
+    }
+
+    fn uu_healthy_udp_lan(&self, pair: &CandidatePair) -> bool {
+        self.uu_writable(pair) && self.uu_receiving(pair) && Self::is_udp_lan(pair)
     }
 
     fn uu_pair_cmp_at(
@@ -410,6 +424,15 @@ impl AgentInternal {
             receiving_unchanged_threshold_nanos,
             missed_receiving_unchanged_threshold,
         )
+        .then_with(|| {
+            // Keep working LAN paths across automatic restarts. A manual
+            // relay switch uses the existing nomination/generation ordering.
+            if self.relay_only_gathering.load(Ordering::Acquire) {
+                CmpOrdering::Equal
+            } else {
+                self.uu_healthy_udp_lan(a).cmp(&self.uu_healthy_udp_lan(b))
+            }
+        })
         .then_with(|| {
             if self.is_controlling.load(Ordering::SeqCst) {
                 CmpOrdering::Equal
@@ -516,12 +539,18 @@ impl AgentInternal {
             .collect::<Vec<_>>();
         ordered.sort_by(|a, b| self.uu_pair_sort_cmp(b, a));
 
-        let mut best_by_network = HashMap::<String, Arc<CandidatePair>>::new();
-        best_by_network.insert(selected.local_port.network_key(), Arc::clone(selected));
+        // Keep one LAN and one non-LAN candidate per interface so either
+        // route can take over when the selected path stops working.
+        let mut best_by_network = HashMap::new();
+        let prefer_udp_lan = !self.relay_only_gathering.load(Ordering::Acquire);
+        let network_key = |pair: &CandidatePair| {
+            (pair.local_port.network_key(), prefer_udp_lan && Self::is_udp_lan(pair))
+        };
+        let selected_key = network_key(selected);
+        best_by_network.insert(selected_key.clone(), Arc::clone(selected));
         for pair in &ordered {
-            let network = pair.local_port.network_key();
             best_by_network
-                .entry(network)
+                .entry(network_key(pair))
                 .or_insert_with(|| Arc::clone(pair));
         }
 
@@ -563,9 +592,11 @@ impl AgentInternal {
                 }
             }
 
-            let best = if pair.local_port.is_any_address_network() {
+            let best = if pair.local_port.is_any_address_network()
+                && Self::is_udp_lan(pair) == selected_key.1
+            {
                 selected
-            } else if let Some(best) = best_by_network.get(&pair.local_port.network_key()) {
+            } else if let Some(best) = best_by_network.get(&network_key(pair)) {
                 best
             } else {
                 continue;
@@ -1098,5 +1129,90 @@ impl ControlledSelector for AgentInternal {
                 m.transaction_id
             );
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::agent::agent_config::AgentConfig;
+    use crate::agent::Agent;
+    use crate::candidate::candidate_base::unmarshal_candidate;
+
+    fn ready_udp_pair(local: &str, remote: &str) -> Arc<CandidatePair> {
+        let pair = Arc::new(CandidatePair::new(
+            Arc::new(unmarshal_candidate(local).unwrap()),
+            Arc::new(unmarshal_candidate(remote).unwrap()),
+            false,
+        ));
+        pair.state
+            .store(CandidatePairState::Succeeded as u8, Ordering::Relaxed);
+        pair.write_state.store(0, Ordering::Relaxed);
+        pair.receiving_state.store(true, Ordering::Relaxed);
+        pair
+    }
+
+    #[tokio::test]
+    async fn healthy_udp_lan_wins_until_it_stops_receiving() {
+        let agent = Agent::new(AgentConfig::default()).await.unwrap();
+        let lan = ready_udp_pair(
+            "1 1 udp 2130706431 192.168.88.102 5000 typ host generation 0 network-id 3 network-cost 0",
+            "2 1 udp 1862270975 192.168.88.1 5001 typ prflx raddr 0.0.0.0 rport 0 generation 0 network-id 1 network-cost 50",
+        );
+        let public = ready_udp_pair(
+            "3 1 udp 1694498815 198.51.100.2 5000 typ srflx raddr 192.168.88.102 rport 5000 generation 0 network-id 3 network-cost 0",
+            "4 1 udp 1862270975 203.0.113.2 5002 typ prflx raddr 0.0.0.0 rport 0 generation 0 network-id 2 network-cost 0",
+        );
+        public.remote_nomination.store(1, Ordering::Relaxed);
+
+        for controlling in [true, false] {
+            agent
+                .internal
+                .is_controlling
+                .store(controlling, Ordering::Relaxed);
+            assert!(agent.internal.uu_should_switch_connection(&lan, Some(&public)));
+            assert!(!agent.internal.uu_should_switch_connection(&public, Some(&lan)));
+        }
+
+        public.remote.set_generation(1);
+        assert!(!agent.internal.uu_should_switch_connection(&public, Some(&lan)));
+
+        let relay = ready_udp_pair(
+            "5 1 udp 16777215 198.51.100.3 5000 typ relay raddr 192.168.88.102 rport 5000 generation 1",
+            "6 1 udp 1862270975 203.0.113.2 5002 typ prflx raddr 0.0.0.0 rport 0 generation 1",
+        );
+        relay.remote_nomination.store(1, Ordering::Relaxed);
+        agent.set_gathering_configuration(vec![CandidateType::Relay], vec![]);
+        assert!(agent.internal.uu_should_switch_connection(&relay, Some(&lan)));
+        agent.set_gathering_configuration(vec![], vec![]);
+        lan.receiving_state.store(false, Ordering::Relaxed);
+        assert!(agent.internal.uu_should_switch_connection(&public, Some(&lan)));
+        assert!(!agent.internal.uu_should_switch_connection(&lan, Some(&public)));
+        lan.receiving_state.store(true, Ordering::Relaxed);
+        assert!(agent.internal.uu_should_switch_connection(&lan, Some(&public)));
+        agent.close().await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn public_restart_preserves_controlled_side_nomination_order() {
+        let agent = Agent::new(AgentConfig::default()).await.unwrap();
+        agent.internal.is_controlling.store(false, Ordering::Relaxed);
+        let current = ready_udp_pair(
+            "1 1 udp 1694498815 198.51.100.2 5000 typ srflx raddr 192.168.88.102 rport 5000 generation 0",
+            "2 1 udp 1862270975 203.0.113.2 5001 typ prflx raddr 0.0.0.0 rport 0 generation 0",
+        );
+        let next = ready_udp_pair(
+            "3 1 udp 1694498815 198.51.100.2 6000 typ srflx raddr 192.168.88.102 rport 6000 generation 1",
+            "4 1 udp 1862270975 203.0.113.2 6001 typ prflx raddr 0.0.0.0 rport 0 generation 1",
+        );
+        current.remote_nomination.store(1, Ordering::Relaxed);
+        assert!(!agent.internal.uu_should_switch_connection(&next, Some(&current)));
+        next.remote_nomination.store(1, Ordering::Relaxed);
+        current.last_payload_received_nanos.store(2, Ordering::Relaxed);
+        next.last_payload_received_nanos.store(1, Ordering::Relaxed);
+        assert!(!agent.internal.uu_should_switch_connection(&next, Some(&current)));
+        next.last_payload_received_nanos.store(2, Ordering::Relaxed);
+        assert!(agent.internal.uu_should_switch_connection(&next, Some(&current)));
+        agent.close().await.unwrap();
     }
 }

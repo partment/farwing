@@ -256,6 +256,7 @@ pub struct AgentInternal {
 
     pub(crate) network_preference: Option<u32>,
     pub(crate) vpn_preference: u32,
+    pub(super) relay_only_gathering: AtomicBool,
     pub(crate) presume_writable_when_fully_relayed: bool,
 }
 
@@ -363,6 +364,7 @@ impl AgentInternal {
             max_outstanding_pings: None,
             network_preference: config.network_preference,
             vpn_preference: config.vpn_preference,
+            relay_only_gathering: AtomicBool::new(config.candidate_types == [CandidateType::Relay]),
             presume_writable_when_fully_relayed: config.presume_writable_when_fully_relayed,
         };
 
