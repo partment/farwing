@@ -58,7 +58,8 @@ const RETRY_LIMIT: u32 = 40;
 /// 剪贴板被占用时没做成的那件事，定时器到点重做。只留最新的一件：后来的本地复制让
 /// 还没挂上来的远端清单作废，后来的远端清单也让还没读成的本地复制作废。
 enum Deferred {
-    Announce,
+    // 序号去重只用于新的通知。重试这一次复制时，继续完成尚未入队的会话。
+    Announce(u32, Vec<(Weak<Inner>, u64)>),
     Offer(IDataObject, Arc<RemoteOffer>),
     /// 会话刚接通，要把接通之前就在的内容报给它，见 `greet`。
     Greet(Weak<Inner>, u64),
@@ -268,7 +269,9 @@ unsafe extern "system" fn window_proc(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM
             true
         }
         WM_CLIPBOARDUPDATE => {
-            attempt(Deferred::Announce, RETRY_LIMIT);
+            if let Some(work) = local_change() {
+                attempt(work, RETRY_LIMIT);
+            }
             true
         }
         WM_TIMER if w.0 == RETRY => {
@@ -314,11 +317,6 @@ fn sessions() -> Vec<Arc<Inner>> {
             .unwrap_or_default()
     })
 }
-fn set_error_all(error: String) {
-    for s in sessions().into_iter().filter(|s| s.file_offers.is_none()) {
-        s.fail(error.clone());
-    }
-}
 fn forget_deferred() {
     // 先取出来再放掉：数据对象的释放不能发生在 STATE 借用期间。
     let waiting = STATE.with(|s| s.borrow_mut().as_mut().and_then(|s| s.deferred.take()));
@@ -330,9 +328,16 @@ fn forget_deferred() {
 /// 轮流占上百毫秒，比 `clipboard_retry` 等得久；而正在粘贴大块内容的程序会一直占到
 /// 我们把数据交出去为止——那时新来的远端清单是在取数据的等待里处理的，不先退出去
 /// 就永远挂不上。以前这两种都是试一轮就丢，对面于是粘不到刚复制的东西。
-fn attempt(work: Deferred, left: u32) {
-    let result = match &work {
-        Deferred::Announce => local_change(),
+fn attempt(mut work: Deferred, mut left: u32) {
+    if let Deferred::Announce(sequence, _) = &work
+        && unsafe { GetClipboardSequenceNumber() } != *sequence
+    {
+        let Some(latest) = local_change() else { return };
+        work = latest;
+        left = RETRY_LIMIT;
+    }
+    let result = match &mut work {
+        Deferred::Announce(sequence, sessions) => announce(sessions, *sequence, None).map(|_| ()),
         Deferred::Offer(object, offer) => publish(object, offer),
         Deferred::Greet(session, epoch) => greet(session, *epoch),
     };
@@ -340,7 +345,13 @@ fn attempt(work: Deferred, left: u32) {
         return;
     };
     match &work {
-        Deferred::Announce => set_error_all(error.to_string()),
+        Deferred::Announce(_, sessions) => {
+            for (weak, epoch) in sessions {
+                if let Some(session) = weak.upgrade().filter(|s| s.valid(*epoch)) {
+                    session.fail(error.to_string());
+                }
+            }
+        }
         Deferred::Offer(_, offer) => offer.session.fail(error.to_string()),
         // 接通之前的内容报不出去不算会话出错：对面只是暂时粘不到那一份。
         Deferred::Greet(..) => {}
@@ -833,7 +844,7 @@ fn greet(session: &Weak<Inner>, epoch: u64) -> Result<()> {
         return Ok(());
     };
     let sent = match local_age() {
-        Some((now, age)) => announce(vec![session.clone()], now, Some(age))?,
+        Some((now, age)) => announce(&mut vec![(Arc::downgrade(&session), epoch)], now, Some(age))?,
         None => false,
     };
     if !sent
@@ -850,16 +861,16 @@ fn greet(session: &Weak<Inner>, epoch: u64) -> Result<()> {
     }
     Ok(())
 }
-fn local_change() -> Result<()> {
+fn local_change() -> Option<Deferred> {
     if WRITING.with(Cell::get) {
-        return Ok(());
+        return None;
     }
     if WORKER
         .get()
         .and_then(|w| w.as_ref().ok())
         .is_some_and(|w| unsafe { GetClipboardOwner() }.is_ok_and(|h| h.0 as isize == w.hwnd))
     {
-        return Ok(());
+        return None;
     }
     let (owner, sequence) = STATE.with(|s| {
         let s = s.borrow();
@@ -867,31 +878,33 @@ fn local_change() -> Result<()> {
         (s.owner.as_ref().map(|(o, _)| o.clone()), s.sequence)
     });
     let now = unsafe { GetClipboardSequenceNumber() };
-    if now == sequence {
-        return Ok(());
-    }
-    if owner.as_ref().is_some_and(is_current) {
-        return Ok(());
+    if now == sequence || owner.as_ref().is_some_and(is_current) {
+        return None;
     }
     // 到这里就是别的程序换了剪贴板。没有会话也要记下这一刻：下次接通时靠它比谁的新。
     copied_ago(now);
     let sessions = sessions()
         .into_iter()
         .filter(|s| s.file_offers.is_none())
+        .map(|s| (Arc::downgrade(&s), s.epoch.load(Ordering::Acquire)))
         .collect::<Vec<_>>();
     if sessions.is_empty() {
-        return Ok(());
+        return None;
     }
-    // 之前还在等的那件事比它旧。
+    // 之前还在等的那件事比它旧。记住这条通知的序号，重试则沿用当时的会话和 epoch。
+    STATE.with(|s| s.borrow_mut().as_mut().unwrap().sequence = now);
     forget_deferred();
-    announce(sessions, now, None)?;
-    Ok(())
+    Some(Deferred::Announce(now, sessions))
 }
 /// 把剪贴板上现有的内容读成格式清单，发给 `sessions`；返回有没有发出去。
 ///
 /// `age` 只在会话刚接通时带：这份内容接通之前就在了，已经复制了这么多毫秒。那时没有
 /// 可发的格式就不发——空清单的意思是「我这边清空了」，对面会跟着清。
-fn announce(sessions: Vec<Arc<Inner>>, now: u32, age: Option<u64>) -> Result<bool> {
+fn announce(sessions: &mut Vec<(Weak<Inner>, u64)>, now: u32, age: Option<u64>) -> Result<bool> {
+    sessions.retain(|(weak, epoch)| weak.upgrade().is_some_and(|s| s.valid(*epoch)));
+    if sessions.is_empty() {
+        return Ok(false);
+    }
     let object = clipboard_retry(|| unsafe { OleGetClipboard() })?;
     let marker = format_etc(formats::register(REMOTE_MARKER), -1, TYMED_HGLOBAL.0 as u32);
     if unsafe { object.QueryGetData(&marker) } == S_OK {
@@ -940,18 +953,15 @@ fn announce(sessions: Vec<Arc<Inner>>, now: u32, age: Option<u64>) -> Result<boo
         unsafe { GetClipboardSequenceNumber() } == now,
         "剪贴板内容仍在变化"
     );
-    // 接通时报的那一份不算「处理过这次变化」：这个序号的变化通知要是还在路上，别的会话
-    // 还等着它。
     if age.is_none() {
         retire_owner(false);
-        STATE.with(|v| {
-            if let Some(v) = v.borrow_mut().as_mut() {
-                v.sequence = now;
-            }
-        });
     }
     let mut sent = false;
-    for session in sessions {
+    let mut failed = None;
+    sessions.retain(|(weak, epoch)| {
+        let Some(session) = weak.upgrade().filter(|s| s.valid(*epoch)) else {
+            return false;
+        };
         // 本地剪贴板换了，之前按剪贴板发出去的那份文件清单就此作废（见 `tasks` 上的
         // 说明：不清的话对方第二次来问还是第一份，粘出来就是上一次复制的东西）。
         // 作废了几条要记下来：下一次「粘出来还是旧的」时才分得清是这里没作废，
@@ -985,8 +995,31 @@ fn announce(sessions: Vec<Arc<Inner>>, now: u32, age: Option<u64>) -> Result<boo
                     v.published.remove(&session.id);
                 }
             });
-            continue;
+            return false;
         }
+        let message = request(
+            session.next(),
+            ClipboardRequestKind::FormatList(ClipboardFormatListRequest {
+                formats: links.iter().map(|f| f.wire.clone()).collect(),
+                has_action: 0,
+                drag_drop_action: None,
+                openuuyc_age_ms: age,
+            }),
+        );
+        if let Err(error) = session.emit(*epoch, message) {
+            if !session.valid(*epoch) {
+                return false;
+            }
+            failed.get_or_insert(error);
+            return true;
+        }
+        tracing::info!(
+            session = session.id,
+            announced = %links.iter().map(|f| f.wire.name.as_str()).collect::<Vec<_>>().join(","),
+            links = links.len(),
+            age_ms = ?age,
+            "本地剪贴板格式已入队"
+        );
         STATE.with(|v| {
             if let Some(v) = v.borrow_mut().as_mut() {
                 if v.drag_sources
@@ -995,32 +1028,15 @@ fn announce(sessions: Vec<Arc<Inner>>, now: u32, age: Option<u64>) -> Result<boo
                 {
                     v.drag_sources.remove(&session.id);
                 }
-                v.published
-                    .insert(session.id, (source.clone(), links.clone()));
+                v.published.insert(session.id, (source.clone(), links));
             }
         });
-        // 和 `set_offer` 里「远端剪贴板格式已收到」成对：对面没收到时，先看这一条有没有。
-        tracing::info!(
-            session = session.id,
-            announced = %links.iter().map(|f| f.wire.name.as_str()).collect::<Vec<_>>().join(","),
-            links = links.len(),
-            age_ms = ?age,
-            "本地剪贴板格式已发出"
-        );
-        session.emit(
-            session.epoch.load(Ordering::Acquire),
-            request(
-                session.next(),
-                ClipboardRequestKind::FormatList(ClipboardFormatListRequest {
-                    formats: links.into_iter().map(|f| f.wire).collect(),
-                    has_action: 0,
-                    drag_drop_action: None,
-                    openuuyc_age_ms: age,
-                }),
-            ),
-        )?;
         *lock(&session.error) = None;
         sent = true;
+        false
+    });
+    if let Some(error) = failed {
+        return Err(error);
     }
     Ok(sent)
 }
@@ -2710,6 +2726,47 @@ mod tests {
         hog.join().unwrap();
         assert!(closed.elapsed() >= hold, "没抢到占用，这一轮什么也没验证");
         assert!(list.formats.iter().any(|f| f.id == 13), "补发的清单里没有文本");
+    }
+
+    #[test]
+    #[ignore = "读写剪贴板，只能在私有窗口站里跑（见 isolated）"]
+    fn copy_retries_the_full_send_queue_without_announcing_twice() {
+        let _serial = isolated();
+        let runtime = tokio::runtime::Runtime::new().unwrap();
+        let (_working, working) = session(&runtime, Clipboard::host_role);
+        let (tx, mut queued) = mpsc::channel(1);
+        let clipboard = Clipboard::new();
+        clipboard.host_role();
+        *lock(&clipboard.0.sender) = Some(tx);
+        clipboard.set_enabled(true).unwrap();
+        clipboard.policy(true, false);
+        clipboard
+            .0
+            .emit(clipboard.epoch(), Envelope::default())
+            .unwrap();
+        let stalled = Session(clipboard);
+        settled();
+
+        copy(Some("copy once"));
+        assert!(until(|| stalled.snapshot().error.is_some()));
+        queued.try_recv().unwrap();
+        let mut announcement = None;
+        assert!(
+            until(|| {
+                announcement = queued.try_recv().ok();
+                announcement.is_some()
+            }),
+            "发送队列空了，原来那次复制却没补发"
+        );
+        let Outbound::Message(_, envelope) = announcement.unwrap().item else {
+            panic!("重试没有发出剪贴板消息");
+        };
+        assert!(matches!(
+            envelope.request.and_then(|r| r.clip).and_then(|c| c.which),
+            Some(ClipboardRequestKind::FormatList(list)) if list.formats.iter().any(|f| f.id == 13)
+        ));
+        assert!(list(&working, false).formats.iter().any(|f| f.id == 13));
+        assert!(working.recv_timeout(Duration::from_millis(250)).is_err());
     }
 
     /// 本地程序正在粘贴上一份远端内容（它开着剪贴板等我们取数据）时，对面又复制了
