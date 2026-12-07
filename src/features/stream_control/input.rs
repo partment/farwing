@@ -409,8 +409,9 @@ impl StreamControlHandle {
             && state.text_channel_open
             && state.mouse_transport_connected
             && state.peer_clipboard >= 1
-            && mode != MouseMode::View;
-        // Clipboard sync is gated on seven separate conditions, and a session
+            && mode != MouseMode::View
+            && (!state.peer_clipboard_reports_ready || state.peer_clipboard_ready);
+        // Clipboard sync is gated on multiple conditions, and a session
         // that never syncs looks identical whichever one is missing.
         if clipboard_ready != state.clipboard_ready_reported {
             state.clipboard_ready_reported = clipboard_ready;
@@ -422,16 +423,18 @@ impl StreamControlHandle {
                 text = state.text_channel_open,
                 mouse_transport = state.mouse_transport_connected,
                 peer = state.peer_clipboard,
+                peer_ready = state.peer_clipboard_reports_ready.then_some(state.peer_clipboard_ready),
                 mode = ?mode,
                 files_allowed = state.clipboard_files_allowed,
                 "剪贴板同步条件"
             );
         }
         self.clipboard.openuuyc_peer(
-            state
-                .capability
-                .as_ref()
-                .is_some_and(|capability| capability.openuuyc_host),
+            state.peer_clipboard_reports_ready
+                || state
+                    .capability
+                    .as_ref()
+                    .is_some_and(|capability| capability.openuuyc_host),
         );
         self.clipboard.policy(
             clipboard_ready,
@@ -566,6 +569,62 @@ mod tests {
             crate::diagnostics::performance::PerformanceMonitor::new("test"),
         )
         .0
+    }
+
+    #[test]
+    fn clipboard_waits_for_a_host_that_reports_readiness() {
+        use super::super::{publisher, wire};
+
+        let handle = handle();
+        handle.set_data_channel_open("CONTROL_DATA_CHANNEL", true);
+        handle.set_data_channel_open("TEXT_DATA_CHANNEL", true);
+        handle.set_viewing_enabled(true);
+        handle.set_mouse_transport_ready(true);
+        let host_echo = publisher::echo(1, 0, false);
+        handle
+            .handle_protocol_message(&host_echo, PbMessageSource::Control)
+            .unwrap();
+        let enable_control = || {
+            let mut state = lock(&handle.shared);
+            state.mouse.enable(MouseMode::Local, false).unwrap();
+            handle.refresh_mouse_policy(&mut state);
+        };
+        enable_control();
+
+        let ready = || lock(&handle.shared).clipboard_ready_reported;
+        let report = |files, ready| {
+            handle
+                .handle_protocol_message(
+                    &publisher::clipboard_permission(files, ready),
+                    PbMessageSource::Text,
+                )
+                .unwrap();
+        };
+        assert!(!ready());
+        report(true, false);
+        assert!(!ready());
+        report(false, true);
+        assert!(ready());
+        assert!(!lock(&handle.shared).clipboard_files_allowed);
+        report(false, false);
+        assert!(!ready());
+
+        report(true, true);
+        handle.set_data_channel_open("TEXT_DATA_CHANNEL", false);
+        handle.set_data_channel_open("TEXT_DATA_CHANNEL", true);
+        handle
+            .handle_protocol_message(&host_echo, PbMessageSource::Control)
+            .unwrap();
+        enable_control();
+        assert!(!ready());
+
+        handle
+            .handle_protocol_message(
+                &wire::encode_pb_echo_response(1, 0),
+                PbMessageSource::Control,
+            )
+            .unwrap();
+        assert!(ready());
     }
 
     /// 被控端点名要相对之后，「主控端鼠标」也得改成位移：三维游戏把指针锁走时绝对

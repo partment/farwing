@@ -83,7 +83,7 @@ fn current(policy: &Policy, packet: &Outbound) -> bool {
 pub(super) struct Backend {
     wake: Arc<Wake>,
     policy: Arc<Mutex<Policy>>,
-    status: Arc<Mutex<Status>>,
+    status: Arc<Mutex<(u64, Status)>>,
     input: mpsc::SyncSender<Outbound>,
     output: tokio::sync::Mutex<tokio::sync::mpsc::Receiver<Outbound>>,
     worker: tokio::task::JoinHandle<()>,
@@ -91,7 +91,7 @@ pub(super) struct Backend {
 impl Backend {
     pub async fn new(platform: PeerPlatform, stop: CancellationToken) -> Result<Self> {
         let policy = Arc::new(Mutex::new(Policy::default()));
-        let status = Arc::new(Mutex::new(Status::default()));
+        let status = Arc::new(Mutex::new((0, Status::default())));
         let (input, incoming) = mpsc::sync_channel(32);
         let (outgoing, output) = tokio::sync::mpsc::channel(32);
         let settings = policy.clone();
@@ -113,7 +113,7 @@ impl Backend {
             if let Err(error) = result {
                 // The binding only sees its queue close; the cause is here.
                 tracing::warn!(error = %format!("{error:#}"), "host clipboard worker stopped");
-                *super::super::lock(&reported) = Status {
+                super::super::lock(&reported).1 = Status {
                     error: Some(error.to_string()),
                     ..Default::default()
                 };
@@ -142,7 +142,12 @@ impl Backend {
         }
     }
     pub fn status(&self) -> Status {
-        super::super::lock(&self.status).clone()
+        super::super::lock(&self.status).1.clone()
+    }
+    pub fn clipboard_ready(&self) -> bool {
+        let revision = super::super::lock(&self.policy).revision;
+        let (applied, status) = &*super::super::lock(&self.status);
+        *applied == revision && status.active
     }
     pub fn receive(&self, data: Vec<u8>) -> Result<()> {
         let policy = super::super::lock(&self.policy);
@@ -372,7 +377,7 @@ impl Drop for Local {
 fn worker(
     platform: PeerPlatform,
     policy: Arc<Mutex<Policy>>,
-    status: Arc<Mutex<Status>>,
+    status: Arc<Mutex<(u64, Status)>>,
     incoming: mpsc::Receiver<Outbound>,
     outgoing: tokio::sync::mpsc::Sender<Outbound>,
     stop: CancellationToken,
@@ -399,6 +404,7 @@ fn worker(
             };
             let had_input = pending.is_some();
             let p = super::super::lock(&policy).clone();
+            let revision = p.revision;
             let packet = pending
                 .filter(|packet| {
                     packet.revision
@@ -455,7 +461,7 @@ fn worker(
                     )?
                 }
             };
-            *super::super::lock(&status) = reply.status;
+            *super::super::lock(&status) = (revision, reply.status);
             let had_output = reply.packet.is_some();
             if let Some(packet) = reply.packet {
                 let mut packet = packet;

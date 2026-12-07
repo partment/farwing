@@ -40,6 +40,7 @@ pub(super) enum Command {
         u64,
         Vec<ClipboardFormat>,
         Option<ClipboardFormatListRequestKind>,
+        Option<u64>,
     ),
     Request(Weak<Inner>, u64, i64, ClipboardRequestKind),
     Text(Weak<Inner>, u64, i64, String),

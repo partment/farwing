@@ -70,6 +70,7 @@ impl StreamControlHandle {
                 state.text_channel_open = open;
                 if !open {
                     state.initial_capture_sync_sent = false;
+                    state.peer_clipboard_ready = false;
                 }
             }
             _ => return,
@@ -267,12 +268,18 @@ impl StreamControlHandle {
             self.files.metrics(bytes)?;
         }
         if let Some(PbPayload::SystemStateChange(bytes)) = &message.payload {
-            if let Some(files) = ClipboardPermissionState::decode(bytes.as_slice())?.files {
-                lock(&self.shared).clipboard_files_allowed = files.enabled;
-            }
+            let clipboard = ClipboardPermissionState::decode(bytes.as_slice())?;
             let was_hidden = self.cursor.hidden();
             let result = self.cursor.receive(bytes);
             let mut state = lock(&self.shared);
+            if let Some(files) = clipboard.files {
+                state.clipboard_files_allowed = files.enabled;
+            }
+            if source == PbMessageSource::Text
+                && let Some(ready) = clipboard.openuuyc_ready
+            {
+                state.peer_clipboard_ready = ready;
+            }
             if was_hidden
                 && !self.cursor.hidden()
                 && smart_mouse_requested(&state)
@@ -303,6 +310,7 @@ impl StreamControlHandle {
                             self.files
                                 .capabilities(flags.file_transfer_ftp, flags.file_transfer_ftp2);
                             state.peer_clipboard = flags.clipboard;
+                            state.peer_clipboard_reports_ready = flags.openuuyc_clipboard_ready;
                             state.peer_capture_setting = flags.capture_setting.max(0) as u32;
                         }
                         if action.action == ACTION_TYPE_ECHO_REQUEST {

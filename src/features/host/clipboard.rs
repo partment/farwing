@@ -278,13 +278,15 @@ async fn binding(
                     && send_routes.borrow().text.as_ref().is_some_and(|c| c.ptr_eq(&Arc::downgrade(&channel)))
             };
             backend.policy(policy, native, official_drop);
-            if permission != Some(policy.files && policy.enabled) {
-                let files = policy.files && policy.enabled;
-                let data = bytes::Bytes::from(crate::features::stream_control::publisher::clipboard_permission(files));
+            let files = policy.files && policy.enabled;
+            let ready = policy.enabled && backend.clipboard_ready();
+            if permission != Some((files, ready)) {
+                let data = bytes::Bytes::from(crate::features::stream_control::publisher::clipboard_permission(files, ready));
                 let Some(sent) = crate::lifecycle::while_current(cancel, Duration::from_millis(100), &current,
                     tokio::time::timeout(Duration::from_secs(30), channel.send_text_bytes(&data))).await else { continue; };
                 sent??;
-                permission = Some(files);
+                permission = Some((files, ready));
+                tracing::debug!(ready, files, "被控端剪贴板同步状态");
             }
             let status = backend.status();
             input.drag_pointer(status.dragging);

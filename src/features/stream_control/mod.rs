@@ -446,6 +446,8 @@ struct StreamControlState {
         Option<tokio::sync::watch::Receiver<Option<Arc<crate::account::api::Entitlements>>>>,
     entitlement_sync: Option<(i64, tokio::sync::oneshot::Sender<i32>)>,
     peer_clipboard: i32,
+    peer_clipboard_reports_ready: bool,
+    peer_clipboard_ready: bool,
     clipboard_files_allowed: bool,
     /// Last reported value of the clipboard gate, so the diagnostic only fires
     /// when it changes.
@@ -538,6 +540,8 @@ impl StreamControlHandle {
         let cursor = crate::features::remote_cursor::RemoteCursorState::default();
         let state = StreamControlState {
             peer_clipboard: 0,
+            peer_clipboard_reports_ready: false,
+            peer_clipboard_ready: false,
             clipboard_files_allowed: true,
             clipboard_ready_reported: false,
             remote_upgrade: None,

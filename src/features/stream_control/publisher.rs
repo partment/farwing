@@ -291,6 +291,7 @@ fn flags() -> PbFeatureFlag {
     PbFeatureFlag {
         capture_setting: capture_setting(),
         clipboard: 3,
+        openuuyc_clipboard_ready: true,
         system_metrics: 1,
         file_transfer_ftp: 2,
         file_transfer_ftp2: 2,
@@ -896,11 +897,12 @@ pub(crate) fn cursor_report(state: Vec<u8>) -> Vec<u8> {
     .encode_to_vec()
 }
 
-pub(crate) fn clipboard_permission(enabled: bool) -> Vec<u8> {
+pub(crate) fn clipboard_permission(enabled: bool, ready: bool) -> Vec<u8> {
     PbControlMessage {
         payload: Some(PbPayload::SystemStateChange(
             super::wire::ClipboardPermissionState {
                 files: Some(super::wire::ClipboardPermission { enabled }),
+                openuuyc_ready: Some(ready),
             }
             .encode_to_vec(),
         )),

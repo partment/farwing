@@ -228,12 +228,17 @@ pub(super) struct PbFeatureFlag {
     pub(super) mumu_control: i32,
     #[prost(int32, tag = "11")]
     pub(super) virtual_mouse_device: i32,
+    /// OpenUUYC 扩展。剪贴板代理就绪后会通过 TEXT 报告状态。
+    #[prost(bool, tag = "100")]
+    pub(super) openuuyc_clipboard_ready: bool,
 }
 
 #[derive(Clone, PartialEq, prost::Message)]
 pub(super) struct ClipboardPermissionState {
     #[prost(message, optional, tag = "4")]
     pub(super) files: Option<ClipboardPermission>,
+    #[prost(bool, optional, tag = "100")]
+    pub(super) openuuyc_ready: Option<bool>,
 }
 
 #[derive(Clone, PartialEq, prost::Message)]
@@ -256,6 +261,7 @@ impl PbFeatureFlag {
             qos_stat: 1,
             mumu_control: 0,
             virtual_mouse_device: 0,
+            openuuyc_clipboard_ready: false,
         }
     }
 }
