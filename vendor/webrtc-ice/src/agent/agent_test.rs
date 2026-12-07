@@ -570,7 +570,10 @@ async fn test_connectivity_lite() -> Result<()> {
     Ok(())
 }
 
-struct MockPacketConn;
+#[derive(Default)]
+struct MockPacketConn {
+    next_send_error: std::sync::atomic::AtomicI32,
+}
 
 #[async_trait]
 impl Conn for MockPacketConn {
@@ -595,10 +598,14 @@ impl Conn for MockPacketConn {
 
     async fn send_to(
         &self,
-        _buf: &[u8],
+        buf: &[u8],
         _target: SocketAddr,
     ) -> std::result::Result<usize, util::Error> {
-        Ok(0)
+        let code = self.next_send_error.swap(0, Ordering::Relaxed);
+        if code != 0 {
+            return Err(std::io::Error::from_raw_os_error(code).into());
+        }
+        Ok(buf.len())
     }
 
     fn local_addr(&self) -> std::result::Result<SocketAddr, util::Error> {
@@ -616,6 +623,48 @@ impl Conn for MockPacketConn {
     fn as_any(&self) -> &(dyn std::any::Any + Send + Sync) {
         self
     }
+}
+
+#[cfg(windows)]
+#[tokio::test]
+async fn test_windows_udp_send_buffer_full_recovers() -> Result<()> {
+    let socket = Arc::new(MockPacketConn::default());
+    let local = Arc::new(
+        CandidateHostConfig {
+            base_config: CandidateBaseConfig {
+                network: "udp".to_owned(),
+                address: "127.0.0.1".to_owned(),
+                port: 777,
+                component: 1,
+                conn: Some(socket.clone()),
+                ..Default::default()
+            },
+            ..Default::default()
+        }
+        .new_candidate_host()?,
+    );
+    let pair = Arc::new(CandidatePair::new(
+        local,
+        Arc::new(CandidateBase::default()),
+        true,
+    ));
+    let conn = super::agent_transport::AgentConn::new();
+    conn.selected_pair.store(Some(pair.clone()));
+    let packet = b"control data";
+    assert_eq!(conn.send(packet).await?, packet.len());
+
+    socket.next_send_error.store(10055, Ordering::Relaxed); // WSAENOBUFS
+    let error = conn.send(packet).await.unwrap_err();
+    assert!(error.is_ice_path_unavailable(), "{error}");
+    assert_eq!(conn.bytes_sent(), packet.len());
+    assert_eq!(pair.blocked_send_reason(), None);
+    assert_eq!(conn.send(packet).await?, packet.len());
+    assert!(Arc::ptr_eq(&conn.get_selected_pair().unwrap(), &pair));
+
+    conn.done.store(true, Ordering::SeqCst);
+    let error = conn.send(packet).await.unwrap_err();
+    assert!(!error.is_ice_path_unavailable(), "{error}");
+    Ok(())
 }
 
 fn build_msg(c: MessageClass, username: String, key: String) -> Result<Message> {
@@ -655,7 +704,7 @@ async fn test_inbound_validity() -> Result<()> {
                 address: "192.168.0.2".to_owned(),
                 port: 777,
                 component: 1,
-                conn: Some(Arc::new(MockPacketConn {})),
+                conn: Some(Arc::new(MockPacketConn::default())),
                 ..Default::default()
             },
             ..Default::default()

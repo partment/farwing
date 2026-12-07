@@ -9,6 +9,8 @@ use util::Conn;
 use super::*;
 use crate::error::*;
 
+const WSAENOBUFS: i32 = 10055;
+
 impl Agent {
     /// Connects to the remote agent, acting as the controlling ice agent.
     /// The method blocks until at least one ice candidate pair has successfully connected.
@@ -246,7 +248,11 @@ impl Conn for AgentConn {
                 Ok(n)
             }
             Err(err)
-                if path_io_error(&err).is_some_and(|e| e.kind() == io::ErrorKind::WouldBlock) =>
+                if path_io_error(&err).is_some_and(|error| {
+                    // A full WinSock send buffer drops a datagram on a usable path.
+                    error.kind() == io::ErrorKind::WouldBlock
+                        || (cfg!(windows) && error.raw_os_error() == Some(WSAENOBUFS))
+                }) =>
             {
                 Err(util::Error::ErrIcePathUnavailable(err.to_string()))
             }
