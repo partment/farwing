@@ -50,6 +50,7 @@ pub(crate) struct Controller {
     maximum: u32,
     bounds: super::parameters::Bounds,
     video_configured: bool,
+    lan_starting: bool,
     sequence: i64,
     history: BTreeMap<i64, Tracked>,
     flight: usize,
@@ -113,12 +114,13 @@ impl Controller {
                 feedback_only: true,
             },
         );
-        Self {
+        let mut controller = Self {
             core,
             origin: Instant::now(),
             maximum,
             bounds,
             video_configured: bounds.maximum > 0,
+            lan_starting: false,
             sequence: rand::random::<u16>().into(),
             history: BTreeMap::new(),
             flight: 0,
@@ -137,7 +139,10 @@ impl Controller {
             pressure: Pressure::default(),
             burst: super::burst::Burst::default(),
             feedback_count: 0,
-        }
+        };
+        // Apply the initial constraints before any capture or ICE callback can replace them.
+        controller.tick(0);
+        controller
     }
     fn now(&self) -> Timestamp {
         Timestamp::from_micros(
@@ -215,12 +220,14 @@ impl Controller {
             self.probes.clear();
         }
     }
-    pub fn route_changed(&mut self) {
+    pub fn route_changed(&mut self, udp_lan: bool) {
         self.generation = self.generation.wrapping_add(1);
         self.route_at = self.now();
+        self.lan_starting = udp_lan;
+        let startup = self.bounds.startup_rate(udp_lan);
         let update = self.core.on_network_route_change(NetworkRouteChange {
-            at_time: self.now(),
-            constraints: constraints(self.now(), self.maximum, Some(self.bounds.initial)),
+            at_time: self.route_at,
+            constraints: constraints(self.route_at, self.maximum, Some(startup)),
         });
         self.history.clear();
         self.flight = 0;
@@ -231,11 +238,16 @@ impl Controller {
         self.probes.clear();
         self.apply(update);
     }
+    pub fn video_queued(&mut self) {
+        self.lan_starting = false;
+    }
     pub fn configure(&mut self, bounds: super::parameters::Bounds, video: bool) {
-        // File/audio connections may attach their first video later. Seed that
-        // first video once, but never treat a quality/FPS revision as a route
-        // change: a starting_rate overwrites both live bandwidth estimators.
-        let start = (video && !self.video_configured).then_some(bounds.initial);
+        // A CaptureSetting can raise the effective LAN cap before the first frame.
+        // Once video is queued, further settings only update the estimator's limits.
+        let startup = bounds.startup_rate(self.lan_starting);
+        let raises_lan_startup =
+            self.lan_starting && startup > self.bounds.startup_rate(true).max(self.target);
+        let start = (video && (!self.video_configured || raises_lan_startup)).then_some(startup);
         self.video_configured |= video;
         if bounds == self.bounds && start.is_none() {
             return;
@@ -599,5 +611,56 @@ impl Pressure {
         } else if let Some(r) = correlation {
             self.random_loss = loss >= 0.03 && r < 0.6;
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::features::host::{allocation, parameters::Bounds};
+
+    #[test]
+    fn udp_lan_startup_uses_the_effective_video_budget() {
+        let automatic = Bounds {
+            reservation: 300_000,
+            maximum: 3_000_000,
+            initial: 600_000,
+            probe: 9_000_000,
+        };
+        let mut controller = Controller::new(automatic);
+        assert_eq!(controller.target, 600_000);
+
+        controller.route_changed(true);
+        controller.network(true);
+        controller.tick(0);
+        assert_eq!(controller.target, 3_000_000);
+
+        let custom = Bounds {
+            maximum: 12_000_000,
+            initial: 2_400_000,
+            probe: 0,
+            ..automatic
+        };
+        controller.configure(custom, true);
+        assert_eq!(controller.target, 12_000_000);
+        controller.video_queued();
+
+        let streams = BTreeMap::from([(0, custom), (1, custom)]);
+        let shared = allocation::total(&streams);
+        controller.configure(shared, true);
+        assert_eq!(controller.target, 12_000_000);
+        controller.route_changed(true);
+        assert_eq!(controller.target, 20_000_000);
+        for index in streams.keys().copied() {
+            assert_eq!(
+                allocation::share(&streams, index, controller.target, allocation::View::Media),
+                10_000_000
+            );
+        }
+
+        controller.route_changed(false);
+        assert_eq!(controller.target, 3_000_000);
+        controller.configure(custom, true);
+        assert!(controller.target <= 3_000_000);
     }
 }

@@ -645,15 +645,16 @@ impl Peer {
             .transport()
             .ice_transport()
             .on_selected_candidate_pair_change(Box::new(move |pair| {
+                let udp_lan = crate::transport::rtc::is_direct_udp_lan(&pair);
                 tracing::info!(local_type=?pair.local.typ, remote_type=?pair.remote.typ,
                     local_relay_protocol=%pair.local.relay_protocol,
                     remote_relay_protocol=%pair.remote.relay_protocol,
+                    udp_lan,
                     "host selected transport path");
-                route_transport.route_changed();
+                route_transport.route_changed(udp_lan);
                 route_transport.selected_route(&pair);
                 let transport = route_transport.clone();
                 if let Some(policy) = &media_policy {
-                    let udp_lan = crate::transport::rtc::is_direct_udp_lan(&pair);
                     policy.send_if_modified(|current| {
                         let changed = current.udp_lan != udp_lan;
                         current.udp_lan = udp_lan;

@@ -25,6 +25,13 @@ impl Bounds {
             probe: 0,
         }
     }
+    pub(super) fn startup_rate(self, udp_lan: bool) -> u32 {
+        if udp_lan {
+            self.maximum.min(20_000_000)
+        } else {
+            self.initial
+        }
+    }
     pub fn network_maximum(self) -> u32 {
         self.maximum.max(self.probe)
     }

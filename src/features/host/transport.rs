@@ -660,8 +660,8 @@ impl Transport {
         }
         self.0.feedback_wake.notify_waiters();
     }
-    pub(crate) fn route_changed(&self) {
-        lock(&self.0.controller).route_changed();
+    pub(crate) fn route_changed(&self, udp_lan: bool) {
+        lock(&self.0.controller).route_changed(udp_lan);
         lock(&self.0.automatic).reset_samples();
         for stream in self.streams() {
             lock(&stream.0.budget).reset(true);
@@ -792,6 +792,9 @@ impl Transport {
         self.0.fps.store(fps.into(), Ordering::Relaxed);
     }
     pub(crate) fn queued_frame(&self, bytes: usize) -> QueuedFrame {
+        if bytes != 0 {
+            lock(&self.0.controller).video_queued();
+        }
         *lock(&self.0.queued_at) = Some(Instant::now());
         self.0.queued.fetch_add(bytes as u64, Ordering::Relaxed);
         QueuedFrame {
