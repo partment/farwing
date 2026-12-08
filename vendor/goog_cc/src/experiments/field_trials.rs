@@ -102,6 +102,8 @@ pub struct FieldTrials {
     /// not exempt: a session starts application limited, so the exemption
     /// sent the estimate to the floor seconds after every start.
     pub alr_limited_backoff: bool,
+    /// Keep the current estimate when a slower probe arrives at the rate it was sent.
+    pub ignore_unsaturated_probe_drops: bool,
 }
 
 impl Default for FieldTrials {
@@ -134,6 +136,7 @@ impl Default for FieldTrials {
             loss_experiment: BweLossExperiment::default(),
             receiver_limit_caps_only: false,
             alr_limited_backoff: false,
+            ignore_unsaturated_probe_drops: false,
         }
     }
 }

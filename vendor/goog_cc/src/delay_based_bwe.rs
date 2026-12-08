@@ -687,7 +687,7 @@ mod test {
                 &msg,
                 self.acknowledged_bitrate_estimator.bitrate(),
                 self.probe_bitrate_estimator
-                    .fetch_and_reset_last_estimated_bitrate(),
+                    .fetch_and_reset_last_estimated_bitrate(DataRate::zero()),
                 /*in_alr*/ false,
             );
             if result.updated {
@@ -741,7 +741,7 @@ mod test {
                     &msg,
                     self.acknowledged_bitrate_estimator.bitrate(),
                     self.probe_bitrate_estimator
-                        .fetch_and_reset_last_estimated_bitrate(),
+                        .fetch_and_reset_last_estimated_bitrate(DataRate::zero()),
                     /*in_alr*/ false,
                 );
             if result.updated {

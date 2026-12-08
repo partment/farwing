@@ -41,6 +41,7 @@ fn field_trials() -> FieldTrials {
     // all the time, so a path stall would cut the estimate to 0.85 x a few
     // hundred kbps, which is the floor. Back off from the estimate instead.
     field_trials.alr_limited_backoff = true;
+    field_trials.ignore_unsaturated_probe_drops = true;
     field_trials
 }
 

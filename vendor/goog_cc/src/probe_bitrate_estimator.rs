@@ -44,7 +44,7 @@ impl Default for AggregatedCluster {
 #[derive(Default)]
 pub struct ProbeBitrateEstimator {
     clusters: HashMap<i32, AggregatedCluster>,
-    estimated_data_rate: Option<DataRate>,
+    estimated_data_rate: Option<(DataRate, bool)>,
 }
 
 impl ProbeBitrateEstimator {
@@ -174,22 +174,31 @@ impl ProbeBitrateEstimator {
         tracing::debug!("Probing successful [cluster id: {}] [send: {:?}/{:?} = {:?}] [receive: {:?}/{:?} = {:?}]",
                     cluster_id, send_size, send_interval, send_rate, receive_size, receive_interval, receive_rate);
 
-        let mut res: DataRate = std::cmp::min(send_rate, receive_rate);
-        // If we're receiving at significantly lower bitrate than we were sending at,
-        // it suggests that we've found the true capacity of the link. In this case,
-        // set the target bitrate slightly lower to not immediately overuse.
-        if receive_rate < Self::MIN_RATIO_FOR_UNSATURATED_LINK * send_rate {
-            assert!(send_rate > receive_rate);
-            res = Self::TARGET_UTILIZATION_FRACTION * receive_rate;
-        }
-        self.estimated_data_rate = Some(res);
-        self.estimated_data_rate
+        // A receiver that falls behind the actual send rate indicates saturation.
+        let saturated = receive_rate < Self::MIN_RATIO_FOR_UNSATURATED_LINK * send_rate;
+        let rate = if saturated {
+            Self::TARGET_UTILIZATION_FRACTION * receive_rate
+        } else {
+            std::cmp::min(send_rate, receive_rate)
+        };
+        self.estimated_data_rate = Some((rate, saturated));
+        Some(rate)
     }
 
-    pub fn fetch_and_reset_last_estimated_bitrate(&mut self) -> Option<DataRate> {
-        let estimated_data_rate: Option<DataRate> = self.estimated_data_rate;
-        self.estimated_data_rate.take();
-        estimated_data_rate
+    pub fn fetch_and_reset_last_estimated_bitrate(
+        &mut self,
+        minimum_unsaturated_rate: DataRate,
+    ) -> Option<DataRate> {
+        let (rate, saturated) = self.estimated_data_rate.take()?;
+        if !saturated && rate < minimum_unsaturated_rate {
+            tracing::debug!(
+                ?rate,
+                ?minimum_unsaturated_rate,
+                "ignored slow probe without receiver saturation"
+            );
+            return None;
+        }
+        Some(rate)
     }
 
     // Erases old cluster data that was seen before `timestamp`.
@@ -470,7 +479,7 @@ mod test {
         let mut test = TestProbeBitrateEstimator::default();
         assert!(test
             .probe_bitrate_estimator
-            .fetch_and_reset_last_estimated_bitrate()
+            .fetch_and_reset_last_estimated_bitrate(DataRate::zero())
             .is_none());
     }
 
@@ -484,7 +493,7 @@ mod test {
 
         let estimated_bitrate = test
             .probe_bitrate_estimator
-            .fetch_and_reset_last_estimated_bitrate();
+            .fetch_and_reset_last_estimated_bitrate(DataRate::zero());
         assert!(estimated_bitrate.is_some());
         assert_relative_eq!(
             estimated_bitrate.unwrap().bps_float(),
@@ -493,7 +502,7 @@ mod test {
         );
         assert!(test
             .probe_bitrate_estimator
-            .fetch_and_reset_last_estimated_bitrate()
+            .fetch_and_reset_last_estimated_bitrate(DataRate::zero())
             .is_none());
     }
 } // namespace webrtc

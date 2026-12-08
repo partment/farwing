@@ -835,9 +835,14 @@ impl NetworkControllerInterface for GoogCcNetworkController {
             }
         }
 
+        let minimum_unsaturated_rate = if self.field_trials.ignore_unsaturated_probe_drops {
+            self.bandwidth_estimation.target_rate()
+        } else {
+            DataRate::zero()
+        };
         let mut probe_bitrate: Option<DataRate> = self
             .probe_bitrate_estimator
-            .fetch_and_reset_last_estimated_bitrate();
+            .fetch_and_reset_last_estimated_bitrate(minimum_unsaturated_rate);
         match (probe_bitrate, self.estimate) {
             (Some(current), Some(estimate))
                 if self.ignore_probes_lower_than_network_estimate
@@ -1224,6 +1229,50 @@ mod test {
         let goog_cc_config = GoogCcConfig { feedback_only };
 
         GoogCcNetworkController::new(config, goog_cc_config)
+    }
+
+    #[test]
+    fn slow_probe_only_reduces_the_target_if_the_receiver_falls_behind() {
+        let start = DataRate::from_bits_per_sec(81_691_198);
+        let measure = |ignore_unsaturated_probe_drops, receive_gap_us| {
+            let mut controller = create_controller(
+                FieldTrials {
+                    ignore_unsaturated_probe_drops,
+                    ..Default::default()
+                },
+                true,
+            );
+            let at_time = Timestamp::from_seconds(1);
+            controller.on_process_interval(ProcessInterval {
+                at_time,
+                ..Default::default()
+            });
+            controller.on_target_rate_constraints(TargetRateConstraints {
+                at_time,
+                starting_rate: Some(start),
+                max_data_rate: Some(DataRate::from_kilobits_per_sec(100_000)),
+                ..Default::default()
+            });
+            controller.on_transport_packets_feedback(TransportPacketsFeedback {
+                feedback_time: at_time + TimeDelta::from_millis(50),
+                packet_feedbacks: (0..5)
+                    .map(|i| {
+                        create_packet_result(
+                            at_time + TimeDelta::from_micros(5000 + i * receive_gap_us),
+                            at_time + TimeDelta::from_micros(i * 250),
+                            1100,
+                            PacedPacketInfo::new(0, 5, 5500),
+                        )
+                    })
+                    .collect(),
+                ..Default::default()
+            });
+            controller.bounded_target_rate()
+        };
+
+        assert_eq!(measure(false, 250), DataRate::from_kilobits_per_sec(35_200));
+        assert!(measure(true, 250) >= start);
+        assert!(measure(true, 1760) <= DataRate::from_kilobits_per_sec(5_000));
     }
 
     #[test]
