@@ -497,6 +497,8 @@ struct StreamControlState {
     baseline: CaptureSettingBaseline,
     capability: Option<DualCapability>,
     udp_lan_route: bool,
+    /// 选中的 ICE 线路两端都不是中继候选，画面不经过 UU 的中继服务器。
+    direct_route: bool,
     remote_display: Option<RemoteDisplayState>,
     control_channel_open: bool,
     text_channel_open: bool,
@@ -611,6 +613,7 @@ impl StreamControlHandle {
             },
             capability: None,
             udp_lan_route: false,
+            direct_route: false,
             remote_display: None,
             control_channel_open: false,
             text_channel_open: false,

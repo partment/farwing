@@ -9,10 +9,12 @@ impl StreamControlHandle {
         self.network.bind_entitlements(updates.clone());
         lock(&self.shared).entitlements = Some(updates);
     }
-    pub(crate) fn set_udp_lan_route(&self, direct: bool) {
+    /// `udp_lan` 决定局域网媒体设置；`direct` 是线路两端都不经过 UU 的中继服务器。
+    pub(crate) fn set_media_route(&self, udp_lan: bool, direct: bool) {
         let mut state = lock(&self.shared);
         let was_local = local_media_settings(&state);
-        state.udp_lan_route = direct;
+        state.udp_lan_route = udp_lan;
+        state.direct_route = direct;
         self.update_media_entitlements(&mut state, was_local);
     }
 
@@ -261,6 +263,17 @@ pub(super) fn require(
     value: Option<serde_json::Value>,
     label: &str,
 ) -> Result<()> {
+    // OpenUUYC 被控端自己实现这些显示功能。画面不经 UU 中继时不占用官方资源，
+    // 就不按会员权益限制；官方被控端会自己检查权益，所以只对 OpenUUYC 放行。
+    if matches!(feature, "screen_super" | "screen_virtual" | "multi_window")
+        && state.direct_route
+        && state
+            .capability
+            .as_ref()
+            .is_some_and(|cap| cap.peer_lan_media)
+    {
+        return Ok(());
+    }
     let table = match feature {
         "screen_refresh_rate"
         | "screen_quality"
@@ -440,10 +453,12 @@ mod tests {
         preferences.custom_bitrate_limit = Some(4);
         handle.restore_preferences(preferences)?;
         let current = || lock(&handle.shared).settings;
+        let allowed = |feature: &str| handle.require_entitlement(feature, "显示功能").is_ok();
         assert_eq!(current().frame_rate, FrameRateChoice::Fps30);
         assert_eq!(current().custom_bitrate_mbps, 4);
 
-        handle.set_udp_lan_route(true);
+        handle.set_media_route(true, true);
+        assert!(!allowed("multi_window"));
         assert_eq!(current().frame_rate, FrameRateChoice::Fps30);
         handle.set_capability(DualCapability::negotiate(
             &Default::default(),
@@ -460,16 +475,24 @@ mod tests {
             ..preferences.settings
         };
         assert!(settings(&lock(&handle.shared), higher_bitrate).is_ok());
-        assert!(handle.require_entitlement("multi_window", "多屏独立窗口").is_err());
+        assert!(allowed("multi_window"));
 
-        handle.set_udp_lan_route(false);
+        handle.set_media_route(false, false);
+        assert!(!allowed("multi_window"));
+        assert!(!allowed("screen_super"));
+        // 公网 P2P：媒体设置回到账号权益，显示功能仍按 OpenUUYC 直连放行。
+        handle.set_media_route(false, true);
+        assert_eq!(current().frame_rate, FrameRateChoice::Fps30);
+        assert!(allowed("screen_super"));
+        assert!(allowed("screen_virtual"));
+        handle.set_media_route(false, false);
         assert_eq!(current().frame_rate, FrameRateChoice::Fps30);
         assert_eq!(current().custom_bitrate_mbps, 4);
         assert_eq!(handle.snapshot().custom_bitrate_limit, 4);
         assert_eq!(lock(&handle.shared).baseline.max_custom_bitrate, 4_000_000);
         assert!(settings(&lock(&handle.shared), higher_bitrate).is_err());
         assert_eq!(handle.preferences().settings, preferences.settings);
-        handle.set_udp_lan_route(true);
+        handle.set_media_route(true, true);
         assert_eq!(current(), preferences.settings);
         Ok(())
     }
@@ -544,7 +567,7 @@ mod tests {
     #[test]
     fn route_capture_retries_keep_public_limits_after_send_failure_and_rejection() -> Result<()> {
         let (handle, mut outgoing) = ready_lan_viewer()?;
-        handle.set_udp_lan_route(false);
+        handle.set_media_route(false, false);
         let first = outgoing.try_recv()?.sequence;
         handle.mark_send_failed(first, "test send failure");
         assert_eq!(handle.snapshot().settings.frame_rate, FrameRateChoice::Fps30);
@@ -572,7 +595,7 @@ mod tests {
         assert!(outgoing.try_recv().is_err());
         assert_eq!(handle.snapshot().settings.frame_rate, FrameRateChoice::Fps30);
 
-        handle.set_udp_lan_route(true);
+        handle.set_media_route(true, true);
         assert_eq!(handle.snapshot().settings.frame_rate, FrameRateChoice::Fps90);
         let restored = outgoing.try_recv()?.sequence;
         finish_request(

@@ -258,7 +258,11 @@ impl NativePeer {
             .transport()
             .ice_transport()
             .on_selected_candidate_pair_change(Box::new(move |pair| {
-                media_route.set_udp_lan_route(super::is_direct_udp_lan(&pair));
+                media_route.set_media_route(
+                    super::is_direct_udp_lan(&pair),
+                    pair.local.typ != RTCIceCandidateType::Relay
+                        && pair.remote.typ != RTCIceCandidateType::Relay,
+                );
                 Box::pin(async {})
             }));
         let (connection_state_tx, connection_states) = mpsc::unbounded_channel();
