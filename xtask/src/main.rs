@@ -93,22 +93,17 @@ fn main() -> Result<()> {
             "the launcher currently supports Windows x86_64 only"
         );
         let cargo = std::env::var_os("CARGO").unwrap_or_else(|| OsString::from("cargo"));
-        ensure!(
-            command(cargo)
-                .current_dir(&root)
-                .args(["build", "--release", "--locked", "--manifest-path"])
-                .arg(root.join("packaging/Cargo.toml"))
-                .arg("--target-dir")
-                .arg(target.join("launcher"))
-                .env("OPENUUYC_PAYLOAD", &source)
-                .status()?
-                .success(),
-            "launcher build failed; native image retained"
-        );
-        fs::copy(
-            target.join("launcher/release/OpenUUYC-launcher.exe"),
-            &candidate,
-        )?;
+        let mut launcher = command(cargo);
+        launcher
+            .current_dir(&root)
+            .args(["build", "--release", "--locked", "--manifest-path"])
+            .arg(root.join("packaging/Cargo.toml"))
+            .arg("--target-dir")
+            .arg(target.join("launcher"))
+            .env("OPENUUYC_PAYLOAD", &source);
+        let (launcher, _) = cargo_executable(launcher, "OpenUUYC-launcher")
+            .context("launcher build failed; native image retained")?;
+        fs::copy(launcher, &candidate)?;
     }
     check_manifest(&candidate, &root)?;
     check_startup(&candidate, &root, &version)?;
@@ -206,23 +201,14 @@ fn command(program: impl AsRef<OsStr>) -> Command {
     command
 }
 
-fn build(root: &Path, directory: Option<PathBuf>) -> Result<(PathBuf, String)> {
-    let cargo = std::env::var_os("CARGO").unwrap_or_else(|| OsString::from("cargo"));
-    let output = command(&cargo)
-        .current_dir(root)
-        .args([
-            "build",
-            "--release",
-            "--locked",
-            "--bin",
-            "OpenUUYC",
-            "--message-format=json",
-        ])
-        .arg("--target-dir")
-        .arg(root.join(directory.unwrap_or_else(|| "target/build-release".into())))
+/// Runs the Cargo build and returns the single executable Cargo reports for `name`, with its package ID.
+/// The path comes from Cargo, not from `--target-dir`: some Cargo builds place artifacts elsewhere.
+fn cargo_executable(mut cargo: Command, name: &str) -> Result<(PathBuf, String)> {
+    let output = cargo
+        .arg("--message-format=json")
         .stderr(Stdio::inherit())
         .output()
-        .context("build release executable")?;
+        .context("run Cargo")?;
     let mut executables = Vec::new();
     for line in output
         .stdout
@@ -236,7 +222,7 @@ fn build(root: &Path, directory: Option<PathBuf>) -> Result<(PathBuf, String)> {
                 eprint!("{rendered}");
             }
         } else if message["reason"] == "compiler-artifact"
-            && message["target"]["name"] == "OpenUUYC"
+            && message["target"]["name"] == name
             && let Some(path) = message["executable"].as_str()
         {
             executables.push((
@@ -248,12 +234,24 @@ fn build(root: &Path, directory: Option<PathBuf>) -> Result<(PathBuf, String)> {
             ));
         }
     }
-    ensure!(output.status.success(), "Cargo release build failed");
+    ensure!(output.status.success(), "Cargo build failed");
     ensure!(
         executables.len() == 1,
-        "Cargo did not identify one OpenUUYC executable"
+        "Cargo did not identify one {name} executable"
     );
-    let (path, package_id) = executables.pop().unwrap();
+    Ok(executables.pop().unwrap())
+}
+
+fn build(root: &Path, directory: Option<PathBuf>) -> Result<(PathBuf, String)> {
+    let cargo = std::env::var_os("CARGO").unwrap_or_else(|| OsString::from("cargo"));
+    let mut release = command(&cargo);
+    release
+        .current_dir(root)
+        .args(["build", "--release", "--locked", "--bin", "OpenUUYC"])
+        .arg("--target-dir")
+        .arg(root.join(directory.unwrap_or_else(|| "target/build-release".into())));
+    let (path, package_id) =
+        cargo_executable(release, "OpenUUYC").context("Cargo release build failed")?;
     let metadata = command(cargo)
         .current_dir(root)
         .args(["metadata", "--locked", "--no-deps", "--format-version=1"])
