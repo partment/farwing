@@ -478,7 +478,7 @@ pub(crate) fn run(parent: u32) -> Result<()> {
         // A later authorized request retries recovery before selecting ours.
         tracing::debug!(%error, "previous virtual microphone defaults not yet restored");
     }
-    if let Err(error) = crate::features::host::mute::recover() {
+    if let Err(error) = crate::features::host::privacy::recover() {
         tracing::warn!(%error, "previous host speaker mute not restored");
     }
     let runtime = tokio::runtime::Runtime::new()?;

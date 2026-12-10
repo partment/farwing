@@ -1065,7 +1065,7 @@ crate::ui::controls::observe_notice(ui.ctx(), "clipboard-error", "剪贴板同�
                                 } else if privacy.pending {
                                     "等待被控端确认"
                                 } else {
-                                    "被控端的显示器显示黑屏，这里仍看得到远端画面；断开连接后自动恢复"
+                                    "被控端的显示器显示黑屏，这里仍看得到远端画面；被控端会记住，之后每次被控都自动黑屏，断开连接后恢复显示"
                                 });
                                 let mut mute = snapshot.host_mute.unwrap_or(false);
                                 let response = ui
@@ -1083,6 +1083,23 @@ crate::ui::controls::observe_notice(ui.ctx(), "clipboard-error", "剪贴板同�
                                     "对端不支持被控端静音"
                                 } else {
                                     "被控端的扬声器静音，这里照常听得到远端声音；被控端会为这台设备记住，断开连接后恢复原本的声音设置"
+                                });
+                                let mut auto_lock = snapshot.host_auto_lock.unwrap_or(false);
+                                let response = ui
+                                    .add_enabled_ui(snapshot.host_auto_lock.is_some(), |ui| {
+                                        switch_row(ui, "远程结束后锁屏", &mut auto_lock)
+                                    })
+                                    .inner;
+                                if response.changed() {
+                                    state.local_error = handle
+                                        .set_host_auto_lock(auto_lock)
+                                        .err()
+                                        .map(|e| e.to_string());
+                                }
+                                response.on_hover_text(if snapshot.host_auto_lock.is_none() {
+                                    "对端不支持远程结束后锁屏"
+                                } else {
+                                    "结束远程后，被控端自动进入锁屏状态；被控端会记住这个设置"
                                 });
                                 let can_send = snapshot.ready
                                     && !snapshot.mouse_pending

@@ -474,8 +474,8 @@ impl Peer {
             media_policy.clone(),
         )
         .await?;
-        if !data_only && let Err(error) = screen_pool.resume_mute().await {
-            tracing::warn!(error = %format!("{error:#}"), "host speaker mute not resumed");
+        if !data_only && let Err(error) = screen_pool.apply_privacy().await {
+            tracing::warn!(error = %format!("{error:#}"), "host privacy settings not applied");
         }
         tracing::debug!(
             elapsed_ms = started.elapsed().as_millis(),

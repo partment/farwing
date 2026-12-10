@@ -170,12 +170,26 @@ pub(crate) async fn receive_session(
                     ..Default::default()
                 });
             }
-            if matches!(action.action, 14 | 16) {
-                // 官方静音系统 / 恢复。17、18（结束后保持静音与否）不支持：断开后一律恢复。
-                let enable = action.action == 14;
-                session.set_mute(enable).await?;
-                tracing::info!(enable, "host speaker mute set by controller");
-                return Ok(Received::default());
+            // 官方隐私设置；17、18（远程结束后保持静音与否）不支持：断开后一律恢复。
+            match action.action {
+                14 | 16 => {
+                    let enable = action.action == 14;
+                    session.set_mute(enable).await?;
+                    tracing::info!(enable, "host speaker mute set by controller");
+                    return Ok(Received::default());
+                }
+                19 => {
+                    // 官方 sendAutoLockWhenClose：value 2 开、1 关。
+                    let Some(PbSimpleActionParams::Value(value @ (1 | 2))) = &action.params else {
+                        anyhow::bail!("无效的远程结束后锁屏设置");
+                    };
+                    let enable = *value == 2;
+                    session.set_auto_lock(enable).await?;
+                    tracing::info!(enable, "host auto lock set by controller");
+                    return Ok(Received::default());
+                }
+                17 | 18 => return Ok(Received::default()),
+                _ => {}
             }
             if matches!(action.action, 7 | 8) {
                 let args: serde_json::Value = if action.args.is_empty() {
@@ -367,7 +381,9 @@ pub(crate) async fn receive_session(
                         PRIVACY_BLACK, PRIVACY_OFF, PbPrivateScreenRequest, PbPrivateScreenResponse,
                     };
                     let request = PbPrivateScreenRequest::decode(bytes.as_slice())?;
-                    let result = session.set_privacy(request.enable, request.privacy_type);
+                    let result = session
+                        .set_privacy(request.enable, request.privacy_type)
+                        .await;
                     match &result {
                         Ok(()) => tracing::info!(
                             enable = request.enable,

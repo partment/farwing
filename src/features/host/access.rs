@@ -398,7 +398,7 @@ impl Handle {
             return Ok(());
         }
         tokio::task::spawn_blocking(super::displays::recovery::recover_abandoned).await??;
-        if let Err(error) = tokio::task::spawn_blocking(super::mute::recover).await? {
+        if let Err(error) = tokio::task::spawn_blocking(super::privacy::recover).await? {
             tracing::warn!(%error, "previous host speaker mute not restored");
         }
         if capture::needs_consent() {

@@ -22,8 +22,15 @@ struct Metrics {
 struct Setting {
     #[prost(bool, tag = "1")]
     keep_mute: bool,
+    #[prost(bool, tag = "3")]
+    auto_lock: bool,
+    #[prost(bool, tag = "4")]
+    private_screen: bool,
     #[prost(string, tag = "5")]
     directory: String,
+    /// PrivateScreenType：1 未设置，2 黑屏防护。
+    #[prost(int32, tag = "7")]
+    private_screen_type: i32,
     #[prost(int32, tag = "8")]
     capture_permission: i32,
     #[prost(int32, tag = "9")]
@@ -98,7 +105,7 @@ pub(super) fn reply(bytes: &[u8], allowed: bool) -> Result<Option<Packet>> {
             control_allowed: 0,
             capture_permission: 0,
             operation_permission: 0,
-            keep_mute: false,
+            ..Default::default()
         }),
     });
     message.sequence = 0;
@@ -117,10 +124,17 @@ impl Settings {
     }
 
     // Called only after the network owner checks that its session lease is current.
-    pub(crate) fn authorized(mut self, file_allowed: bool, keep_mute: bool) -> Packet {
+    pub(crate) fn authorized(
+        mut self,
+        file_allowed: bool,
+        privacy: crate::features::host::privacy::Settings,
+    ) -> Packet {
         let setting = self.0.metrics.as_mut().unwrap().setting.as_mut().unwrap();
         setting.control_allowed = 2;
-        setting.keep_mute = keep_mute;
+        setting.keep_mute = privacy.keep_mute;
+        setting.auto_lock = privacy.auto_lock;
+        setting.private_screen = privacy.private_screen;
+        setting.private_screen_type = if privacy.private_screen { 2 } else { 1 };
         // Windows grants these operations through the current host lease;
         // these are authorization states, not capture/HID readiness reports.
         setting.capture_permission = 2;
@@ -141,7 +155,7 @@ mod tests {
     use anyhow::Context as _;
 
     #[test]
-    fn settings_reply_carries_keep_mute() -> Result<()> {
+    fn settings_reply_carries_privacy() -> Result<()> {
         let request = Message {
             sequence: 1,
             timestamp: 0,
@@ -153,12 +167,20 @@ mod tests {
         let reply = reply(&request.encode_to_vec(), false)?.context("expected a settings reply")?;
         let packet = Settings::decode(&reply.data)?
             .context("expected settings")?
-            .authorized(false, true);
+            .authorized(
+                false,
+                crate::features::host::privacy::Settings {
+                    keep_mute: true,
+                    private_screen: true,
+                    auto_lock: true,
+                },
+            );
         let setting = Message::decode(packet.data.as_slice())?
             .metrics
             .and_then(|metrics| metrics.setting)
             .context("missing setting")?;
-        assert!(setting.keep_mute);
+        assert!(setting.keep_mute && setting.auto_lock && setting.private_screen);
+        assert_eq!(setting.private_screen_type, 2);
         assert_eq!(setting.control_allowed, 2);
         Ok(())
     }

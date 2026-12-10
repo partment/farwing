@@ -291,12 +291,18 @@ async fn send(
     let file_allowed = lease.file_access();
     let is_settings = settings.is_some();
     if let Some(settings) = settings {
-        let keep_mute =
-            !lease.is_assistance() && crate::features::host::mute::wanted(&lease.controller_id());
-        packet = settings.authorized(file_allowed, keep_mute);
+        // 远程协助时记住的隐私设置都不套用，也就不报给主控。
+        let privacy = if lease.is_assistance() {
+            Default::default()
+        } else {
+            crate::features::host::privacy::settings(&lease.controller_id())
+        };
+        packet = settings.authorized(file_allowed, privacy);
         tracing::debug!(
             control_allowed = 2,
-            keep_mute,
+            keep_mute = privacy.keep_mute,
+            private_screen = privacy.private_screen,
+            auto_lock = privacy.auto_lock,
             file_allowed,
             "host session settings response sending"
         );

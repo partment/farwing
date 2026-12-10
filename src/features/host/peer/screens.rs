@@ -6,7 +6,8 @@ use super::{
     media_policy::{MediaLimits, MediaPolicy},
 };
 use crate::features::host::{
-    Lease, VideoConfig, capture, format::Negotiated, lock, track::VideoTrack, transport::Transport,
+    Lease, VideoConfig, capture, format::Negotiated, lock, privacy, track::VideoTrack,
+    transport::Transport,
 };
 use crate::platform::display::topology::{Target, Topology, modes};
 use anyhow::{Context, Result, ensure};
@@ -202,7 +203,9 @@ pub(crate) struct Screens {
     #[cfg(windows)]
     privacy: Option<crate::platform::windows::privacy::Blackout>,
     /// 这条连接对被控端静音的持有。
-    mute: Option<crate::features::host::mute::Hold>,
+    mute: Option<privacy::Hold>,
+    /// 这条连接算不算被控连接（远程协助不算），最后一条结束时决定要不要锁屏。
+    controlled: Option<privacy::Controlled>,
 }
 pub(crate) struct Deferred {
     pub options: crate::features::stream_control::publisher::ConnectOptions,
@@ -326,12 +329,17 @@ impl Screens {
     pub(crate) fn authorization(&self) -> Lease {
         self.lease.clone()
     }
-    /// 主控开关黑屏防护（官方 PrivateScreenType 2）。远程协助时被控端的人要看着屏幕，不开放。
-    pub(crate) fn set_privacy(&mut self, enable: bool, kind: i32) -> Result<()> {
+    /// 主控开关黑屏防护（官方 PrivateScreenType 2），被控端全局记住，之后每条被控连接都自动黑屏。
+    /// 远程协助时被控端的人要看着屏幕，不开放。
+    pub(crate) async fn set_privacy(&mut self, enable: bool, kind: i32) -> Result<()> {
         if enable {
             ensure!(kind == 2, "被控端只支持黑屏防护");
             ensure!(!self.lease.is_assistance(), "远程协助不开放黑屏防护");
         }
+        self.blackout(enable)?;
+        tokio::task::spawn_blocking(move || privacy::remember_private_screen(enable)).await?
+    }
+    fn blackout(&mut self, enable: bool) -> Result<()> {
         #[cfg(windows)]
         if !enable {
             self.privacy = None;
@@ -359,9 +367,9 @@ impl Screens {
         let held = self.mute.take();
         // 静音、恢复和记录都要调用音频设备或写文件。
         self.mute = tokio::task::spawn_blocking(move || -> Result<_> {
-            crate::features::host::mute::remember(&controller, enable)?;
+            privacy::remember_mute(&controller, enable)?;
             Ok(match (enable, held) {
-                (true, None) => Some(crate::features::host::mute::Hold::new()?),
+                (true, None) => Some(privacy::Hold::new()?),
                 (true, held) => held,
                 (false, _) => None,
             })
@@ -369,16 +377,28 @@ impl Screens {
         .await??;
         Ok(())
     }
-    /// 连接开始时，这台主控记住了静音就静音。
-    pub(super) async fn resume_mute(&mut self) -> Result<()> {
-        if !self.lease.is_assistance() {
-            let controller = self.lease.controller_id();
-            self.mute = tokio::task::spawn_blocking(move || {
-                crate::features::host::mute::resume(&controller)
-            })
-            .await??;
+    /// 主控开关远程结束后锁屏（官方 SimpleAction 19），被控端全局记住。
+    pub(crate) async fn set_auto_lock(&self, enable: bool) -> Result<()> {
+        ensure!(!self.lease.is_assistance(), "远程协助不开放远程结束后锁屏");
+        tokio::task::spawn_blocking(move || privacy::remember_auto_lock(enable)).await?
+    }
+    /// 被控连接开始时套用记住的隐私设置；远程协助时都不套用。黑屏失败也照样静音。
+    pub(super) async fn apply_privacy(&mut self) -> Result<()> {
+        if self.lease.is_assistance() {
+            return Ok(());
         }
-        Ok(())
+        self.controlled = Some(privacy::Controlled::new());
+        let controller = self.lease.controller_id();
+        let settings = tokio::task::spawn_blocking(move || privacy::settings(&controller)).await?;
+        let blackout = if settings.private_screen {
+            self.blackout(true)
+        } else {
+            Ok(())
+        };
+        if settings.keep_mute {
+            self.mute = Some(tokio::task::spawn_blocking(privacy::Hold::new).await??);
+        }
+        blackout
     }
     /// The controller's shells, for the terminal RPCs and frame handler.
     pub(crate) fn terminal(&self) -> Arc<Mutex<crate::features::host::terminal::Sessions>> {
@@ -470,6 +490,7 @@ impl Screens {
             #[cfg(windows)]
             privacy: None,
             mute: None,
+            controlled: None,
         };
         let started = std::time::Instant::now();
         let inventory = Inventory::collect(&state.cancel, ModeList::Enumerate)
@@ -995,8 +1016,10 @@ impl Screens {
         {
             self.privacy = None;
         }
-        if let Some(hold) = self.mute.take() {
-            let _ = tokio::task::spawn_blocking(move || drop(hold)).await;
+        // 先恢复声音再锁屏；两者都要调用系统接口或写文件。
+        let (mute, controlled) = (self.mute.take(), self.controlled.take());
+        if mute.is_some() || controlled.is_some() {
+            let _ = tokio::task::spawn_blocking(move || drop((mute, controlled))).await;
         }
         self.headless.close().await;
         for index in 0..self.slots.len() {

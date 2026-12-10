@@ -35,6 +35,13 @@ impl PrivacyScreen {
         self.pending = None;
     }
 
+    /// 被控端记住的黑屏设置（SettingMetric.private_screen）；等回执时以回执为准。
+    pub(super) fn remembered(&mut self, enabled: bool) {
+        if self.pending.is_none() {
+            self.enabled = enabled;
+        }
+    }
+
     pub(super) fn send_failed(&mut self, sequence: i64, error: &str) -> bool {
         if !self.pending.is_some_and(|(id, _)| id == sequence) {
             return false;

@@ -88,6 +88,7 @@ pub(crate) fn session_request(bytes: &[u8]) -> Result<Option<&'static str>> {
                 16 => Some("MuteRestore"),
                 17 => Some("MutePermanent"),
                 18 => Some("MuteTemporary"),
+                19 => Some("SetAutoLock"),
                 _ => None,
             });
         }
@@ -305,7 +306,8 @@ fn flags() -> PbFeatureFlag {
         capture_setting: capture_setting(),
         clipboard: 3,
         openuuyc_clipboard_ready: true,
-        system_metrics: 1,
+        // FF_SYSTEM_METRICS_SETTING_PRIVATE_SCREEN：Windows 的 SettingMetric 还带记住的锁屏和黑屏。
+        system_metrics: if cfg!(windows) { 3 } else { 1 },
         file_transfer_ftp: 2,
         file_transfer_ftp2: 2,
         qos_stat: 1,
@@ -315,9 +317,10 @@ fn flags() -> PbFeatureFlag {
         // FF_PRIVATE_SCREEN_SETTING_INIT_VERION：只有黑屏防护，没有关闭显示器的增强防护。
         #[cfg(windows)]
         private_screen: i32::from(crate::platform::windows::privacy::supported()),
-        // FF_SIMPLE_ACTION_MUTING：主控可开关被控端静音（SimpleAction 14/16）。
+        // FF_SIMPLE_ACTION_AUTO_LOCK：主控可开关被控端静音（SimpleAction 14/16）和远程结束后
+        // 锁屏（19）。
         #[cfg(windows)]
-        simple_action: 1,
+        simple_action: 2,
         ..Default::default()
     }
 }
