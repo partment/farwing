@@ -21,7 +21,6 @@ fn field_trials() -> FieldTrials {
     field_trials.robust_throughput_estimator_settings.enabled = false;
     field_trials.rapid_recovery_experiment = true;
     field_trials.no_bitrate_increase_in_alr = false;
-    field_trials.add_pacing_to_congestion_window_pushback = true;
     // UU 4.41.2.2602: T53D277 parses screenshare 85/95/-60 into the
     // detector ratios consumed by T53D536/T53D61A. This Rust port reads
     // alr_detector_parameters directly; alr_experiment_settings is unused.
@@ -42,6 +41,12 @@ fn field_trials() -> FieldTrials {
     // hundred kbps, which is the floor. Back off from the estimate instead.
     field_trials.alr_limited_backoff = true;
     field_trials.ignore_unsaturated_probe_drops = true;
+    // Not part of the UU SDK. A rising delay must not cost bandwidth: the
+    // delay-based estimate only goes up, and the congestion window, which
+    // pushed the encoder rate down and dropped frames as the RTT grew, is off.
+    // Loss and the 3 s RTT backoff still lower the rate.
+    field_trials.delay_based_increase_only = true;
+    field_trials.congestion_window.queue_size_ms = 0;
     field_trials
 }
 
@@ -64,8 +69,6 @@ pub(crate) struct Controller {
     pub pacing: u32,
     pub loss: f64,
     pub rtt: TimeDelta,
-    pub cwnd: usize,
-    pub cwnd_reduce_ratio: f64,
     pub probes: VecDeque<ProbeClusterConfig>,
     pressure: Pressure,
     burst: super::burst::Burst,
@@ -134,8 +137,6 @@ impl Controller {
             pacing: bounds.initial.saturating_mul(16) / 10,
             loss: 0.0,
             rtt: TimeDelta::from_millis(50),
-            cwnd: usize::MAX,
-            cwnd_reduce_ratio: 0.,
             probes: VecDeque::new(),
             pressure: Pressure::default(),
             burst: super::burst::Burst::default(),
@@ -159,7 +160,6 @@ impl Controller {
         if let Some(rate) = update.target_rate {
             let previous = self.target;
             self.target = rate.target_rate.bps_or(0).clamp(0, self.maximum as i64) as u32;
-            self.cwnd_reduce_ratio = rate.cwnd_reduce_ratio.clamp(0., 1.);
             self.loss = f64::from(rate.network_estimate.loss_rate_ratio).clamp(0.0, 1.0);
             if rate.network_estimate.round_trip_time.is_finite() {
                 self.rtt = rate.network_estimate.round_trip_time;
@@ -190,7 +190,6 @@ impl Controller {
                     rtt_ms = self.rtt.ms(),
                     delay_overuse = self.delay_overuse(),
                     link_pressure = self.link_pressure(),
-                    cwnd_reduce_ratio = self.cwnd_reduce_ratio,
                     "host bandwidth estimate dropped"
                 );
             }
@@ -200,9 +199,6 @@ impl Controller {
                 .data_rate()
                 .bps_or(self.maximum as i64)
                 .clamp(1, u32::MAX as i64) as u32;
-        }
-        if let Some(cwnd) = update.congestion_window {
-            self.cwnd = cwnd.bytes_or(i64::MAX).max(0) as usize;
         }
         self.probes.extend(update.probe_cluster_configs);
     }

@@ -230,25 +230,3 @@ impl AutoQuality {
         }
     }
 }
-
-/// The explicitly enabled congestion-window admission path is separate from
-/// the SDK's disabled generic frame dropper (T34ACBA -> T34772E).
-#[derive(Default)]
-pub(crate) struct WindowAdmission {
-    counter: u64,
-}
-impl WindowAdmission {
-    pub fn next(&mut self, target: u32, minimum: u32, ratio: f64) -> (u32, bool) {
-        if !ratio.is_finite() || ratio <= 0.01 || target <= minimum {
-            return (target, false);
-        }
-        let reduce = (target - minimum).min((f64::from(target) * ratio) as u32);
-        if reduce == 0 {
-            return (target, false);
-        }
-        let period = u64::from((target / reduce).max(2));
-        let drop = self.counter % period == 0;
-        self.counter = self.counter.wrapping_add(1);
-        (target - target / period as u32, drop)
-    }
-}

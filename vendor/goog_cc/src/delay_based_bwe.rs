@@ -87,6 +87,7 @@ pub struct DelayBasedBwe {
     prev_bitrate: DataRate,
     prev_state: BandwidthUsage,
     alr_limited_backoff: bool,
+    increase_only: bool,
 }
 
 impl DelayBasedBwe {
@@ -120,6 +121,7 @@ impl DelayBasedBwe {
             prev_bitrate: DataRate::zero(),
             prev_state: BandwidthUsage::Normal,
             alr_limited_backoff: field_trials.alr_limited_backoff,
+            increase_only: field_trials.delay_based_increase_only,
 
             // Note: Not initialized in C++ but this avoids needing an Option
             audio_inter_arrival_delta: InterArrivalDelta::new(Self::SEND_TIME_GROUP_LENGTH),
@@ -325,6 +327,9 @@ impl DelayBasedBwe {
         at_time: Timestamp,
     ) -> DelayBasedBweResult {
         let mut result = DelayBasedBweResult::default();
+        // See FieldTrials::delay_based_increase_only.
+        let floor = (self.increase_only && self.rate_control.valid_estimate())
+            .then(|| self.rate_control.latest_estimate());
 
         // Currently overusing the bandwidth.
         if self.active_delay_detector_state() == BandwidthUsage::Overusing {
@@ -373,6 +378,12 @@ impl DelayBasedBwe {
             result.updated =
                 self.update_estimate(at_time, acked_bitrate, &mut result.target_bitrate);
             result.recovered_from_overuse = recovered_from_overuse;
+        }
+        if let Some(floor) = floor.filter(|floor| result.updated && result.target_bitrate < *floor)
+        {
+            self.rate_control.set_estimate(floor, at_time);
+            result.target_bitrate = self.rate_control.latest_estimate();
+            result.probe = false;
         }
         let detector_state: BandwidthUsage = self.active_delay_detector_state();
         if (result.updated && self.prev_bitrate != result.target_bitrate)
@@ -1381,6 +1392,27 @@ mod test {
         }
     }
 
+    fn feedback_at(
+        sequence_number: i64,
+        send_time: Timestamp,
+        receive_time: Timestamp,
+    ) -> TransportPacketsFeedback {
+        TransportPacketsFeedback {
+            feedback_time: receive_time,
+            packet_feedbacks: vec![PacketResult {
+                receive_time,
+                sent_packet: SentPacket {
+                    send_time,
+                    size: DataSize::from_bytes(1000),
+                    sequence_number,
+                    ..Default::default()
+                },
+                ..Default::default()
+            }],
+            ..Default::default()
+        }
+    }
+
     // An application-limited sender: the acknowledged bitrate stays at 100 kbps
     // whatever the path could carry. Returns the estimate after the first
     // reduction of the first overuse.
@@ -1398,20 +1430,7 @@ mod test {
         for sequence_number in 1..=100 {
             send += TimeDelta::from_millis(10);
             receive += TimeDelta::from_millis(20);
-            let msg = TransportPacketsFeedback {
-                feedback_time: receive,
-                packet_feedbacks: vec![PacketResult {
-                    receive_time: receive,
-                    sent_packet: SentPacket {
-                        send_time: send,
-                        size: DataSize::from_bytes(1000),
-                        sequence_number,
-                        ..Default::default()
-                    },
-                    ..Default::default()
-                }],
-                ..Default::default()
-            };
+            let msg = feedback_at(sequence_number, send, receive);
             let result =
                 bwe.incoming_packet_feedback_vector(&msg, acked, None, /*in_alr*/ true);
             if result.updated && result.target_bitrate < ESTIMATE {
@@ -1425,5 +1444,59 @@ mod test {
     fn alr_limited_backoff() {
         assert!(overuse_in_alr(false) < DataRate::from_kilobits_per_sec(200));
         assert!(overuse_in_alr(true) > DataRate::from_kilobits_per_sec(6000));
+    }
+
+    // A sender that keeps the path busy at half the estimate while the delay
+    // keeps growing. Returns the lowest estimate it produces.
+    fn lowest_under_overuse(delay_based_increase_only: bool, start: DataRate) -> DataRate {
+        let mut bwe = DelayBasedBwe::new(&FieldTrials {
+            delay_based_increase_only,
+            ..Default::default()
+        });
+        bwe.set_start_bitrate(start);
+        let acked = Some(start / 2);
+        let mut send = Timestamp::from_millis(1000);
+        let mut receive = send;
+        let mut lowest = start;
+        for sequence_number in 1..=100 {
+            send += TimeDelta::from_millis(10);
+            receive += TimeDelta::from_millis(20);
+            let msg = feedback_at(sequence_number, send, receive);
+            let result =
+                bwe.incoming_packet_feedback_vector(&msg, acked, None, /*in_alr*/ false);
+            if result.updated {
+                lowest = lowest.min(result.target_bitrate);
+            }
+        }
+        lowest
+    }
+
+    #[test]
+    fn delay_based_increase_only() {
+        const START: DataRate = DataRate::from_kilobits_per_sec(8000);
+        assert!(lowest_under_overuse(false, START) < START);
+        assert_eq!(lowest_under_overuse(true, START), START);
+
+        // A probe below the estimate is ignored; a faster one still raises it.
+        let mut bwe = DelayBasedBwe::new(&FieldTrials {
+            delay_based_increase_only: true,
+            ..Default::default()
+        });
+        bwe.set_start_bitrate(START);
+        let at = Timestamp::from_millis(1000);
+        let slow = bwe.incoming_packet_feedback_vector(
+            &feedback_at(1, at, at),
+            None,
+            Some(DataRate::from_kilobits_per_sec(2000)),
+            false,
+        );
+        assert!(slow.updated && !slow.probe);
+        assert_eq!(slow.target_bitrate, START);
+        let faster = DataRate::from_kilobits_per_sec(12000);
+        let at = at + TimeDelta::from_millis(10);
+        let fast =
+            bwe.incoming_packet_feedback_vector(&feedback_at(2, at, at), None, Some(faster), false);
+        assert!(fast.probe);
+        assert_eq!(fast.target_bitrate, faster);
     }
 } // namespace webrtc

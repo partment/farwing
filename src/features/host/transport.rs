@@ -568,9 +568,6 @@ impl Transport {
             generation,
         }
     }
-    pub(crate) fn cwnd_ratio(&self) -> f64 {
-        lock(&self.0.controller).cwnd_reduce_ratio
-    }
     pub(crate) fn route_overhead(&self, network: usize) {
         self.0
             .network_overhead
@@ -739,7 +736,6 @@ impl Transport {
                     delay_overuse = controller.delay_overuse(),
                     link_pressure = controller.link_pressure(),
                     rtt_ms = controller.rtt.ms(),
-                    cwnd_reduce_ratio = controller.cwnd_reduce_ratio,
                     bounded_target_bps = controller.estimates().1,
                     burst_bytes = controller.burst_bytes(),
                     queued_bytes = self.0.queued.load(Ordering::Relaxed),

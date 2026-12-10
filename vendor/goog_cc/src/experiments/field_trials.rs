@@ -104,6 +104,11 @@ pub struct FieldTrials {
     pub alr_limited_backoff: bool,
     /// Keep the current estimate when a slower probe arrives at the rate it was sent.
     pub ignore_unsaturated_probe_drops: bool,
+    /// Not part of libwebrtc. The delay-based estimate never drops: an overuse
+    /// backoff or a probe result below the current estimate leaves it as is,
+    /// so only loss and the RTT backoff lower the target. Probes and increases
+    /// still raise it.
+    pub delay_based_increase_only: bool,
 }
 
 impl Default for FieldTrials {
@@ -137,6 +142,7 @@ impl Default for FieldTrials {
             receiver_limit_caps_only: false,
             alr_limited_backoff: false,
             ignore_unsaturated_probe_drops: false,
+            delay_based_increase_only: false,
         }
     }
 }

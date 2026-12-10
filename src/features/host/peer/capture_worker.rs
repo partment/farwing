@@ -59,7 +59,6 @@ pub(super) fn capture_loop(
     let mut requested = None;
     let mut automatic = None::<crate::features::host::parameters::AutoQuality>;
     let mut initial_auto = true;
-    let mut admission = crate::features::host::parameters::WindowAdmission::default();
     let mut generation = 0;
     let mut encoding_device = None::<(u64, capture::Device)>;
     let mut transfer = None::<crate::features::host::transfer::Transfer>;
@@ -315,7 +314,6 @@ pub(super) fn capture_loop(
         {
             // Keep source/cursor/recovery observations alive during a transport
             // pause, without preprocessing the desktop at the full video rate.
-            // Do not advance WindowAdmission: it counts actual candidate frames.
             if paused_capture_at.is_some_and(|at| at.elapsed() < Duration::from_millis(100)) {
                 std::thread::sleep(Duration::from_millis(10));
                 continue;
@@ -538,14 +536,8 @@ pub(super) fn capture_loop(
             if peak < codec_minimum {
                 continue;
             }
-            let (media_rate, discard_frame) =
-                admission.next(peak, codec_minimum, transport.cwnd_ratio());
-            if discard_frame {
-                metrics.admission_drops += 1;
-                continue;
-            }
             let rate = crate::features::host::format::Rate {
-                target: media_rate,
+                target: peak,
                 peak,
                 fps: wanted.fps,
                 quality: wanted.quality,
@@ -561,7 +553,7 @@ pub(super) fn capture_loop(
             metrics.work.record(iteration_started.elapsed());
             match accepted {
                 Ok(true) => {
-                    metrics.bitrate = media_rate;
+                    metrics.bitrate = peak;
                     last_frame = Some(captured_at);
                     handle.source(
                         &screen,
@@ -578,7 +570,7 @@ pub(super) fn capture_loop(
                             format: wanted.format,
                             size,
                             fps: wanted.fps,
-                            target_bps: media_rate,
+                            target_bps: peak,
                             path: active.path().to_owned(),
                         };
                         if last_diagnostics.as_ref() != Some(&diagnostics) {
@@ -731,12 +723,6 @@ pub(super) fn capture_loop(
         if peak < codec_minimum {
             continue;
         }
-        let (media_rate, discard_frame) =
-            admission.next(peak, codec_minimum, transport.cwnd_ratio());
-        if discard_frame {
-            metrics.admission_drops += 1;
-            continue;
-        }
         // 发送队列满时在编码前就把这一帧丢掉，而不是编完了再丢：编完再丢会丢掉
         // 下游正在引用的参考帧，而主控那边没有 RTP 丢包、不会请求关键帧。队列
         // 只有这个线程往里放，编码期间容量只增不减，所以这里放行就不会再失败。
@@ -774,7 +760,7 @@ pub(super) fn capture_loop(
         }) && let Some(active) = encoder.as_mut()
         {
             let rate = crate::features::host::format::Rate {
-                target: media_rate,
+                target: peak,
                 peak,
                 fps: wanted.fps,
                 quality: wanted.quality,
@@ -809,7 +795,7 @@ pub(super) fn capture_loop(
             // session solely for a size/candidate transition (T C2D840).
             drop(encoder.take());
             let rate = crate::features::host::format::Rate {
-                target: media_rate,
+                target: peak,
                 peak,
                 fps: wanted.fps,
                 quality: wanted.quality,
@@ -914,7 +900,7 @@ pub(super) fn capture_loop(
             let delivery = prepared?;
             let rate_started = Instant::now();
             let reconfigured = active_encoder.configure_rate(crate::features::host::format::Rate {
-                target: media_rate,
+                target: peak,
                 peak,
                 fps: wanted.fps,
                 quality: wanted.quality,
@@ -1033,7 +1019,7 @@ pub(super) fn capture_loop(
             }
         };
         metrics.encoded_frames += encoded.len() as u64;
-        metrics.bitrate = media_rate;
+        metrics.bitrate = peak;
         for frame in &encoded {
             metrics.encoded_bytes += frame.data.len() as u64;
             if frame.keyframe {
@@ -1048,7 +1034,7 @@ pub(super) fn capture_loop(
                 tracing::debug!(
                     bytes = frame.data.len(),
                     forced = force,
-                    bitrate_bps = media_rate,
+                    bitrate_bps = peak,
                     "host keyframe encoded"
                 );
             }
@@ -1067,7 +1053,7 @@ pub(super) fn capture_loop(
                 format: wanted.format,
                 size,
                 fps: wanted.fps,
-                target_bps: media_rate,
+                target_bps: peak,
                 path: active_encoder.path().to_owned(),
             };
             if last_diagnostics.as_ref() != Some(&diagnostics) {
