@@ -355,6 +355,42 @@ pub(crate) async fn receive_session(
                         ),
                     ));
                 }
+                Some(PbRpcRequestPayload::PrivateScreenSetting(bytes)) => {
+                    use super::super::wire::{
+                        PRIVACY_BLACK, PRIVACY_OFF, PbPrivateScreenRequest, PbPrivateScreenResponse,
+                    };
+                    let request = PbPrivateScreenRequest::decode(bytes.as_slice())?;
+                    let result = session.set_privacy(request.enable, request.privacy_type);
+                    match &result {
+                        Ok(()) => tracing::info!(
+                            enable = request.enable,
+                            kind = request.privacy_type,
+                            "host privacy screen applied"
+                        ),
+                        Err(error) => tracing::warn!(
+                            enable = request.enable,
+                            kind = request.privacy_type,
+                            error = %format!("{error:#}"),
+                            "host privacy screen rejected"
+                        ),
+                    }
+                    return Ok(response(
+                        &message,
+                        header,
+                        PbRpcResponsePayload::PrivateScreenSetting(
+                            PbPrivateScreenResponse {
+                                error_code: if result.is_ok() { 0 } else { -1 },
+                                req_privacy_type: request.privacy_type,
+                                cur_privacy_type: if session.privacy_enabled() {
+                                    PRIVACY_BLACK
+                                } else {
+                                    PRIVACY_OFF
+                                },
+                            }
+                            .encode_to_vec(),
+                        ),
+                    ));
+                }
                 Some(PbRpcRequestPayload::MouseSwitch(bytes)) => {
                     #[derive(Clone, PartialEq, prost::Message)]
                     struct Switch {

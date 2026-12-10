@@ -367,6 +367,29 @@ pub(super) struct PbEntitlementSyncResponse {
     pub(super) error_code: i32,
 }
 
+/// 官方 PrivateScreenSettingRequest。privacy_type 用 PrivateScreenType：
+/// 1 未开启、2 黑屏防护、3 关闭显示器（增强防护）。
+#[derive(Clone, PartialEq, prost::Message)]
+pub(super) struct PbPrivateScreenRequest {
+    #[prost(bool, tag = "1")]
+    pub(super) enable: bool,
+    #[prost(int32, tag = "2")]
+    pub(super) privacy_type: i32,
+}
+
+#[derive(Clone, PartialEq, prost::Message)]
+pub(super) struct PbPrivateScreenResponse {
+    #[prost(int32, tag = "1")]
+    pub(super) error_code: i32,
+    #[prost(int32, tag = "2")]
+    pub(super) req_privacy_type: i32,
+    #[prost(int32, tag = "3")]
+    pub(super) cur_privacy_type: i32,
+}
+
+pub(super) const PRIVACY_OFF: i32 = 1;
+pub(super) const PRIVACY_BLACK: i32 = 2;
+
 #[derive(Clone, PartialEq, prost::Message)]
 pub(super) struct PbSendVideoTrackRequest {
     #[prost(int32, repeated, tag = "1")]

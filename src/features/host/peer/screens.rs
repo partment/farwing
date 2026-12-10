@@ -198,6 +198,9 @@ pub(crate) struct Screens {
     /// 也是这么做的。Windows / iOS / Android 和本项目的客户端都会自己发采集
     /// 启停请求，替它们预铺只是白占编码线程。
     prefill_tracks: bool,
+    /// 主控开启的黑屏防护，随这次连接一起结束。
+    #[cfg(windows)]
+    privacy: Option<crate::platform::windows::privacy::Blackout>,
 }
 pub(crate) struct Deferred {
     pub options: crate::features::stream_control::publisher::ConnectOptions,
@@ -321,6 +324,28 @@ impl Screens {
     pub(crate) fn authorization(&self) -> Lease {
         self.lease.clone()
     }
+    /// 主控开关黑屏防护（官方 PrivateScreenType 2）。远程协助时被控端的人要看着屏幕，不开放。
+    pub(crate) fn set_privacy(&mut self, enable: bool, kind: i32) -> Result<()> {
+        if enable {
+            ensure!(kind == 2, "被控端只支持黑屏防护");
+            ensure!(!self.lease.is_assistance(), "远程协助不开放黑屏防护");
+        }
+        #[cfg(windows)]
+        if !enable {
+            self.privacy = None;
+        } else if self.privacy.is_none() {
+            self.privacy = Some(crate::platform::windows::privacy::Blackout::new()?);
+        }
+        #[cfg(not(windows))]
+        ensure!(!enable, "此系统的被控端暂不支持黑屏防护");
+        Ok(())
+    }
+    pub(crate) fn privacy_enabled(&self) -> bool {
+        #[cfg(windows)]
+        return self.privacy.is_some();
+        #[cfg(not(windows))]
+        false
+    }
     /// The controller's shells, for the terminal RPCs and frame handler.
     pub(crate) fn terminal(&self) -> Arc<Mutex<crate::features::host::terminal::Sessions>> {
         Arc::clone(&self.terminal)
@@ -408,6 +433,8 @@ impl Screens {
             headless: Default::default(),
             terminal: crate::features::host::terminal::shared(),
             prefill_tracks,
+            #[cfg(windows)]
+            privacy: None,
         };
         let started = std::time::Instant::now();
         let inventory = Inventory::collect(&state.cancel, ModeList::Enumerate)
@@ -929,6 +956,10 @@ impl Screens {
         Ok(())
     }
     pub(super) async fn close(&mut self) {
+        #[cfg(windows)]
+        {
+            self.privacy = None;
+        }
         self.headless.close().await;
         for index in 0..self.slots.len() {
             self.stop_at(index).await;

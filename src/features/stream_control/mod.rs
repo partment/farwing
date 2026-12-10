@@ -21,6 +21,7 @@ pub use display_settings::{
     RemoteDisplayMode,
 };
 pub use display_topology::{DisplayTopologyAction, DisplayTopologyStatus, DisplayTopologySupport};
+pub use privacy::PrivacySnapshot;
 pub(crate) use entitlements::constrain_initial;
 use input::expire_cursor_request;
 use prost::Message as _;
@@ -49,6 +50,7 @@ pub(crate) mod annotation;
 mod display_settings;
 mod display_topology;
 mod microphone;
+mod privacy;
 mod preferences;
 pub(crate) mod publisher;
 
@@ -342,6 +344,7 @@ pub struct StreamControlSnapshot {
     pub remote_notice: Option<&'static str>,
     pub persistence_error: Option<String>,
     pub network: NetworkControlSnapshot,
+    pub privacy: PrivacySnapshot,
 }
 
 #[derive(Clone)]
@@ -500,6 +503,8 @@ struct StreamControlState {
     protocol_generation: u64,
     pb_connected: bool,
     peer_capture_setting: u32,
+    peer_private_screen: i32,
+    privacy: privacy::PrivacyScreen,
     initial_capture_sync_sent: bool,
     route_capture_sync: Option<RouteCaptureSync>,
     viewing_enabled: bool,
@@ -612,6 +617,8 @@ impl StreamControlHandle {
             protocol_generation: 0,
             pb_connected: false,
             peer_capture_setting: 0,
+            peer_private_screen: 0,
+            privacy: Default::default(),
             initial_capture_sync_sent: false,
             route_capture_sync: None,
             viewing_enabled: true,
@@ -822,6 +829,9 @@ impl StreamControlHandle {
                 .clone()
                 .or_else(|| state.audio_persistence_error.clone())
                 .or_else(|| state.device_persistence_error.clone()),
+            privacy: state.privacy.snapshot(
+                state.pb_connected && state.text_channel_open && state.peer_private_screen >= 1,
+            ),
             network,
         }
     }

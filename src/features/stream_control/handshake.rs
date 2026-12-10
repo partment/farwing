@@ -87,6 +87,7 @@ impl StreamControlHandle {
             state.annotation.disconnect();
             state.annotation_extension = None;
             state.topology.disconnect();
+            state.privacy.disconnect();
             state
                 .display_changes
                 .cancel_all("连接已断开，显示设置未确认");
@@ -179,6 +180,9 @@ impl StreamControlHandle {
         }
         let mut state = lock(&self.shared);
         if self.topology_send_failed(&mut state, sequence, error) {
+            return;
+        }
+        if state.privacy.send_failed(sequence, error) {
             return;
         }
         if state.display_changes.send_failed(sequence, error) {
@@ -312,6 +316,7 @@ impl StreamControlHandle {
                             state.peer_clipboard = flags.clipboard;
                             state.peer_clipboard_reports_ready = flags.openuuyc_clipboard_ready;
                             state.peer_capture_setting = flags.capture_setting.max(0) as u32;
+                            state.peer_private_screen = flags.private_screen;
                         }
                         if action.action == ACTION_TYPE_ECHO_REQUEST {
                             echo_response =
@@ -458,6 +463,9 @@ impl StreamControlHandle {
                                         result.error_code
                                     ));
                                 }
+                            }
+                            Some(PbRpcResponsePayload::PrivateScreenSetting(bytes)) => {
+                                state.privacy.response(header.request_id, &bytes)?
                             }
                             _ => {}
                         }

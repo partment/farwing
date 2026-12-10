@@ -91,6 +91,7 @@ pub(crate) fn session_request(bytes: &[u8]) -> Result<Option<&'static str>> {
         Some(PbRpcRequestPayload::QuitSuperScreen(_)) => Some("QuitSuperScreen"),
         Some(PbRpcRequestPayload::SendVideoTrack(_)) => Some("SendVideoTrack"),
         Some(PbRpcRequestPayload::MouseSwitch(_)) => Some("MouseSwitch"),
+        Some(PbRpcRequestPayload::PrivateScreenSetting(_)) => Some("PrivateScreenSetting"),
         _ => None,
     })
 }
@@ -299,6 +300,9 @@ fn flags() -> PbFeatureFlag {
         // Current Windows input protocol generation, not an installed/active
         // driver assertion. RpcRequest 11 retains its no-install support reply.
         virtual_mouse_device: 1,
+        // FF_PRIVATE_SCREEN_SETTING_INIT_VERION：只有黑屏防护，没有关闭显示器的增强防护。
+        #[cfg(windows)]
+        private_screen: i32::from(crate::platform::windows::privacy::supported()),
         ..Default::default()
     }
 }

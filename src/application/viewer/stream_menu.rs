@@ -565,6 +565,13 @@ pub(super) fn show_stream_control_window(
         crate::ui::controls::DialogIcon::Error,
         snapshot.mouse_error.as_deref(),
     );
+    crate::ui::controls::observe_notice(
+        ctx,
+        "privacy-screen-error",
+        "被控端黑屏",
+        crate::ui::controls::DialogIcon::Error,
+        snapshot.privacy.error.as_deref(),
+    );
     state.display.select_screen(screen_id);
     crate::ui::controls::progress_notice(
         ctx,
@@ -1040,6 +1047,26 @@ crate::ui::controls::observe_notice(ui.ctx(), "audio-output-disconnected", "音�
                                     crate::ui::controls::progress_notice(ui.ctx(),"clipboard-wait","剪贴板同步",(!clip.active && snapshot.mouse_mode != MouseMode::View).then_some("等待剪贴板通道就绪"));
 crate::ui::controls::observe_notice(ui.ctx(), "clipboard-error", "剪贴板同步失败", crate::ui::controls::DialogIcon::Error, clip.error.as_deref());
                                 }
+                                let privacy = &snapshot.privacy;
+                                let mut black = privacy.enabled;
+                                let response = ui
+                                    .add_enabled_ui(privacy.supported && !privacy.pending, |ui| {
+                                        switch_row(ui, "被控端黑屏", &mut black)
+                                    })
+                                    .inner;
+                                if response.changed() {
+                                    state.local_error = handle
+                                        .set_privacy_screen(black)
+                                        .err()
+                                        .map(|e| e.to_string());
+                                }
+                                response.on_hover_text(if !privacy.supported {
+                                    "对端不支持黑屏防护"
+                                } else if privacy.pending {
+                                    "等待被控端确认"
+                                } else {
+                                    "被控端的显示器显示黑屏，这里仍看得到远端画面；断开连接后自动恢复"
+                                });
                                 let can_send = snapshot.ready
                                     && !snapshot.mouse_pending
                                     && snapshot.mouse_mode != MouseMode::View
