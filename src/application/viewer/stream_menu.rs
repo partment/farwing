@@ -1067,6 +1067,23 @@ crate::ui::controls::observe_notice(ui.ctx(), "clipboard-error", "剪贴板同�
                                 } else {
                                     "被控端的显示器显示黑屏，这里仍看得到远端画面；断开连接后自动恢复"
                                 });
+                                let mut mute = snapshot.host_mute.unwrap_or(false);
+                                let response = ui
+                                    .add_enabled_ui(snapshot.host_mute.is_some(), |ui| {
+                                        switch_row(ui, "被控端静音", &mut mute)
+                                    })
+                                    .inner;
+                                if response.changed() {
+                                    state.local_error = handle
+                                        .set_host_mute(mute)
+                                        .err()
+                                        .map(|e| e.to_string());
+                                }
+                                response.on_hover_text(if snapshot.host_mute.is_none() {
+                                    "对端不支持被控端静音"
+                                } else {
+                                    "被控端的扬声器静音，这里照常听得到远端声音；被控端会为这台设备记住，断开连接后恢复原本的声音设置"
+                                });
                                 let can_send = snapshot.ready
                                     && !snapshot.mouse_pending
                                     && snapshot.mouse_mode != MouseMode::View

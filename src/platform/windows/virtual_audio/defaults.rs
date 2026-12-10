@@ -9,7 +9,7 @@ use std::{marker::PhantomData, path::PathBuf, rc::Rc};
 use windows::{
     Win32::{
         Foundation::{ERROR_NOT_FOUND, HANDLE, HLOCAL, LocalFree, PROPERTYKEY},
-        Media::Audio::*,
+        Media::Audio::{Endpoints::IAudioEndpointVolume, *},
         Security::{
             Authorization::ConvertSidToStringSidW, GetTokenInformation, ImpersonateLoggedOnUser,
             RevertToSelf, TOKEN_USER, TokenUser,
@@ -214,6 +214,30 @@ fn current(e: &IMMDeviceEnumerator, flow: EDataFlow, role: ERole) -> Result<Opti
         Err(error) if error.code() == ERROR_NOT_FOUND.to_hresult() => Ok(None),
         Err(error) => Err(error.into()),
     }
+}
+/// 交互用户的默认播放设备和它现在是否静音；没有播放设备时为 None。
+pub(crate) fn default_speaker() -> Result<Option<(String, bool)>> {
+    User::current()?.with(|e, _| {
+        let Some(device) = current(&e, eRender, eConsole)? else {
+            return Ok(None);
+        };
+        let volume: IAudioEndpointVolume = unsafe { device.Activate(CLSCTX_ALL, None)? };
+        let muted = unsafe { volume.GetMute()? }.as_bool();
+        Ok(Some((id(&device)?, muted)))
+    })
+}
+/// 按设备 ID 设静音，不跟着默认设备走：恢复时要回到当初静音的那一台。
+/// 端点音量属于设备，不用扮演用户；开机后还没人登录时也能恢复。
+pub(crate) fn set_speaker_mute(device: &str, mute: bool) -> Result<()> {
+    let _apartment = super::super::loopback::Apartment::new()?;
+    unsafe {
+        let enumerator: IMMDeviceEnumerator =
+            CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL)?;
+        let device = enumerator.GetDevice(PCWSTR(wide(device).as_ptr()))?;
+        let volume: IAudioEndpointVolume = device.Activate(CLSCTX_ALL, None)?;
+        volume.SetMute(mute, std::ptr::null())?;
+    }
+    Ok(())
 }
 impl Defaults {
     pub fn recover_defaults() -> Result<()> {
@@ -590,5 +614,75 @@ impl Routing {
             lease.maintain()?;
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use anyhow::{Context, Result, ensure};
+    use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
+    use std::sync::{
+        Arc,
+        atomic::{AtomicU32, Ordering},
+    };
+
+    /// 本机默认喇叭会静音约一秒，期间放一段很小声的测试音；只在真实桌面手动跑。
+    /// 静音作用在 loopback 采集点之后，主控端照样听得到。
+    #[test]
+    #[ignore = "mutes the default speaker for about a second"]
+    fn loopback_still_hears_a_muted_speaker() -> Result<()> {
+        let (device, was_muted) = super::default_speaker()?.context("没有默认播放设备")?;
+        super::set_speaker_mute(&device, true)?;
+        let muted = super::default_speaker()?.is_some_and(|(id, muted)| id == device && muted);
+        let peak = tone_peak();
+        super::set_speaker_mute(&device, was_muted)?;
+        let peak = peak?;
+        eprintln!("muted={muted} peak={peak}");
+        ensure!(muted, "默认喇叭没有进入静音");
+        ensure!(peak > 0.005, "静音后 loopback 只录到峰值 {peak}");
+        Ok(())
+    }
+
+    /// 在默认喇叭上放 0.8 秒 440 Hz（约 -26 dBFS），同时用桌面声音采集录下来，返回录到的峰值。
+    fn tone_peak() -> Result<f32> {
+        let peak = Arc::new(AtomicU32::new(0));
+        let seen = peak.clone();
+        let devices = crate::platform::loopback::Devices::new()?;
+        let endpoint = devices.endpoint(None)?.context("没有默认播放设备")?;
+        // 正浮点数的位模式和数值同序，直接比位就是比大小。
+        let _capture = crate::platform::loopback::open(
+            &endpoint,
+            Arc::new(move |block, _| {
+                let max = block.iter().fold(0f32, |max, value| max.max(value.abs()));
+                seen.fetch_max(max.to_bits(), Ordering::Relaxed);
+            }),
+        )?;
+        let output = cpal::default_host()
+            .default_output_device()
+            .context("找不到默认播放设备")?;
+        let config = output.default_output_config()?;
+        ensure!(
+            config.sample_format() == cpal::SampleFormat::F32,
+            "测试音只写 f32 输出"
+        );
+        let config: cpal::StreamConfig = config.into();
+        let channels = usize::from(config.channels);
+        let step = 440.0 / config.sample_rate as f32;
+        let mut phase = 0f32;
+        let stream = output.build_output_stream(
+            config,
+            move |data: &mut [f32], _| {
+                for frame in data.chunks_mut(channels) {
+                    frame.fill((phase * std::f32::consts::TAU).sin() * 0.05);
+                    phase = (phase + step).fract();
+                }
+            },
+            |error| tracing::warn!(%error, "test tone failed"),
+            None,
+        )?;
+        stream.play()?;
+        std::thread::sleep(std::time::Duration::from_millis(800));
+        drop(stream);
+        Ok(f32::from_bits(peak.load(Ordering::Relaxed)))
     }
 }

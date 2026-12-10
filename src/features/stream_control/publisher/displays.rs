@@ -170,6 +170,13 @@ pub(crate) async fn receive_session(
                     ..Default::default()
                 });
             }
+            if matches!(action.action, 14 | 16) {
+                // 官方静音系统 / 恢复。17、18（结束后保持静音与否）不支持：断开后一律恢复。
+                let enable = action.action == 14;
+                session.set_mute(enable).await?;
+                tracing::info!(enable, "host speaker mute set by controller");
+                return Ok(Received::default());
+            }
             if matches!(action.action, 7 | 8) {
                 let args: serde_json::Value = if action.args.is_empty() {
                     serde_json::Value::Null

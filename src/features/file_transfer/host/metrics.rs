@@ -20,6 +20,8 @@ struct Metrics {
 }
 #[derive(prost::Message)]
 struct Setting {
+    #[prost(bool, tag = "1")]
+    keep_mute: bool,
     #[prost(string, tag = "5")]
     directory: String,
     #[prost(int32, tag = "8")]
@@ -96,6 +98,7 @@ pub(super) fn reply(bytes: &[u8], allowed: bool) -> Result<Option<Packet>> {
             control_allowed: 0,
             capture_permission: 0,
             operation_permission: 0,
+            keep_mute: false,
         }),
     });
     message.sequence = 0;
@@ -114,9 +117,10 @@ impl Settings {
     }
 
     // Called only after the network owner checks that its session lease is current.
-    pub(crate) fn authorized(mut self, file_allowed: bool) -> Packet {
+    pub(crate) fn authorized(mut self, file_allowed: bool, keep_mute: bool) -> Packet {
         let setting = self.0.metrics.as_mut().unwrap().setting.as_mut().unwrap();
         setting.control_allowed = 2;
+        setting.keep_mute = keep_mute;
         // Windows grants these operations through the current host lease;
         // these are authorization states, not capture/HID readiness reports.
         setting.capture_permission = 2;
@@ -128,5 +132,34 @@ impl Settings {
             data: self.0.encode_to_vec(),
             file: false,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use anyhow::Context as _;
+
+    #[test]
+    fn settings_reply_carries_keep_mute() -> Result<()> {
+        let request = Message {
+            sequence: 1,
+            timestamp: 0,
+            metrics: Some(Metrics {
+                requested: vec![2],
+                setting: None,
+            }),
+        };
+        let reply = reply(&request.encode_to_vec(), false)?.context("expected a settings reply")?;
+        let packet = Settings::decode(&reply.data)?
+            .context("expected settings")?
+            .authorized(false, true);
+        let setting = Message::decode(packet.data.as_slice())?
+            .metrics
+            .and_then(|metrics| metrics.setting)
+            .context("missing setting")?;
+        assert!(setting.keep_mute);
+        assert_eq!(setting.control_allowed, 2);
+        Ok(())
     }
 }

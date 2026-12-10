@@ -20,9 +20,9 @@ mod devices;
 mod stream;
 pub(crate) use devices::{Devices, Endpoint};
 pub(crate) use stream::{Capture, open};
-struct Apartment(bool, std::marker::PhantomData<std::rc::Rc<()>>);
+pub(super) struct Apartment(bool, std::marker::PhantomData<std::rc::Rc<()>>);
 impl Apartment {
-    fn new() -> Result<Self> {
+    pub(super) fn new() -> Result<Self> {
         let hr = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) };
         if hr.0 == 0x80010106u32 as i32 {
             return Ok(Self(false, Default::default()));

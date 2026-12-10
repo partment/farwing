@@ -291,9 +291,12 @@ async fn send(
     let file_allowed = lease.file_access();
     let is_settings = settings.is_some();
     if let Some(settings) = settings {
-        packet = settings.authorized(file_allowed);
+        let keep_mute =
+            !lease.is_assistance() && crate::features::host::mute::wanted(&lease.controller_id());
+        packet = settings.authorized(file_allowed, keep_mute);
         tracing::debug!(
             control_allowed = 2,
+            keep_mute,
             file_allowed,
             "host session settings response sending"
         );

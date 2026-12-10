@@ -201,6 +201,8 @@ pub(crate) struct Screens {
     /// 主控开启的黑屏防护，随这次连接一起结束。
     #[cfg(windows)]
     privacy: Option<crate::platform::windows::privacy::Blackout>,
+    /// 这条连接对被控端静音的持有。
+    mute: Option<crate::features::host::mute::Hold>,
 }
 pub(crate) struct Deferred {
     pub options: crate::features::stream_control::publisher::ConnectOptions,
@@ -346,6 +348,38 @@ impl Screens {
         #[cfg(not(windows))]
         false
     }
+    /// 主控开关被控端静音（官方 SimpleAction 14/16），被控端为这台主控记住。远程协助时被控端的人
+    /// 要听声音，不开放。
+    pub(crate) async fn set_mute(&mut self, enable: bool) -> Result<()> {
+        ensure!(
+            !enable || !self.lease.is_assistance(),
+            "远程协助不开放被控端静音"
+        );
+        let controller = self.lease.controller_id();
+        let held = self.mute.take();
+        // 静音、恢复和记录都要调用音频设备或写文件。
+        self.mute = tokio::task::spawn_blocking(move || -> Result<_> {
+            crate::features::host::mute::remember(&controller, enable)?;
+            Ok(match (enable, held) {
+                (true, None) => Some(crate::features::host::mute::Hold::new()?),
+                (true, held) => held,
+                (false, _) => None,
+            })
+        })
+        .await??;
+        Ok(())
+    }
+    /// 连接开始时，这台主控记住了静音就静音。
+    pub(super) async fn resume_mute(&mut self) -> Result<()> {
+        if !self.lease.is_assistance() {
+            let controller = self.lease.controller_id();
+            self.mute = tokio::task::spawn_blocking(move || {
+                crate::features::host::mute::resume(&controller)
+            })
+            .await??;
+        }
+        Ok(())
+    }
     /// The controller's shells, for the terminal RPCs and frame handler.
     pub(crate) fn terminal(&self) -> Arc<Mutex<crate::features::host::terminal::Sessions>> {
         Arc::clone(&self.terminal)
@@ -435,6 +469,7 @@ impl Screens {
             prefill_tracks,
             #[cfg(windows)]
             privacy: None,
+            mute: None,
         };
         let started = std::time::Instant::now();
         let inventory = Inventory::collect(&state.cancel, ModeList::Enumerate)
@@ -959,6 +994,9 @@ impl Screens {
         #[cfg(windows)]
         {
             self.privacy = None;
+        }
+        if let Some(hold) = self.mute.take() {
+            let _ = tokio::task::spawn_blocking(move || drop(hold)).await;
         }
         self.headless.close().await;
         for index in 0..self.slots.len() {

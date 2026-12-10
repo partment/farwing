@@ -451,7 +451,7 @@ impl Peer {
             })
             .0
         });
-        let screen_pool = screens::Screens::new(
+        let mut screen_pool = screens::Screens::new(
             connection.clone(),
             handle.clone(),
             cancel.clone(),
@@ -474,6 +474,9 @@ impl Peer {
             media_policy.clone(),
         )
         .await?;
+        if !data_only && let Err(error) = screen_pool.resume_mute().await {
+            tracing::warn!(error = %format!("{error:#}"), "host speaker mute not resumed");
+        }
         tracing::debug!(
             elapsed_ms = started.elapsed().as_millis(),
             "host video tracks and screen inventory ready"

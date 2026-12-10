@@ -88,6 +88,7 @@ impl StreamControlHandle {
             state.annotation_extension = None;
             state.topology.disconnect();
             state.privacy.disconnect();
+            state.host_mute.disconnect();
             state
                 .display_changes
                 .cancel_all("连接已断开，显示设置未确认");
@@ -115,6 +116,7 @@ impl StreamControlHandle {
             }
         }
         self.maybe_send_initial_capture_sync(&mut state);
+        self.query_host_mute(&mut state);
         if open
             && protocol(&state) == StreamControlProtocol::CaptureSetting
             && state.control_channel_open
@@ -270,6 +272,7 @@ impl StreamControlHandle {
             .map_err(|error| anyhow!("decode UU protobuf domain message: {error}"))?;
         if let Some(PbPayload::SystemMetrics(bytes)) = &message.payload {
             self.files.metrics(bytes)?;
+            lock(&self.shared).host_mute.metrics(bytes)?;
         }
         if let Some(PbPayload::SystemStateChange(bytes)) = &message.payload {
             let clipboard = ClipboardPermissionState::decode(bytes.as_slice())?;
@@ -317,6 +320,7 @@ impl StreamControlHandle {
                             state.peer_clipboard_reports_ready = flags.openuuyc_clipboard_ready;
                             state.peer_capture_setting = flags.capture_setting.max(0) as u32;
                             state.peer_private_screen = flags.private_screen;
+                            state.peer_simple_action = flags.simple_action;
                         }
                         if action.action == ACTION_TYPE_ECHO_REQUEST {
                             echo_response =
@@ -495,6 +499,7 @@ impl StreamControlHandle {
             None => {}
         }
         self.maybe_send_initial_capture_sync(&mut state);
+        self.query_host_mute(&mut state);
         self.drive_display_changes(&mut state);
         self.refresh_mouse_policy(&mut state);
         let membership_changed =

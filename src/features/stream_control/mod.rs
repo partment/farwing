@@ -49,6 +49,7 @@ pub(crate) use wire::{
 pub(crate) mod annotation;
 mod display_settings;
 mod display_topology;
+mod host_mute;
 mod microphone;
 mod privacy;
 mod preferences;
@@ -345,6 +346,8 @@ pub struct StreamControlSnapshot {
     pub persistence_error: Option<String>,
     pub network: NetworkControlSnapshot,
     pub privacy: PrivacySnapshot,
+    /// 被控端静音；对端不支持时为 None。
+    pub host_mute: Option<bool>,
 }
 
 #[derive(Clone)]
@@ -506,7 +509,9 @@ struct StreamControlState {
     pb_connected: bool,
     peer_capture_setting: u32,
     peer_private_screen: i32,
+    peer_simple_action: i32,
     privacy: privacy::PrivacyScreen,
+    host_mute: host_mute::HostMute,
     initial_capture_sync_sent: bool,
     route_capture_sync: Option<RouteCaptureSync>,
     viewing_enabled: bool,
@@ -621,7 +626,9 @@ impl StreamControlHandle {
             pb_connected: false,
             peer_capture_setting: 0,
             peer_private_screen: 0,
+            peer_simple_action: 0,
             privacy: Default::default(),
+            host_mute: Default::default(),
             initial_capture_sync_sent: false,
             route_capture_sync: None,
             viewing_enabled: true,
@@ -835,6 +842,7 @@ impl StreamControlHandle {
             privacy: state.privacy.snapshot(
                 state.pb_connected && state.text_channel_open && state.peer_private_screen >= 1,
             ),
+            host_mute: host_mute::supported(&state).then_some(state.host_mute.enabled),
             network,
         }
     }

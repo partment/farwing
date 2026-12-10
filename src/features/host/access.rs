@@ -398,6 +398,9 @@ impl Handle {
             return Ok(());
         }
         tokio::task::spawn_blocking(super::displays::recovery::recover_abandoned).await??;
+        if let Err(error) = tokio::task::spawn_blocking(super::mute::recover).await? {
+            tracing::warn!(%error, "previous host speaker mute not restored");
+        }
         if capture::needs_consent() {
             // 现在开采集会要求本机用户共享屏幕（门户在首次授权之前），登录不能
             // 卡在这上面。真正的入站会话被授权时会自己准备能力。
@@ -1501,17 +1504,16 @@ impl Lease {
             && !self.handle.guest
             && self.handle.file_transfer_allowed()
     }
+    /// 主控设备 ID；不知道时为空。
+    pub(crate) fn controller_id(&self) -> String {
+        lock(&self.handle.ownership)
+            .status
+            .connection
+            .as_ref()
+            .map_or_else(String::new, |c| c.device_id.clone())
+    }
     pub(crate) fn file_scope(&self) -> String {
-        let state = lock(&self.handle.ownership);
-        format!(
-            "{}:{}",
-            self.handle.scope,
-            state
-                .status
-                .connection
-                .as_ref()
-                .map_or("", |c| c.device_id.as_str())
-        )
+        format!("{}:{}", self.handle.scope, self.controller_id())
     }
     pub(crate) fn file_notices(
         &self,

@@ -303,6 +303,9 @@ fn flags() -> PbFeatureFlag {
         // FF_PRIVATE_SCREEN_SETTING_INIT_VERION：只有黑屏防护，没有关闭显示器的增强防护。
         #[cfg(windows)]
         private_screen: i32::from(crate::platform::windows::privacy::supported()),
+        // FF_SIMPLE_ACTION_MUTING：主控可开关被控端静音（SimpleAction 14/16）。
+        #[cfg(windows)]
+        simple_action: 1,
         ..Default::default()
     }
 }

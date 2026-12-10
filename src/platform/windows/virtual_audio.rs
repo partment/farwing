@@ -4,7 +4,7 @@ mod defaults_watch;
 pub(crate) mod install;
 use super::host_service::pipe::Handle;
 use anyhow::{Result, ensure};
-pub(crate) use defaults::{Defaults, Routing};
+pub(crate) use defaults::{Defaults, Routing, default_speaker, set_speaker_mute};
 use windows::{
     Win32::{
         Foundation::*,
