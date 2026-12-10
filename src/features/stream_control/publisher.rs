@@ -74,13 +74,25 @@ impl DrawRequest {
     }
 }
 
-/// Session RPCs received on CONTROL share the TEXT response path.
+/// Session RPCs and remembered privacy settings received on CONTROL share the
+/// TEXT response path. iOS sends both on CONTROL; on TEXT they reach the session
+/// through the business handler.
 pub(crate) fn session_request(bytes: &[u8]) -> Result<Option<&'static str>> {
     if bytes.first() == Some(&b'{') {
         return Ok(None);
     }
-    let Some(PbPayload::RpcRequest(bytes)) = PbControlMessage::decode(bytes)?.payload else {
-        return Ok(None);
+    let bytes = match PbControlMessage::decode(bytes)?.payload {
+        Some(PbPayload::SimpleAction(action)) => {
+            return Ok(match action.action {
+                14 => Some("MuteSystem"),
+                16 => Some("MuteRestore"),
+                17 => Some("MutePermanent"),
+                18 => Some("MuteTemporary"),
+                _ => None,
+            });
+        }
+        Some(PbPayload::RpcRequest(bytes)) => bytes,
+        _ => return Ok(None),
     };
     Ok(match PbRpcRequest::decode(bytes.as_slice())?.payload {
         Some(PbRpcRequestPayload::UserEntitlementSync(_)) => Some("UserEntitlementSync"),

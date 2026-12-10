@@ -164,6 +164,14 @@ mod tests {
             bail!("expected a simple action");
         };
         assert_eq!(action.action, ACTION_MUTE_RESTORE);
+        // iOS 从 CONTROL 发这类动作，被控端要当成会话请求交给连接处理。
+        assert_eq!(
+            crate::features::stream_control::publisher::session_request(&encode_envelope(
+                3,
+                PbPayload::SimpleAction(action)
+            ))?,
+            Some("MuteRestore")
+        );
         assert_eq!(handle.snapshot().host_mute, Some(false));
         Ok(())
     }
