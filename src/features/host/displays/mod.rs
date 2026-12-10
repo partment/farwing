@@ -722,6 +722,12 @@ impl Session {
                     return Ok(current);
                 }
             }
+            if fallback::holds(state.fallback_pin.as_ref(), &target) {
+                validate_modes(&[(width, height)])?;
+                target.set_resolution(width, height, || lease.requested())?;
+                fallback::remember_size(width, height)?;
+                return find_screen(&target.identity);
+            }
             state.begin()?;
             if state
                 .journal
@@ -759,6 +765,10 @@ impl Session {
     #[cfg(windows)]
     pub(crate) async fn set_dpi(&self, target: Target, dpi: u32) -> Result<()> {
         self.run(move |state, lease| {
+            if fallback::holds(state.fallback_pin.as_ref(), &target) {
+                // Windows 按显示器身份记缩放；兜底屏身份固定，重建后也还是这个值。
+                return target.set_dpi(dpi, || lease.requested());
+            }
             state.begin()?;
             state.intend_dpi(&target.identity, dpi)?;
             target.set_dpi(dpi, || lease.requested())?;
@@ -1046,6 +1056,9 @@ impl State {
             self.preferences.super_size = Some((super_screen.width, super_screen.height));
             self.preferences.super_dpi = super_screen.dpi;
             self.preferences.super_resolution_type = super_screen.resolution_type;
+        }
+        if let Some(automatic) = self.journal.owned.iter().find(|o| o.kind == 3) {
+            self.preferences.default_virtual_dpi = automatic.dpi;
         }
         self.save_preferences()
     }
@@ -1566,7 +1579,15 @@ impl State {
         desired.apply()?;
         if spec.dpi > 0 {
             self.intend_dpi(&target.identity, spec.dpi)?;
-            target.set_dpi(spec.dpi, || lease.requested())?;
+            match target.set_dpi(spec.dpi, || lease.requested()) {
+                // 连接时自动建的屏按这台主控上次的缩放建，但这次的尺寸可能撑不起那个
+                // 缩放。那就留 Windows 的默认值，别为它把整条连接挡掉。
+                Err(error) if spec.kind == 3 && lease.requested() => {
+                    tracing::warn!(dpi = spec.dpi, %error,
+                        "saved connection virtual display DPI not applied");
+                }
+                result => result?,
+            }
         }
         if super_screen {
             let mut only = desired.targets.last().cloned().context("缺少超级屏布局")?;

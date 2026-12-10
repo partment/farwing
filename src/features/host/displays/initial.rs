@@ -199,7 +199,7 @@ impl State {
                         width: virtual_size.0,
                         height: virtual_size.1,
                         hz: 144,
-                        dpi: 0,
+                        dpi: self.preferences.default_virtual_dpi,
                         kind: 3,
                         resolution_type: choice.max(1),
                         modes,

@@ -28,6 +28,10 @@ pub(super) struct Preference {
     pub super_size: Option<(u32, u32)>,
     pub super_dpi: u32,
     pub super_resolution_type: i32,
+    /// 连接时自动建的虚拟屏上次的缩放。那块屏每次换新 guid，Windows 按显示器身份
+    /// 记的缩放跟不过去，只能由这里记。
+    #[serde(default)]
+    pub default_virtual_dpi: u32,
     pub manual: Vec<Virtual>,
     pub physical: Vec<Physical>,
 }
@@ -187,4 +191,17 @@ fn replace(temp: &Path, path: &Path) -> Result<()> {
     fs::rename(temp, path)?;
     fs::File::open(path.parent().context("显示配置路径无效")?)?.sync_all()?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn preferences_saved_before_connection_virtual_dpi_still_load() {
+        let saved: super::Preference = serde_json::from_str(
+            r#"{"default_virtual":true,"super_enabled":false,"super_size":null,"super_dpi":0,"super_resolution_type":0,"manual":[],"physical":[]}"#,
+        )
+        .unwrap();
+        assert!(saved.default_virtual);
+        assert_eq!(saved.default_virtual_dpi, 0);
+    }
 }

@@ -1,5 +1,6 @@
 //! Machine-owned headless display. It is deliberately absent from session
 //! journals/preferences: closing a connection must not unplug the only screen.
+//! 分辨率和缩放同样归机器：连接里改了不进 journal，断线不恢复，下一条连接接着用。
 use super::*;
 #[cfg(windows)]
 use crate::platform::display::{
@@ -38,6 +39,17 @@ fn clear_record() -> Result<()> {
         Err(e) => Err(e.into()),
     }
 }
+/// 换过的尺寸记下来，兜底屏下一次按它重建。
+pub(super) fn remember_size(width: u32, height: u32) -> Result<()> {
+    let mut record = store::read::<Record>(&path()?)?.unwrap_or(Record {
+        width,
+        height,
+        hz: 144,
+    });
+    record.width = width;
+    record.height = height;
+    store::write(&path()?, &record)
+}
 #[cfg(windows)]
 pub(super) fn target(output: Output, targets: &[Target]) -> Option<&Target> {
     targets.iter().find(|t| {
@@ -47,6 +59,14 @@ pub(super) fn target(output: Output, targets: &[Target]) -> Option<&Target> {
                 .to_ascii_lowercase()
                 .contains("#openuuycdisplay#")
     })
+}
+/// 这块屏是不是机器的兜底屏。连接只是借用它，改分辨率、缩放都不进会话 journal。
+/// 驱动句柄失效时查不了，就当成普通屏，照旧记进 journal、断线恢复。
+#[cfg(windows)]
+pub(super) fn holds(driver: Option<&Driver>, t: &Target) -> bool {
+    driver
+        .and_then(|d| d.fallback().ok().flatten())
+        .is_some_and(|output| target(output, std::slice::from_ref(t)).is_some())
 }
 #[cfg(windows)]
 fn replacement(t: &Target, own: Option<Output>) -> bool {
@@ -532,14 +552,7 @@ pub(super) fn resize(identity: &str, width: u32, height: u32) -> Result<capture:
                 .find(|s| s.identity.as_deref() == Some(identity))
             && (screen.width, screen.height) == (width, height)
         {
-            let mut record = store::read::<Record>(&path()?)?.unwrap_or(Record {
-                width,
-                height,
-                hz: 144,
-            });
-            record.width = width;
-            record.height = height;
-            store::write(&path()?, &record)?;
+            remember_size(width, height)?;
             return Ok(screen);
         }
         ensure!(Instant::now() < deadline, "兜底屏没有切到请求的分辨率");
