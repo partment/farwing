@@ -322,6 +322,12 @@ pub(super) fn message(pointer: *const std::ffi::c_void) -> bool {
                     r.suspend_desktop();
                     return false;
                 }
+                // 控制台或远程桌面重连不一定伴随解锁消息。无法确认时继续等解锁。
+                1 | 3 if !r.locked_out.is_empty()
+                    && crate::platform::windows::capture::session_locked() == Some(false) =>
+                {
+                    r.resume_desktop();
+                }
                 8 => r.resume_desktop(), // unlock
                 _ => {}
             }
@@ -606,7 +612,7 @@ impl Router {
         for owner in std::mem::take(&mut self.locked_out) {
             if let Some(control) = self.windows.get(&owner) {
                 control.restore_input_after_unlock();
-                tracing::info!("session unlocked; remote input resumes on focus");
+                tracing::info!("session active; remote input resumes on focus");
             }
         }
     }
