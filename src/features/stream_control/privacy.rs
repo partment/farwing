@@ -9,7 +9,7 @@ use super::*;
 #[derive(Default)]
 pub(super) struct PrivacyScreen {
     enabled: bool,
-    pending: Option<(i64, bool)>,
+    pending: Option<(i64, bool, Instant)>,
     error: Option<String>,
 }
 
@@ -32,9 +32,15 @@ impl PrivacyScreen {
     }
 
     pub(super) fn disconnect(&mut self) {
-        self.pending = None;
+        *self = Self::default();
     }
 
+    pub(super) fn expire(&mut self) {
+        if self.pending.is_some_and(|(_, _, sent)| sent.elapsed() >= std::time::Duration::from_secs(8)) {
+            self.pending = None;
+            self.error = Some("未收到黑屏防护确认，请检查被控端后重试".into());
+        }
+    }
     /// 被控端记住的黑屏设置（SettingMetric.private_screen）；等回执时以回执为准。
     pub(super) fn remembered(&mut self, enabled: bool) {
         if self.pending.is_none() {
@@ -43,7 +49,7 @@ impl PrivacyScreen {
     }
 
     pub(super) fn send_failed(&mut self, sequence: i64, error: &str) -> bool {
-        if !self.pending.is_some_and(|(id, _)| id == sequence) {
+        if !self.pending.is_some_and(|(id, ..)| id == sequence) {
             return false;
         }
         self.pending = None;
@@ -52,11 +58,11 @@ impl PrivacyScreen {
     }
 
     pub(super) fn response(&mut self, sequence: i64, bytes: &[u8]) -> Result<()> {
-        let Some((_, requested)) = self.pending.filter(|(id, _)| *id == sequence) else {
+        let Some((_, requested, _)) = self.pending.filter(|(id, ..)| *id == sequence) else {
             return Ok(());
         };
-        self.pending = None;
         let reply = PbPrivateScreenResponse::decode(bytes)?;
+        self.pending = None;
         // 被控端会报当前状态；没报时才按请求成败推断。
         if reply.cur_privacy_type > 0 {
             self.enabled = reply.cur_privacy_type == PRIVACY_BLACK;
@@ -83,6 +89,7 @@ impl StreamControlHandle {
     pub(crate) fn set_privacy_screen(&self, enable: bool) -> Result<()> {
         let mut state = lock(&self.shared);
         ensure_business_ready(&state)?;
+        anyhow::ensure!(!state.assistance, "远程协助不开放黑屏防护");
         anyhow::ensure!(state.peer_private_screen >= 1, "对端不支持黑屏防护");
         anyhow::ensure!(
             state.privacy.pending.is_none(),
@@ -111,7 +118,7 @@ impl StreamControlHandle {
                 completion: None,
             })
             .map_err(|_| anyhow!("会话已结束"))?;
-        state.privacy.pending = Some((sequence, enable));
+        state.privacy.pending = Some((sequence, enable, Instant::now()));
         state.privacy.error = None;
         tracing::info!(enable, request_id = sequence, "privacy screen requested");
         Ok(())
@@ -206,6 +213,14 @@ mod tests {
         handle.mark_send_failed(sent.sequence, "test send failure");
         let privacy = handle.snapshot().privacy;
         assert!(privacy.enabled && !privacy.pending && privacy.error.is_some());
+        handle.set_privacy_screen(false)?;
+        lock(&handle.shared).privacy.pending.as_mut().unwrap().2 -= std::time::Duration::from_secs(9);
+        handle.poll_timeouts();
+        assert!(!handle.snapshot().privacy.pending);
+        assert!(handle.snapshot().privacy.error.unwrap().contains("未收到"));
+        lock(&handle.shared).assistance = true;
+        assert!(!handle.snapshot().privacy.supported);
+        assert!(handle.set_privacy_screen(true).is_err());
         Ok(())
     }
 }

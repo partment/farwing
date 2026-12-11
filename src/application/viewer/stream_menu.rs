@@ -572,6 +572,10 @@ pub(super) fn show_stream_control_window(
         crate::ui::controls::DialogIcon::Error,
         snapshot.privacy.error.as_deref(),
     );
+    crate::ui::controls::observe_notice(
+        ctx, "host-setting-error", "被控端隐私设置", crate::ui::controls::DialogIcon::Error,
+        snapshot.host_setting_error.as_deref(),
+    );
     state.display.select_screen(screen_id);
     crate::ui::controls::progress_notice(
         ctx,
@@ -1069,9 +1073,12 @@ crate::ui::controls::observe_notice(ui.ctx(), "audio-output-disconnected", "音�
                                 } else {
                                     "被控端的显示器显示黑屏，这里仍看得到远端画面；被控端会记住，之后每次被控都自动黑屏，断开连接后恢复显示"
                                 });
+                                if snapshot.host_setting_pending || privacy.pending {
+                                    ui.label(RichText::new("正在等待被控端确认隐私设置").color(MUTED));
+                                }
                                 let mut mute = snapshot.host_mute.unwrap_or(false);
                                 let response = ui
-                                    .add_enabled_ui(snapshot.host_mute.is_some(), |ui| {
+                                    .add_enabled_ui(snapshot.host_mute.is_some() && !snapshot.host_setting_pending, |ui| {
                                         switch_row(ui, "被控端静音", &mut mute)
                                     })
                                     .inner;
@@ -1088,7 +1095,7 @@ crate::ui::controls::observe_notice(ui.ctx(), "audio-output-disconnected", "音�
                                 });
                                 let mut auto_lock = snapshot.host_auto_lock.unwrap_or(false);
                                 let response = ui
-                                    .add_enabled_ui(snapshot.host_auto_lock.is_some(), |ui| {
+                                    .add_enabled_ui(snapshot.host_auto_lock.is_some() && !snapshot.host_setting_pending, |ui| {
                                         switch_row(ui, "远程结束后锁屏", &mut auto_lock)
                                     })
                                     .inner;

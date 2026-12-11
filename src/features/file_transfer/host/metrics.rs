@@ -37,6 +37,8 @@ struct Setting {
     operation_permission: i32,
     #[prost(int32, tag = "10")]
     control_allowed: i32,
+    #[prost(bool, tag = "100")]
+    privacy_failed: bool,
 }
 
 fn message(bytes: &[u8]) -> Result<Option<Message>> {
@@ -135,6 +137,7 @@ impl Settings {
         setting.auto_lock = privacy.auto_lock;
         setting.private_screen = privacy.private_screen;
         setting.private_screen_type = if privacy.private_screen { 2 } else { 1 };
+        setting.privacy_failed = privacy.failed;
         // Windows grants these operations through the current host lease;
         // these are authorization states, not capture/HID readiness reports.
         setting.capture_permission = 2;
@@ -173,6 +176,7 @@ mod tests {
                     keep_mute: true,
                     private_screen: true,
                     auto_lock: true,
+                failed: false,
                 },
             );
         let setting = Message::decode(packet.data.as_slice())?

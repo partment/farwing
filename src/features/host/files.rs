@@ -134,6 +134,7 @@ pub(super) async fn run(
     cancel: CancellationToken,
     scope: String,
     sequence: Arc<std::sync::atomic::AtomicI64>,
+    screens: Arc<tokio::sync::Mutex<super::peer::screens::Screens>>,
 ) {
     let mut input = lock(&receiver.0)
         .receiver
@@ -199,7 +200,7 @@ pub(super) async fn run(
                 // file RPCs retain their original both-channels-ready gate.
                 if !file_ready && executor::settings_requested(&packet).unwrap_or(false) {
                     if let Ok(Some(reply)) = executor::reject(&packet, 8) {
-                        if let Err(e) = send(&receiver,generation,reply,&cancel,&lease,&connected,&sequence).await {
+                        if let Err(e) = send(&receiver,generation,reply,&cancel,&lease,&connected,&sequence,&screens).await {
                             lease.file_status(Status{active:false,error:Some(e.to_string())});break;
                         }
                     }
@@ -215,7 +216,7 @@ pub(super) async fn run(
             packet=async{match &mut backend{Some((_,b))=>b.output.recv().await,None=>std::future::pending().await}}=>{
                 if let Some((packet_revision,packet))=packet {
                     if packet_revision!=revision {continue;}
-                    if let Err(e)=send(&receiver,generation,packet,&cancel,&lease,&connected,&sequence).await{lease.file_status(Status{active:false,error:Some(e.to_string())});break;}
+                    if let Err(e)=send(&receiver,generation,packet,&cancel,&lease,&connected,&sequence,&screens).await{lease.file_status(Status{active:false,error:Some(e.to_string())});break;}
                 } else {break;}
             }
         }
@@ -234,6 +235,7 @@ async fn send(
     lease: &Lease,
     connected: &AtomicBool,
     sequence: &std::sync::atomic::AtomicI64,
+    screens: &tokio::sync::Mutex<super::peer::screens::Screens>,
 ) -> Result<()> {
     // METRIC_SETTING is shared by the video and file pages. Its control flag
     // belongs to this session, even when assistance/guest/file policy forbids IO.
@@ -291,12 +293,8 @@ async fn send(
     let file_allowed = lease.file_access();
     let is_settings = settings.is_some();
     if let Some(settings) = settings {
-        // 远程协助时记住的隐私设置都不套用，也就不报给主控。
-        let privacy = if lease.is_assistance() {
-            Default::default()
-        } else {
-            crate::features::host::privacy::settings(&lease.controller_id())
-        };
+        // 设置文件只表示下次连接时的意图，本次是否真的生效由当前会话报告。
+        let privacy = screens.lock().await.privacy_status();
         packet = settings.authorized(file_allowed, privacy);
         tracing::debug!(
             control_allowed = 2,

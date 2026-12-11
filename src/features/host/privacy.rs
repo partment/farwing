@@ -55,6 +55,7 @@ pub(crate) struct Settings {
     pub(crate) keep_mute: bool,
     pub(crate) private_screen: bool,
     pub(crate) auto_lock: bool,
+    pub(crate) failed: bool,
 }
 
 struct State {
@@ -130,14 +131,18 @@ impl Drop for Controlled {
 
 /// 这台主控看到的设置。读不到记录时当作都没开。记录文件整个改名替换，不会读到一半。
 pub(crate) fn settings(controller: &str) -> Settings {
-    let record = load().unwrap_or_else(|error| {
-        tracing::warn!(%error, "host privacy settings unreadable");
-        Record::default()
-    });
+    let record = match load() {
+        Ok(record) => record,
+        Err(error) => {
+            tracing::warn!(%error, "host privacy settings unreadable");
+            return Settings { failed: true, ..Default::default() };
+        }
+    };
     Settings {
         keep_mute: !controller.is_empty() && record.mute_controllers.contains(controller),
         private_screen: record.private_screen,
         auto_lock: record.auto_lock,
+        failed: false,
     }
 }
 

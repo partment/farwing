@@ -205,7 +205,7 @@ pub(crate) struct Screens {
     /// 这条连接对被控端静音的持有。
     mute: Option<privacy::Hold>,
     /// 这条连接算不算被控连接（远程协助不算），最后一条结束时决定要不要锁屏。
-    controlled: Option<privacy::Controlled>,
+    controlled: Option<Arc<Mutex<Option<privacy::Controlled>>>>,
 }
 pub(crate) struct Deferred {
     pub options: crate::features::stream_control::publisher::ConnectOptions,
@@ -332,9 +332,9 @@ impl Screens {
     /// 主控开关黑屏防护（官方 PrivateScreenType 2），被控端全局记住，之后每条被控连接都自动黑屏。
     /// 远程协助时被控端的人要看着屏幕，不开放。
     pub(crate) async fn set_privacy(&mut self, enable: bool, kind: i32) -> Result<()> {
+        ensure!(!self.lease.is_assistance(), "远程协助不开放黑屏防护");
         if enable {
             ensure!(kind == 2, "被控端只支持黑屏防护");
-            ensure!(!self.lease.is_assistance(), "远程协助不开放黑屏防护");
         }
         self.blackout(enable)?;
         tokio::task::spawn_blocking(move || privacy::remember_private_screen(enable)).await?
@@ -359,22 +359,18 @@ impl Screens {
     /// 主控开关被控端静音（官方 SimpleAction 14/16），被控端为这台主控记住。远程协助时被控端的人
     /// 要听声音，不开放。
     pub(crate) async fn set_mute(&mut self, enable: bool) -> Result<()> {
-        ensure!(
-            !enable || !self.lease.is_assistance(),
-            "远程协助不开放被控端静音"
-        );
+        ensure!(!self.lease.is_assistance(), "远程协助不开放被控端静音");
         let controller = self.lease.controller_id();
-        let held = self.mute.take();
-        // 静音、恢复和记录都要调用音频设备或写文件。
-        self.mute = tokio::task::spawn_blocking(move || -> Result<_> {
-            privacy::remember_mute(&controller, enable)?;
-            Ok(match (enable, held) {
-                (true, None) => Some(privacy::Hold::new()?),
-                (true, held) => held,
-                (false, _) => None,
-            })
-        })
-        .await??;
+        if enable && self.mute.is_none() {
+            let held = tokio::task::spawn_blocking(privacy::Hold::new).await??;
+            tokio::task::spawn_blocking(move || privacy::remember_mute(&controller, true)).await??;
+            self.mute = Some(held);
+        } else {
+            tokio::task::spawn_blocking(move || privacy::remember_mute(&controller, enable)).await??;
+            if !enable && let Some(held) = self.mute.take() {
+                tokio::task::spawn_blocking(move || drop(held)).await?;
+            }
+        }
         Ok(())
     }
     /// 主控开关远程结束后锁屏（官方 SimpleAction 19），被控端全局记住。
@@ -387,7 +383,7 @@ impl Screens {
         if self.lease.is_assistance() {
             return Ok(());
         }
-        self.controlled = Some(privacy::Controlled::new());
+        self.controlled = Some(Arc::new(Mutex::new(None)));
         let controller = self.lease.controller_id();
         let settings = tokio::task::spawn_blocking(move || privacy::settings(&controller)).await?;
         let blackout = if settings.private_screen {
@@ -399,6 +395,24 @@ impl Screens {
             self.mute = Some(tokio::task::spawn_blocking(privacy::Hold::new).await??);
         }
         blackout
+    }
+    pub(super) fn controlled_session(&self) -> Option<std::sync::Weak<Mutex<Option<privacy::Controlled>>>> {
+        self.controlled.as_ref().map(Arc::downgrade)
+    }
+
+    pub(crate) fn privacy_status(&self) -> privacy::Settings {
+        if self.lease.is_assistance() {
+            return privacy::Settings::default();
+        }
+        let saved = privacy::settings(&self.lease.controller_id());
+        let private_screen = self.privacy_enabled();
+        let keep_mute = self.mute.is_some();
+        privacy::Settings {
+            private_screen,
+            keep_mute,
+            auto_lock: saved.auto_lock,
+            failed: saved.failed || (saved.private_screen && !private_screen) || (saved.keep_mute && !keep_mute),
+        }
     }
     /// The controller's shells, for the terminal RPCs and frame handler.
     pub(crate) fn terminal(&self) -> Arc<Mutex<crate::features::host::terminal::Sessions>> {
@@ -1017,7 +1031,7 @@ impl Screens {
             self.privacy = None;
         }
         // 先恢复声音再锁屏；两者都要调用系统接口或写文件。
-        let (mute, controlled) = (self.mute.take(), self.controlled.take());
+        let (mute, controlled) = (self.mute.take(), self.controlled.take().and_then(|slot| lock(&slot).take()));
         if mute.is_some() || controlled.is_some() {
             let _ = tokio::task::spawn_blocking(move || drop((mute, controlled))).await;
         }

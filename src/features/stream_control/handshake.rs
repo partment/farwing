@@ -31,6 +31,7 @@ impl StreamControlHandle {
         let mut state = lock(&self.shared);
         self.drive_display_changes(&mut state);
         expire_cursor_request(&mut state);
+        self.poll_privacy(&mut state);
         self.refresh_mouse_policy(&mut state);
         if let Some(sync) = &state.route_capture_sync
             && let Some(sequence) = sync.sequence
@@ -185,7 +186,7 @@ impl StreamControlHandle {
         if self.topology_send_failed(&mut state, sequence, error) {
             return;
         }
-        if state.privacy.send_failed(sequence, error) {
+        if state.host_settings.send_failed(sequence) || state.privacy.send_failed(sequence, error) {
             return;
         }
         if state.display_changes.send_failed(sequence, error) {

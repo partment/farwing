@@ -351,6 +351,8 @@ pub struct StreamControlSnapshot {
     pub host_mute: Option<bool>,
     /// 远程结束后被控端锁屏；对端不支持时为 None。
     pub host_auto_lock: Option<bool>,
+    pub(crate) host_setting_pending: bool,
+    pub(crate) host_setting_error: Option<String>,
 }
 
 #[derive(Clone)]
@@ -846,12 +848,14 @@ impl StreamControlHandle {
                 .or_else(|| state.audio_persistence_error.clone())
                 .or_else(|| state.device_persistence_error.clone()),
             privacy: state.privacy.snapshot(
-                state.pb_connected && state.text_channel_open && state.peer_private_screen >= 1,
+                !state.assistance && state.pb_connected && state.text_channel_open && state.peer_private_screen >= 1,
             ),
             host_mute: host_settings::supports(&state, host_settings::MUTING)
                 .then_some(state.host_settings.mute),
             host_auto_lock: host_settings::supports(&state, host_settings::AUTO_LOCK)
                 .then_some(state.host_settings.auto_lock),
+            host_setting_pending: state.host_settings.pending(),
+            host_setting_error: state.host_settings.error.clone(),
             network,
         }
     }

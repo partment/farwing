@@ -566,6 +566,7 @@ impl Peer {
             .iter()
             .map(|s| s.transport.clone())
             .collect();
+        let controlled = screen_pool.controlled_session();
         let screens = Arc::new(tokio::sync::Mutex::new(screen_pool));
         let ready = connected.clone();
         let state_handle = handle.clone();
@@ -603,6 +604,12 @@ impl Peer {
         let state_ports = ports.clone();
         connection.on_peer_connection_state_change(Box::new(move |state| {
             tracing::info!(?state, "host peer connection state changed");
+            // 准备好轨道并不表示对端连上过。取消握手不能锁住本机。
+            if state == RTCPeerConnectionState::Connected && !stopped.is_cancelled()
+                && let Some(slot) = controlled.as_ref().and_then(std::sync::Weak::upgrade)
+            {
+                lock(&slot).get_or_insert_with(super::privacy::Controlled::new);
+            }
             state_transport.network(state == RTCPeerConnectionState::Connected);
             let was_ready =
                 ready.swap(state == RTCPeerConnectionState::Connected, Ordering::AcqRel);
@@ -743,6 +750,7 @@ impl Peer {
             cancel.clone(),
             handle.file_scope(),
             reports.sequence.clone(),
+            screens.clone(),
         ));
         let publisher = tokio::spawn(publish_state(
             screens.clone(),

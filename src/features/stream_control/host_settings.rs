@@ -1,9 +1,16 @@
 //! 主控端开关被控端记住的隐私设置（官方 SimpleAction）：被控端静音 14 开、16 关，按这台主控
 //! 记住；远程结束后锁屏 19，value 2 开、1 关，被控端全局记住。被控时黑屏走 RPC，见 privacy.rs。
 //!
-//! SimpleAction 没有回复。连上后用 SystemMetrics 读一次 SettingMetric 当初始状态（黑屏也一起），
-//! 之后照自己发出的开关更新。
+//! SimpleAction 没有回执。发送后回读 SettingMetric，确认前保留上一次实际状态。
 use super::*;
+use std::time::Duration;
+
+struct Change {
+    sequence: i64,
+    action: i32,
+    enable: bool,
+    started: Instant,
+}
 
 const ACTION_MUTE_SYSTEM: i32 = 14;
 const ACTION_MUTE_RESTORE: i32 = 16;
@@ -16,13 +23,27 @@ pub(super) const AUTO_LOCK: i32 = 2;
 #[derive(Default)]
 pub(super) struct HostSettings {
     queried: bool,
+    pending: Option<Change>,
+    last_query: Option<Instant>,
+    pub(super) error: Option<String>,
     pub(super) mute: bool,
     pub(super) auto_lock: bool,
 }
 
 impl HostSettings {
     pub(super) fn disconnect(&mut self) {
-        self.queried = false;
+        *self = Self::default();
+    }
+    pub(super) fn pending(&self) -> bool {
+        self.pending.is_some()
+    }
+    pub(super) fn send_failed(&mut self, sequence: i64) -> bool {
+        if !self.pending.as_ref().is_some_and(|p| p.sequence == sequence) {
+            return false;
+        }
+        self.pending = None;
+        self.error = Some("隐私设置发送失败，请重试".into());
+        true
     }
 }
 
@@ -41,8 +62,21 @@ pub(super) fn metrics(state: &mut StreamControlState, bytes: &[u8]) -> Result<()
         auto_lock: bool,
         #[prost(bool, tag = "4")]
         private_screen: bool,
+        #[prost(bool, tag = "100")]
+        privacy_failed: bool,
     }
     if let Some(setting) = Metrics::decode(bytes)?.setting {
+        let settings = &mut state.host_settings;
+        if settings.pending.as_ref().is_some_and(|p| {
+            p.enable == if p.action == ACTION_SET_AUTO_LOCK { setting.auto_lock } else { setting.keep_mute }
+        }) {
+            settings.pending = None;
+            settings.error = None;
+        }
+        if setting.privacy_failed {
+            settings.error = Some("被控端未能套用保存的隐私设置，请检查黑屏、静音和锁屏状态".into());
+        }
+        settings.queried = true;
         state.host_settings.mute = setting.keep_mute;
         state.host_settings.auto_lock = setting.auto_lock;
         state.privacy.remembered(setting.private_screen);
@@ -51,11 +85,22 @@ pub(super) fn metrics(state: &mut StreamControlState, bytes: &[u8]) -> Result<()
 }
 
 pub(super) fn supports(state: &StreamControlState, level: i32) -> bool {
-    state.peer_simple_action >= level && ensure_business_ready(state).is_ok()
+    !state.assistance && state.peer_simple_action >= level && ensure_business_ready(state).is_ok()
 }
 
 impl StreamControlHandle {
-    /// 每条连接问一次被控端记住的设置。
+    pub(super) fn poll_privacy(&self, state: &mut StreamControlState) {
+        state.privacy.expire();
+        let settings = &mut state.host_settings;
+        if settings.pending.as_ref().is_some_and(|p| p.started.elapsed() >= Duration::from_secs(8)) {
+            settings.pending = None;
+            settings.error = Some("未能确认隐私设置生效，请检查被控端后重试".into());
+        }
+        if settings.pending.is_some() && settings.last_query.is_none_or(|t| t.elapsed() >= Duration::from_millis(750)) {
+            settings.queried = false;
+            self.query_host_settings(state);
+        }
+    }
     pub(super) fn query_host_settings(&self, state: &mut StreamControlState) {
         if state.host_settings.queried || !supports(state, MUTING) {
             return;
@@ -68,6 +113,7 @@ impl StreamControlHandle {
         let request = Request {
             metrics: vec![METRIC_SETTING],
         };
+        state.host_settings.last_query = Some(Instant::now());
         state.host_settings.queried = self
             .send_unanswered(state, PbPayload::SystemMetrics(request.encode_to_vec()))
             .is_ok();
@@ -85,8 +131,7 @@ impl StreamControlHandle {
             args: String::new(),
             params: None,
         };
-        self.send_unanswered(&mut state, PbPayload::SimpleAction(action))?;
-        state.host_settings.mute = enable;
+        self.change_host_setting(&mut state, action, enable)?;
         tracing::info!(enable, "host speaker mute requested");
         Ok(())
     }
@@ -99,12 +144,20 @@ impl StreamControlHandle {
             args: String::new(),
             params: Some(PbSimpleActionParams::Value(if enable { 2 } else { 1 })),
         };
-        self.send_unanswered(&mut state, PbPayload::SimpleAction(action))?;
-        state.host_settings.auto_lock = enable;
+        self.change_host_setting(&mut state, action, enable)?;
         tracing::info!(enable, "host auto lock requested");
         Ok(())
     }
 
+    fn change_host_setting(&self, state: &mut StreamControlState, action: PbSimpleAction, enable: bool) -> Result<()> {
+        anyhow::ensure!(!state.host_settings.pending(), "正在等待被控端确认隐私设置");
+        let pending = Change { sequence: state.next_sequence, action: action.action, enable, started: Instant::now() };
+        self.send_unanswered(state, PbPayload::SimpleAction(action))?;
+        state.host_settings.pending = Some(pending);
+        state.host_settings.error = None;
+        state.host_settings.last_query = None;
+        Ok(())
+    }
     fn send_unanswered(&self, state: &mut StreamControlState, payload: PbPayload) -> Result<()> {
         let sequence = state.next_sequence;
         state.next_sequence = state.next_sequence.wrapping_add(1);
@@ -209,6 +262,14 @@ mod tests {
         handle.set_host_mute(false)?;
         let action = sent_action(&mut outgoing)?;
         assert_eq!(action.action, ACTION_MUTE_RESTORE);
+        assert!(handle.snapshot().host_setting_pending);
+        assert_eq!(handle.snapshot().host_mute, Some(true));
+        handle.poll_timeouts();
+        outgoing.try_recv()?;
+        let mut reply = reply;
+        reply.setting.as_mut().unwrap().keep_mute = false;
+        metrics(&mut lock(&handle.shared), &reply.encode_to_vec())?;
+        assert!(!handle.snapshot().host_setting_pending);
         assert_eq!(handle.snapshot().host_mute, Some(false));
         // iOS 从 CONTROL 发这类动作，被控端要当成会话请求交给连接处理。
         assert_eq!(
@@ -223,7 +284,14 @@ mod tests {
         let action = sent_action(&mut outgoing)?;
         assert_eq!(action.action, ACTION_SET_AUTO_LOCK);
         assert_eq!(action.params, Some(PbSimpleActionParams::Value(1)));
-        assert_eq!(handle.snapshot().host_auto_lock, Some(false));
+        assert_eq!(handle.snapshot().host_auto_lock, Some(true));
+        lock(&handle.shared).host_settings.pending.as_mut().unwrap().started -= Duration::from_secs(9);
+        handle.poll_timeouts();
+        assert!(handle.snapshot().host_setting_error.is_some());
+        assert!(!handle.snapshot().host_setting_pending);
+        lock(&handle.shared).assistance = true;
+        assert!(handle.set_host_mute(false).is_err());
+        assert!(handle.set_host_auto_lock(false).is_err());
         assert_eq!(
             crate::features::stream_control::publisher::session_request(&encode_envelope(
                 4,
