@@ -130,6 +130,9 @@ impl Remote {
                 self.last = Instant::now();
                 self.backend = reply.backend;
                 self.mouse_policy = reply.mouse_policy;
+                if let Request::Input { geometry, .. } = request {
+                    self.geometry = reply.error.is_none().then_some(geometry);
+                }
                 if let Some(error) = reply.error {
                     anyhow::bail!(error)
                 }

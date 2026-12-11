@@ -94,6 +94,18 @@ struct Gate {
     drag_pointer: bool,
 }
 impl Gate {
+    // 切屏时先丢掉旧坐标，避免积压的移动事件占满队列。按键和触摸仍由
+    // 执行线程核对布局并释放，不能在这里吞掉抬起事件。
+    fn discard_old_motion(&mut self, geometry: &Geometry) {
+        if self
+            .pending
+            .back()
+            .is_some_and(|last| last.geometry != *geometry)
+        {
+            self.pending
+                .retain(|item| item.geometry == *geometry || !motion(&item.event));
+        }
+    }
     fn batch(&mut self, first: Envelope) -> (u64, Geometry, Vec<wire::Event>) {
         let mut events = Vec::with_capacity(MAX_BATCH);
         let moving = motion(&first.event);
@@ -319,6 +331,7 @@ impl Receiver {
             geometry: (self.shared.geometry)(),
             queued_at: std::time::Instant::now(),
         };
+        gate.discard_old_motion(&item.geometry);
         if gate
             .pending
             .back_mut()
@@ -463,10 +476,13 @@ fn run(shared: Arc<Shared>, rx: mpsc::Receiver<()>) {
                     .input_status(Some(engine.backend()), Some(error.to_string()));
             }
         }
+        // apply 会先同步布局并释放旧按键。有有效输入时无需额外往返一次服务。
+        let layout = (shared.geometry)();
         if let Some(engine) = &mut engine
             && generation.is_some()
+            && item.as_ref().is_none_or(|event| event.geometry != layout)
         {
-            if let Err(error) = engine.synchronize((shared.geometry)()) {
+            if let Err(error) = engine.synchronize(layout.clone()) {
                 let _ = engine.release();
                 shared
                     .lease
@@ -479,7 +495,7 @@ fn run(shared: Arc<Shared>, rx: mpsc::Receiver<()>) {
                 Some("stale input generation")
             } else if !shared.permitted() {
                 Some("input not permitted")
-            } else if geometry != (shared.geometry)() {
+            } else if geometry != layout {
                 Some("screen layout changed")
             } else if engine.is_none() {
                 Some("no input backend")
@@ -572,4 +588,29 @@ fn run(shared: Arc<Shared>, rx: mpsc::Receiver<()>) {
 
 fn recovery_delay(attempts: u8) -> Duration {
     Duration::from_secs(1u64 << attempts.saturating_sub(1).min(4))
+}
+
+#[test]
+fn layout_change_discards_old_backlog_without_merging_key_boundaries() {
+    let mut gate = Gate::default();
+    let old = Geometry::default();
+    let next = Geometry { current: 1, ..Default::default() };
+    for i in 0..64 {
+        gate.pending.push_back(Envelope {
+            generation: 1,
+            event: if i == 32 {
+                wire::Event::Button { button: 1, down: false }
+            } else {
+                wire::Event::Relative { x: 2, y: 3 }
+            },
+            geometry: old.clone(),
+            queued_at: std::time::Instant::now(),
+        });
+    }
+    gate.discard_old_motion(&old);
+    assert_eq!(gate.pending.len(), 64);
+    gate.discard_old_motion(&next);
+    assert_eq!(gate.pending.len(), 1);
+    assert!(matches!(gate.pending[0].event, wire::Event::Button { down: false, .. }));
+    assert!(!gate.faulted);
 }
