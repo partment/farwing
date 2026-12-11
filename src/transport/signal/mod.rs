@@ -67,6 +67,9 @@ pub(crate) struct SideChannelRequest {
     pub(crate) profile: ConnectionMediaProfile,
     pub(crate) transport: crate::media::TransportChoice,
     pub(crate) purpose: crate::session::negotiation::ControlPurpose,
+    pub(crate) connect_type: crate::session::negotiation::ControlConnectType,
+    pub(crate) preferences: Option<crate::features::stream_control::StreamControlPreferences>,
+    pub(crate) progress: Option<Arc<dyn Fn(NegotiationEvent) + Send + Sync>>,
     /// 主控账号的最新权益快照，随控制握手一起发给被控端。
     pub(crate) entitlements: Option<crate::protocol::entitlements::Snapshot>,
     pub(crate) public_bitrate_limit_mbps: Option<u32>,
@@ -766,8 +769,8 @@ impl SignalSession {
                                     .start_control(
                                         &request.controller_device_id,
                                         request.profile,
-                                        crate::session::negotiation::ControlConnectType::Normal,
-                                        None,
+                                        request.connect_type,
+                                        request.preferences,
                                         request.purpose,
                                         request.entitlements.as_ref(),
                                         request.public_bitrate_limit_mbps,
@@ -798,7 +801,9 @@ impl SignalSession {
                                 .context("room session peer")?;
                                 peer.stream_control_handle()
                                     .set_custom_bitrate_limit(request.public_bitrate_limit_mbps);
-                                self.negotiate(&control, &peer, None)
+                                // 等调用方恢复偏好和权限后再发第一次完整设置。
+                                peer.stream_control_handle().set_viewing_enabled(false);
+                                self.negotiate(&control, &peer, request.progress.as_deref())
                                     .await
                                     .context("room session negotiate")?;
                                 Ok::<_, anyhow::Error>((control, peer))

@@ -290,3 +290,32 @@ fn push_varint(output: &mut Vec<u8>, mut value: u64) {
     }
     output.push(value as u8);
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::features::stream_control::{LoadedStreamControl, StreamControlPreferences, StreamQuality, publisher::ConnectOptions};
+    use crate::media::{ConnectionMediaOptions, LocalDisplayInfo};
+    use prost::Message;
+
+    #[test]
+    fn assistance_and_saved_quality_reach_the_host_together() -> Result<()> {
+        let profile = ConnectionMediaOptions::default().resolve(LocalDisplayInfo::FALLBACK)?;
+        let mut prefs = StreamControlPreferences::from_saved(
+            LoadedStreamControl { settings: None, auto_frame_quality: 2 }, profile,
+        );
+        prefs.settings.quality = StreamQuality::Custom;
+        prefs.settings.custom_bitrate_mbps = 40;
+        prefs.custom_bitrate_limit = Some(8);
+        prefs.settings.true_color = true;
+        prefs.settings.hdr = true;
+        let decoder = CodecCapability { bit_depth: 10, width: 1920, height: 1080, ..Default::default() };
+        let bytes = encode_connect_options("0123456789abcdef", &[decoder], profile,
+            ControlConnectType::Assistance, Some(prefs), ControlPurpose::Viewing, None)?;
+        let options = ConnectOptions::decode(bytes.as_slice())?;
+        assert_eq!(options.connect_type, 2);
+        let capture = options.params.unwrap();
+        assert_eq!((capture.quality, capture.bitrate, capture.chroma, capture.hdr), (6, 8_000_000, 3, true));
+        Ok(())
+    }
+}

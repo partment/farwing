@@ -9,7 +9,7 @@ use crate::media::{
     detect_local_display,
 };
 use crate::transport::rtc::{
-    ForwardedTrack, IceServer, MediaKind, NativePeer, RtpForwardConfig, RtpForwarder,
+    ForwardedTrack, MediaKind, NativePeer, RtpForwardConfig, RtpForwarder,
 };
 use crate::transport::signal::{NegotiationEvent, SignalFailure, SignalRole, SignalSession};
 use anyhow::{Context, Result, anyhow, bail};
@@ -33,11 +33,32 @@ async fn attach_room(
     profile: ConnectionMediaProfile,
     transport: crate::media::TransportChoice,
     purpose: crate::session::negotiation::ControlPurpose,
+    connect_type: crate::session::negotiation::ControlConnectType,
+    preferences: Option<crate::features::stream_control::StreamControlPreferences>,
+    reporter: Option<&ConnectionProgressReporter>,
     entitlements: Option<crate::protocol::entitlements::Snapshot>,
     public_bitrate_limit_mbps: Option<u32>,
     cancel: &CancellationToken,
 ) -> Result<crate::transport::signal::Attached> {
     let (reply, receiver) = oneshot::channel();
+    let progress = reporter.cloned().map(|report| {
+        let answered = AtomicBool::new(false);
+        Arc::new(move |event| {
+            let (step, title, detail) = match event {
+                NegotiationEvent::OfferCreated { .. } => (6, "建立媒体通道", "正在发送本机连接信息".to_owned()),
+                NegotiationEvent::OfferSent => (6, "等待远端响应", "正在等待被控端准备画面并确认连接".to_owned()),
+                NegotiationEvent::LocalCandidateSent { .. } if answered.load(Ordering::Relaxed) => return,
+                NegotiationEvent::LocalCandidateSent { count } => (6, "协商连接线路", format!("已发送 {count} 条本机候选线路")),
+                NegotiationEvent::AnswerInstalled { .. } => {
+                    answered.store(true, Ordering::Relaxed);
+                    (7, "连接远端", "已收到被控端响应，正在验证线路".to_owned())
+                }
+                NegotiationEvent::RemoteCandidateInstalled { count } => (7, "连接远端", format!("已收到 {count} 条远端候选线路")),
+                NegotiationEvent::Connected => (7, "媒体通道已连接", "正在准备接收远端画面".to_owned()),
+            };
+            report(ConnectionProgress::working(step, title, detail));
+        }) as Arc<dyn Fn(NegotiationEvent) + Send + Sync>
+    });
     requests
         .send(crate::transport::signal::RoomRequest::Attach(
             crate::transport::signal::SideChannelRequest {
@@ -46,6 +67,9 @@ async fn attach_room(
                 profile,
                 transport,
                 purpose,
+                connect_type,
+                preferences,
+                progress,
                 entitlements,
                 public_bitrate_limit_mbps,
             },
@@ -73,6 +97,9 @@ pub(crate) async fn attach_terminal(
         profile,
         transport,
         crate::session::negotiation::ControlPurpose::Terminal,
+        crate::session::negotiation::ControlConnectType::Normal,
+        None,
+        None,
         None,
         None,
         cancel,
@@ -600,6 +627,12 @@ impl ControllerConnection {
             profile,
             transport,
             purpose,
+            connect_type,
+            preferences.map(|mut p| {
+                p.custom_bitrate_limit = public_bitrate_limit_mbps;
+                p
+            }),
+            reporter,
             Some(initial_snapshot),
             public_bitrate_limit_mbps,
             cancel,
@@ -614,8 +647,6 @@ impl ControllerConnection {
         };
         peer.stream_control_handle().set_feature_policy(features);
         peer.stream_control_handle().bind_entitlements(rights);
-        peer.stream_control_handle()
-            .set_viewing_enabled(purpose == crate::session::negotiation::ControlPurpose::Viewing);
         peer.stream_control_handle()
             .set_display_connection_type(connect_type);
         let saved_preferences = saved_preferences
@@ -645,17 +676,13 @@ impl ControllerConnection {
             let _ = peer.close().await;
             return Err(error);
         }
+        peer.stream_control_handle()
+            .set_viewing_enabled(purpose == crate::session::negotiation::ControlPurpose::Viewing);
         // Restore before media can arrive or the playback window is exposed.
         peer.stream_control_handle()
             .audio()
             .set_settings(audio_settings);
         peer.configure_network_control(transport, attached.force_relay);
-        report_progress(
-            reporter,
-            6,
-            "安全传输栈已就绪",
-            "本地媒体能力与控制数据通道已经创建，等待远端协商",
-        );
         let forward_config = RtpForwardConfig {
             video_track_id: None,
         };
@@ -686,7 +713,6 @@ impl ControllerConnection {
             forwarder,
             signal_shutdown,
             signal_task,
-            requests.clone(),
         );
         let sync = session.peer.stream_control_handle();
         let ended = session.end_waiter();
