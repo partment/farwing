@@ -60,8 +60,7 @@ pub(crate) struct ConnectionInfo {
     pub client_id: String,
     pub elapsed_seconds: Option<u64>,
     pub observation_lost: bool,
-    /// A terminal connection (`kind = 8`): the controller runs a shell here
-    /// rather than watching the screen, and the access notice says so.
+    /// 同一主控可以同时观看和使用终端。只要终端还在就显示访问提示。
     #[serde(default)]
     pub terminal: bool,
     /// 这条终端连接正处在一条本机自己开的会话里（见
@@ -144,7 +143,9 @@ struct Ownership {
     audio_defaults: super::audio::DefaultDevices,
     audio_quality: crate::media::audio::encoder::Quality,
     audio_inventory: super::audio::Inventory,
+    // 每一路有独立代数；同类型重连也不能让旧回调重新有效。
     media: u64,
+    peers: std::collections::BTreeMap<i32, (u64, bool)>,
     stream_generations: std::collections::BTreeMap<usize, u64>,
     allowed: bool,
     policies: super::policy::DevicePolicies,
@@ -157,7 +158,7 @@ struct Ownership {
     connected_since: Option<std::time::Instant>,
     remote_action: Option<RemoteAction>,
     updating: bool,
-    update_notice: Option<Arc<super::peer::UpdateNotice>>,
+    update_notices: std::collections::BTreeMap<i32, Arc<super::peer::UpdateNotice>>,
     status: Status,
 }
 
@@ -215,6 +216,7 @@ impl Default for Handle {
                 audio_quality: Default::default(),
                 audio_inventory: Default::default(),
                 media: 0,
+                peers: Default::default(),
                 stream_generations: Default::default(),
                 allowed: false,
                 policies: Default::default(),
@@ -225,7 +227,7 @@ impl Default for Handle {
                 connected_since: None,
                 remote_action: None,
                 updating: false,
-                update_notice: None,
+                update_notices: Default::default(),
                 status: Status::default(),
             })),
             store: None,
@@ -272,9 +274,10 @@ fn disconnect_session(state: &mut Ownership, expected: &str, managed: bool) -> b
     true
 }
 fn clear_session(state: &mut Ownership) {
+    state.peers.clear();
     state.connected_since = None;
     state.status.connection = None;
-    state.update_notice = None;
+    state.update_notices.clear();
     if state.status.connected {
         state.last_controlled = Some(std::time::Instant::now());
     }
@@ -304,8 +307,10 @@ impl Handle {
             if state.status.connected && !state.status.assistance {
                 Some(
                     state
-                        .update_notice
-                        .clone()
+                        .update_notices
+                        .values()
+                        .next()
+                        .cloned()
                         .ok_or_else(|| anyhow::anyhow!("更新通知尚未准备完成")),
                 )
             } else {
@@ -1184,6 +1189,7 @@ impl Handle {
             permission: request.generation,
             admitted: false,
             media: None,
+            kind: 0,
             track: 0,
             stream_generation: None,
             stop: None,
@@ -1204,6 +1210,7 @@ pub(crate) struct Lease {
     /// 这条许可已经按设备策略判定过：总开关关着也照常放行。
     admitted: bool,
     media: Option<u64>,
+    kind: i32,
     track: usize,
     stream_generation: Option<u64>,
     stop: Option<tokio_util::sync::CancellationToken>,
@@ -1220,31 +1227,35 @@ impl std::ops::Deref for SessionLease {
 }
 impl Drop for SessionLease {
     fn drop(&mut self) {
-        self.0.finish();
+        let mut state = lock(&self.handle.ownership);
+        if !self.current_owner(&state) {
+            return;
+        }
+        state.peers.remove(&self.kind);
+        state.update_notices.remove(&self.kind);
+        if state.peers.is_empty() {
+            state.media = state.media.wrapping_add(1);
+            finish_session(&mut state);
+            state.status.message = "等待连接".into();
+        } else {
+            if self.kind == 8
+                && let Some(connection) = &mut state.status.connection
+            {
+                connection.terminal = false;
+                connection.local_terminal = false;
+            }
+            if self.kind == 1 {
+                state.status.streams.clear();
+                update_media_summary(&mut state.status);
+            }
+            state.status.connected = state.peers.values().any(|&(_, connected)| connected);
+            if state.status.connected {
+                state.status.message = "正在被远程访问".into();
+            }
+        }
     }
 }
 impl Lease {
-    pub(crate) fn controller(&self, device_id: &str, client_id: &str, terminal: bool) {
-        self.modify(|state| {
-            let session_id = state
-                .status
-                .connection
-                .as_ref()
-                .map(|c| c.session_id.clone())
-                .unwrap_or_default();
-            state.status.connection = Some(ConnectionInfo {
-                session_id,
-                device_id: if crate::account::api::validate_device_id(device_id).is_ok() {
-                    device_id.to_owned()
-                } else {
-                    String::new()
-                },
-                client_id: client_id.to_owned(),
-                terminal,
-                ..Default::default()
-            });
-        });
-    }
     pub(crate) fn for_assistance(&self) -> anyhow::Result<Self> {
         let mut lease = self.clone();
         lease.assistance = Some(self.handle.assistance.admission()?);
@@ -1261,7 +1272,7 @@ impl Lease {
     pub(crate) fn set_update_notice(&self, notice: Arc<super::peer::UpdateNotice>) {
         let mut state = lock(&self.handle.ownership);
         if self.current(&state) {
-            state.update_notice = Some(notice);
+            state.update_notices.insert(self.kind, notice);
         }
     }
     pub(crate) fn audio_quality(&self) -> crate::media::audio::encoder::Quality {
@@ -1334,7 +1345,9 @@ impl Lease {
         state.active
             && (state.allowed || self.admitted)
             && self.permission == state.permission
-            && self.media.is_none_or(|m| m == state.media)
+            && self.media.is_none_or(|m| {
+                state.peers.get(&self.kind).is_some_and(|&(id, _)| id == m)
+            })
             && self
                 .stream_generation
                 .is_none_or(|g| state.stream_generations.get(&self.track) == Some(&g))
@@ -1364,25 +1377,58 @@ impl Lease {
         lease.admitted = true;
         Ok(lease)
     }
-    pub(crate) fn peer_lease(&self) -> anyhow::Result<SessionLease> {
+    pub(crate) fn peer_lease(
+        &self,
+        device_id: &str,
+        client_id: &str,
+        kind: i32,
+    ) -> anyhow::Result<SessionLease> {
         let mut state = lock(&self.handle.ownership);
         anyhow::ensure!(self.current(&state), "本次被控许可已失效");
         anyhow::ensure!(!state.updating, "被控端正在更新，请稍后重新连接");
         anyhow::ensure!(!state.power_executing, "被控端正在执行电源操作");
+        if state.peers.is_empty() {
+            finish_session(&mut state);
+            state.status.session_active = true;
+            state.status.connection = Some(ConnectionInfo {
+                session_id: uuid::Uuid::new_v4().simple().to_string(),
+                device_id: if crate::account::api::validate_device_id(device_id).is_ok() {
+                    device_id.to_owned()
+                } else {
+                    String::new()
+                },
+                client_id: client_id.to_owned(),
+                ..Default::default()
+            });
+            state.status.assistance = self.is_assistance();
+            state.status.error = None;
+        } else {
+            anyhow::ensure!(
+                !self.is_assistance()
+                    && !state.status.assistance
+                    && !state.peers.contains_key(&kind)
+                    && state.status.connection.as_ref().is_some_and(|c| {
+                        !c.device_id.is_empty()
+                            && c.device_id == device_id
+                            && c.client_id == client_id
+                    }),
+                "不能复用其他控制会话的许可"
+            );
+        }
         state.media = state.media.wrapping_add(1);
-        finish_session(&mut state);
-        state.status.session_active = true;
-        state.status.connection = Some(ConnectionInfo {
-            session_id: uuid::Uuid::new_v4().simple().to_string(),
-            ..Default::default()
-        });
-        state.status.assistance = self.is_assistance();
-        state.status.error = None;
+        let media = state.media;
+        state.peers.insert(kind, (media, false));
+        if kind == 8
+            && let Some(connection) = &mut state.status.connection
+        {
+            connection.terminal = true;
+        }
         Ok(SessionLease(Self {
             handle: self.handle.clone(),
             permission: self.permission,
             admitted: self.admitted,
-            media: Some(state.media),
+            media: Some(media),
+            kind,
             track: 0,
             stream_generation: None,
             stop: None,
@@ -1434,7 +1480,14 @@ impl Lease {
         lock(&self.handle.ownership).updating
     }
     pub(crate) fn update(&self, ready: bool, connected: bool, message: impl Into<String>) {
-        self.modify(|state| Handle::update_locked(state, ready, connected, message.into()));
+        self.modify(|state| {
+            if let Some((_, current)) = state.peers.get_mut(&self.kind) {
+                *current = connected;
+            }
+            if connected || !state.peers.values().any(|&(_, active)| active) {
+                Handle::update_locked(state, ready, connected, message.into());
+            }
+        });
     }
     pub(crate) fn frame(&self) {
         self.modify(|state| {
@@ -1571,7 +1624,7 @@ impl Lease {
     }
     pub(crate) fn recovery_failed(&self, error: impl Into<String>) {
         let mut state = lock(&self.handle.ownership);
-        if self.media == Some(state.media) {
+        if self.current_owner(&state) {
             state.status.error = Some(error.into());
         }
     }
@@ -1582,4 +1635,36 @@ impl Lease {
             state.status.error = Some(error);
         });
     }
+}
+
+#[test]
+fn desktop_and_terminal_share_only_the_same_controller() -> anyhow::Result<()> {
+    let handle = Handle::default();
+    lock(&handle.ownership).allowed = true;
+    let device = "0123456789abcdef";
+    let auth = handle.lease(&AccessRequest { generation: 0 }).admit(device)?;
+    for (first, second) in [(1, 8), (8, 1), (5, 1), (9, 1)] {
+        let one = auth.peer_lease(device, "client", first)?;
+        one.update(true, true, "connected");
+        assert!(!one.terminal_allowed());
+        assert!(auth.peer_lease(device, "other", second).is_err());
+        assert!(auth.peer_lease("fedcba9876543210", "client", second).is_err());
+        let two = auth.peer_lease(device, "client", second)?;
+        two.update(true, true, "connected");
+        assert!(one.requested() && two.requested());
+        let stale = one.0.clone();
+        let id = handle.status().connection.unwrap().session_id;
+        one.update(true, false, "closed");
+        drop(one);
+        assert!(two.requested() && handle.status().connected);
+        let remaining = handle.status().connection.unwrap();
+        let replacement = auth.peer_lease(device, "client", first)?;
+        assert!(!stale.requested());
+        drop(replacement);
+        assert_eq!(remaining.session_id, id);
+        assert_eq!(remaining.terminal, second == 8);
+        drop(two);
+        assert!(!handle.status().session_active);
+    }
+    Ok(())
 }

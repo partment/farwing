@@ -1197,7 +1197,6 @@ impl Peer {
         }
         let workers_done = started.elapsed();
         self.screens.lock().await.close().await;
-        self.handle.finish();
         tracing::info!(
             input_ms = input_done.as_millis(),
             transport_ms = (transport_done - input_done).as_millis(),

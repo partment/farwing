@@ -7,9 +7,9 @@ use std::sync::Arc;
 
 pub(crate) enum Event {
     Change,
-    Candidate(RTCIceCandidateInit),
+    Candidate(i32, RTCIceCandidateInit),
     Poll,
-    Prepared(Result<PreparedPeer>),
+    Prepared(i32, Result<PreparedPeer>),
     Power(crate::features::host::power::Event),
 }
 pub(crate) struct PreparedPeer {
@@ -27,40 +27,38 @@ impl Drop for PendingPeer {
     }
 }
 pub(crate) struct Session {
-    preferred_codec: Option<i32>,
+    channels: std::collections::BTreeMap<i32, Channel>,
     power: crate::features::host::power::Inbox,
     client: crate::session::host_client::HostClient,
     desired: tokio::sync::watch::Receiver<Option<crate::features::host::AccessRequest>>,
-    active_displays: Option<Vec<crate::protocol::capability::DisplayCapability>>,
     authorization: Option<crate::features::host::Lease>,
+    initialized: bool,
+}
+
+#[derive(Default)]
+struct Channel {
+    device_id: String,
+    assistance: bool,
+    preferred_codec: Option<i32>,
+    active_displays: Option<Vec<crate::protocol::capability::DisplayCapability>>,
     peer: Option<Peer>,
     preparing: Option<PendingPeer>,
     early_soac: std::collections::VecDeque<Value>,
     client_id: String,
     ice_id: String,
     app_control_id: String,
-    initialized: bool,
     capabilities: Vec<crate::features::host::format::Capability>,
     active_encoder: Option<Vec<(usize, i32, (u32, u32), String)>>,
 }
 impl Session {
     pub(crate) fn new(client: crate::session::host_client::HostClient) -> Self {
         Self {
-            preferred_codec: None,
+            channels: Default::default(),
             power: client.host.power.bind(),
             desired: client.host.subscribe(),
             client,
-            active_displays: None,
             authorization: None,
-            peer: None,
-            preparing: None,
-            early_soac: Default::default(),
-            client_id: String::new(),
-            ice_id: String::new(),
-            app_control_id: String::new(),
             initialized: false,
-            capabilities: Vec::new(),
-            active_encoder: None,
         }
     }
     pub(crate) async fn next(&mut self) -> Event {
@@ -71,10 +69,22 @@ impl Session {
         tokio::select! {
             event=self.power.next()=>Event::Power(event),
             _=self.desired.changed()=>Event::Change,
-            result=async { match &mut self.preparing { Some(p)=>(&mut p.task).await, None=>pending().await } }=>Event::Prepared(result.context("被控准备任务中断").and_then(|r|r)),
-            candidate=async {match &mut self.peer {Some(peer)=>peer.candidates.recv().await,None=>pending().await}}=>{
-                candidate.map_or(Event::Poll,Event::Candidate)
-            },
+            event = std::future::poll_fn(|cx| {
+                use std::{pin::Pin, task::Poll};
+                for (&kind, channel) in &mut self.channels {
+                    if let Some(p) = &mut channel.preparing
+                        && let Poll::Ready(result) = Pin::new(&mut p.task).poll(cx)
+                    {
+                        return Poll::Ready(Event::Prepared(kind, result.context("被控准备任务中断").and_then(|r| r)));
+                    }
+                    if let Some(peer) = &mut channel.peer
+                        && let Poll::Ready(Some(candidate)) = peer.candidates.poll_recv(cx)
+                    {
+                        return Poll::Ready(Event::Candidate(kind, candidate));
+                    }
+                }
+                Poll::Pending
+            }) => event,
             _=tokio::time::sleep(Duration::from_millis(250))=>Event::Poll,
         }
     }
@@ -113,8 +123,9 @@ impl Session {
                     .host
                     .power_result(operation.map_err(|e| e.to_string()));
             }
-            Event::Prepared(result) => {
-                if let Some(mut pending) = self.preparing.take() {
+            Event::Prepared(kind, result) => {
+                let channel = self.channels.get_mut(&kind).context("被控连接已结束")?;
+                if let Some(mut pending) = channel.preparing.take() {
                     pending.cancel = tokio_util::sync::CancellationToken::new();
                 }
                 match result {
@@ -123,34 +134,35 @@ impl Session {
                             && self.client.host.requested()
                             && !prepared.peer.access_revoked() =>
                     {
-                        self.capabilities = prepared.capabilities;
-                        self.preferred_codec = prepared.preferred_codec;
-                        self.peer = Some(prepared.peer);
-                        self.active_displays = None;
-                        self.active_encoder = None;
-                        self.send_capability(signal).await?;
-                        while let Some(data) = self.early_soac.pop_front() {
-                            self.soac(&data, signal).await?;
+                        channel.capabilities = prepared.capabilities;
+                        channel.preferred_codec = prepared.preferred_codec;
+                        channel.peer = Some(prepared.peer);
+                        channel.active_displays = None;
+                        channel.active_encoder = None;
+                        channel.send_capability(signal).await?;
+                        while let Some(data) = channel.early_soac.pop_front() {
+                            channel.soac(&data, signal).await?;
                         }
                     }
-                    Ok(prepared) => prepared.peer.close().await,
+                    Ok(prepared) => {
+                        self.channels.remove(&kind);
+                        prepared.peer.close().await;
+                    }
                     Err(error) => {
-                        tracing::warn!(error=%format!("{error:#}"),"host connection preparation failed");
-                        Self::notify_termination(signal).await;
-                        if let Some(lease) = &self.authorization {
-                            lease.fail(format!("无法建立被控连接：{error:#}"));
+                        self.channels.remove(&kind);
+                        tracing::warn!(kind, error=%format!("{error:#}"),"host connection preparation failed");
+                        if self.channels.is_empty() {
+                            Self::notify_termination(signal).await;
+                            if let Some(lease) = &self.authorization {
+                                lease.fail(format!("无法建立被控连接：{error:#}"));
+                            }
                         }
-                        self.early_soac.clear();
-                        // A local display/codec failure belongs to this incoming
-                        // connection; it must not tear down the account's room.
-                        return Ok(());
                     }
                 }
             }
             Event::Change => {
                 let started = std::time::Instant::now();
                 let request = self.desired.borrow_and_update().clone();
-                self.active_displays = None;
                 self.authorization = None;
                 self.end_control(signal).await;
                 if let Some(request) = request {
@@ -194,97 +206,96 @@ impl Session {
                     );
                 }
             }
-            Event::Candidate(candidate) => {
-                let Some(peer) = self.peer.as_ref() else {
+            Event::Candidate(kind, candidate) => {
+                let Some(channel) = self.channels.get(&kind) else { return Ok(()) };
+                let Some(peer) = channel.peer.as_ref() else {
                     return Ok(());
                 };
                 let Some(candidate) = peer.local_candidate(candidate).await else {
                     return Ok(());
                 };
-                let payload = serde_json::json!({"client_id":self.client_id,"data":{
-                    "app_control_id":self.app_control_id,"ice_id":self.ice_id,"ice_network_type":0,"type":"candidate","candidate":candidate}});
+                let payload = serde_json::json!({"client_id":channel.client_id,"data":{
+                    "app_control_id":channel.app_control_id,"ice_id":channel.ice_id,"ice_network_type":0,"type":"candidate","candidate":candidate}});
                 signal
                     .send_text(encode_event("soac", &[payload], None)?)
                     .await?;
             }
             Event::Poll => {
-                if let Some(capabilities) = self
-                    .peer
-                    .as_ref()
-                    .and_then(Peer::take_prepared_capabilities)
-                {
-                    self.capabilities = capabilities;
-                    self.send_capability(signal).await?;
+                if !self.client.host.requested() || self.channels.values().any(|c| {
+                    c.peer.as_ref().is_some_and(Peer::access_revoked)
+                }) {
+                    self.end_control(signal).await;
+                    return Ok(());
                 }
-                if let Some(attempt) = self.peer.as_ref().and_then(Peer::network_change) {
-                    let payload = serde_json::json!({"client_id":self.client_id,"data":{"type":"switch_network_notify","switch_network_notify":{
-                        "transport_type":1,"ice_id":self.ice_id,"attempt_switch_type":attempt}}});
-                    signal
-                        .send_text(encode_event("forward_setting", &[payload], None)?)
-                        .await?;
-                }
-                if self.peer.is_some() && self.client.host.requested() {
-                    let status = self.client.host.status();
-                    let metadata: Vec<_> = status
-                        .streams
-                        .iter()
-                        .filter(|(_, s)| s.video.is_some())
-                        .filter_map(|(&index, s)| {
-                            s.encoder.map(|(implementation, maximum)| {
-                                (
-                                    index,
-                                    implementation,
-                                    maximum,
-                                    s.capture.clone().unwrap_or_else(|| "DXGI".into()),
-                                )
-                            })
-                        })
-                        .collect();
-                    if metadata.is_empty() {
-                        self.active_encoder = None;
-                    } else if self.active_encoder.as_ref() != Some(&metadata) {
-                        use crate::features::host::format::Backend;
-                        let infos: Vec<_> = metadata.iter().map(|(index,implementation,_,capture)| {
-                            let encoder = Backend::from_implementation(*implementation).name();
-                            serde_json::json!({"video_track_index":index,"capture_impl":capture,"encoder_impl":encoder})
-                        }).collect();
-                        let first = &infos[0];
-                        let payload = serde_json::json!({"client_id":self.client_id,"data":{"type":"sender_para_info","sender_para_info":{
-                            "ice_id":self.ice_id,"video_track_index":first["video_track_index"],"capture_impl":first["capture_impl"],"encoder_impl":first["encoder_impl"],"sender_media_infos":infos}}});
+                let mut ended = Vec::new();
+                for (&kind, channel) in &mut self.channels {
+                    if channel.peer.as_ref().is_some_and(Peer::ended) {
+                        ended.push(kind);
+                        continue;
+                    }
+                    if let Some(capabilities) = channel
+                        .peer
+                        .as_ref()
+                        .and_then(Peer::take_prepared_capabilities)
+                    {
+                        channel.capabilities = capabilities;
+                        channel.send_capability(signal).await?;
+                    }
+                    if let Some(attempt) = channel.peer.as_ref().and_then(Peer::network_change) {
+                        let payload = serde_json::json!({"client_id":channel.client_id,"data":{"type":"switch_network_notify","switch_network_notify":{
+                            "transport_type":1,"ice_id":channel.ice_id,"attempt_switch_type":attempt}}});
                         signal
                             .send_text(encode_event("forward_setting", &[payload], None)?)
                             .await?;
-                        tracing::info!(tracks = metadata.len(), "host sender media info published");
-                        self.active_encoder = Some(metadata);
                     }
-                    if self
-                        .peer
-                        .as_ref()
-                        .is_some_and(|peer| self.active_displays.as_ref() != Some(&peer.displays()))
-                    {
-                        self.send_capability(signal).await?;
+                    if kind == 1 && channel.peer.is_some() {
+                        let status = self.client.host.status();
+                        let metadata: Vec<_> = status
+                            .streams
+                            .iter()
+                            .filter(|(_, s)| s.video.is_some())
+                            .filter_map(|(&index, s)| {
+                                s.encoder.map(|(implementation, maximum)| {
+                                    (
+                                        index,
+                                        implementation,
+                                        maximum,
+                                        s.capture.clone().unwrap_or_else(|| "DXGI".into()),
+                                    )
+                                })
+                            })
+                            .collect();
+                        if metadata.is_empty() {
+                            channel.active_encoder = None;
+                        } else if channel.active_encoder.as_ref() != Some(&metadata) {
+                            use crate::features::host::format::Backend;
+                            let infos: Vec<_> = metadata.iter().map(|(index,implementation,_,capture)| {
+                                let encoder = Backend::from_implementation(*implementation).name();
+                                serde_json::json!({"video_track_index":index,"capture_impl":capture,"encoder_impl":encoder})
+                            }).collect();
+                            let first = &infos[0];
+                            let payload = serde_json::json!({"client_id":channel.client_id,"data":{"type":"sender_para_info","sender_para_info":{
+                                "ice_id":channel.ice_id,"video_track_index":first["video_track_index"],"capture_impl":first["capture_impl"],"encoder_impl":first["encoder_impl"],"sender_media_infos":infos}}});
+                            signal
+                                .send_text(encode_event("forward_setting", &[payload], None)?)
+                                .await?;
+                            tracing::info!(tracks = metadata.len(), "host sender media info published");
+                            channel.active_encoder = Some(metadata);
+                        }
+                        if channel
+                            .peer
+                            .as_ref()
+                            .is_some_and(|peer| channel.active_displays.as_ref() != Some(&peer.displays()))
+                        {
+                            channel.send_capability(signal).await?;
+                        }
                     }
                 }
-
-                if !self.client.host.requested()
-                    || self.peer.as_ref().is_some_and(Peer::access_revoked)
-                {
-                    self.end_control(signal).await;
-                    self.active_displays = None;
-                    self.active_encoder = None;
-                } else if self.peer.as_ref().is_some_and(Peer::ended) {
-                    tracing::info!(error = ?self.client.host.status().error, "host cancelled media session retiring");
-                    // Source/encoding failure can invalidate verified values;
-                    // a normal remote close or network loss does not.
-                    if self.client.host.status().error.is_some() {
+                for kind in ended {
+                    if kind == 1 && self.client.host.status().error.is_some() {
                         self.client.host.invalidate_media().await;
-                        self.capabilities.clear();
                     }
-                    // A media failure is not a user kick. Preserve the remote
-                    // controller's normal reconnect/rejoin classification.
-                    if let Some(peer) = self.peer.take() {
-                        peer.close().await;
-                    }
+                    self.close_channel(kind).await;
                 }
             }
         }
@@ -306,9 +317,7 @@ impl Session {
                 // device list is stale (the official CLI can do this too).
                 // Clear only our disabled host room; do not construct a peer.
                 Self::notify_termination(signal).await;
-                if let Some(peer) = self.peer.take() {
-                    peer.close().await;
-                }
+                self.close_channels().await;
                 tracing::info!("host incoming connection refused by local access policy");
             }
             return Ok(());
@@ -437,9 +446,8 @@ impl Session {
                                 %error,
                                 "host incoming connection refused by device policy"
                             );
-                            Self::notify_termination(signal).await;
-                            if let Some(peer) = self.peer.take() {
-                                peer.close().await;
+                            if self.channels.is_empty() {
+                                Self::notify_termination(signal).await;
                             }
                             return Ok(());
                         }
@@ -463,12 +471,18 @@ impl Session {
                     !terminal_only || authorization.terminal_allowed(),
                     "本机未允许终端"
                 );
-                self.cancel_preparation().await;
-                if let Some(peer) = self.peer.take() {
-                    peer.close().await;
+                // 仅同一信令客户端、同一主控设备的普通连接可以并存。协助始终独占。
+                let kind = options.kind;
+                if self.channels.values().any(|c| {
+                    c.assistance || authorization.is_assistance() || c.client_id != client_id
+                        || c.device_id != options.device_id
+                }) {
+                    self.close_channels().await;
+                } else {
+                    self.close_channel(kind).await;
                 }
-                let owner = authorization.peer_lease()?;
-                owner.controller(&options.device_id, &client_id, terminal_only);
+                let owner = authorization.peer_lease(&options.device_id, &client_id, kind)?;
+                let device_id = options.device_id.clone();
                 let cancel = tokio_util::sync::CancellationToken::new();
                 let lease = owner.with_cancellation(cancel.clone());
                 let update_resume = (!audio_only && !data_only)
@@ -607,81 +621,107 @@ impl Session {
                     }
                     result
                 });
-                self.client_id = client_id;
-                self.ice_id = ice_id;
-                self.app_control_id = app_control_id;
-                self.preparing = Some(PendingPeer { cancel, task });
-                authorization.update(true, false, "正在准备被控画面…");
+                self.channels.insert(kind, Channel {
+                    device_id,
+                    assistance: authorization.is_assistance(),
+                    client_id,
+                    ice_id,
+                    app_control_id,
+                    preparing: Some(PendingPeer { cancel, task }),
+                    ..Default::default()
+                });
+                authorization.update(true, false, "正在准备被控连接…");
             }
-            "soac" => {
-                let value = args.first().context("缺少SOAC")?;
-                if value
-                    .get("client_id")
-                    .and_then(Value::as_str)
-                    .is_some_and(|id| id != self.client_id)
-                {
+            "soac" | "left" | "released" => {
+                let value = args.first().context("缺少被控信令参数")?;
+                let data = if event == "soac" { value.get("data").context("缺少SOAC data")? } else { value };
+                let Some((&kind, channel)) = self.channels.iter_mut().find(|(_, c)| c.matches(value, data)) else {
                     return Ok(());
-                }
-                let data = value.get("data").context("缺少SOAC data")?;
-                if data.get("ice_id").and_then(Value::as_str) != Some(self.ice_id.as_str())
-                    || data
-                        .get("app_control_id")
-                        .and_then(Value::as_str)
-                        .is_some_and(|id| id != self.app_control_id)
-                {
-                    return Ok(());
-                }
-                if self.preparing.is_some() {
-                    let bytes: usize = self.early_soac.iter().map(|v| v.to_string().len()).sum();
+                };
+                if event != "soac" {
+                    tracing::info!(event, kind, "host matching signaling release received");
+                    self.close_channel(kind).await;
+                } else if channel.preparing.is_some() {
+                    let bytes: usize = channel.early_soac.iter().map(|v| v.to_string().len()).sum();
                     anyhow::ensure!(
-                        self.early_soac.len() < 256
+                        channel.early_soac.len() < 256
                             && bytes + data.to_string().len() <= 8 * 1024 * 1024,
                         "提前协商数据过多"
                     );
-                    self.early_soac.push_back(data.clone());
+                    channel.early_soac.push_back(data.clone());
                 } else {
-                    self.soac(data, signal).await?;
-                }
-            }
-            "left" | "released" => {
-                // AFE890 installs the same AFB1F0 consumer for both events;
-                // AA81A0 requires a nonempty ice_id before releasing a peer.
-                if args
-                    .first()
-                    .and_then(|v| v.get("ice_id"))
-                    .and_then(Value::as_str)
-                    != Some(self.ice_id.as_str())
-                    || self.ice_id.is_empty()
-                {
-                    return Ok(());
-                }
-                if args.first().is_some_and(|v| {
-                    v.get("ice_id")
-                        .and_then(Value::as_str)
-                        .is_some_and(|id| id != self.ice_id)
-                        || v.get("app_control_id")
-                            .and_then(Value::as_str)
-                            .is_some_and(|id| id != self.app_control_id)
-                }) {
-                    return Ok(());
-                }
-                if args
-                    .first()
-                    .and_then(|v| v.get("client_id"))
-                    .and_then(Value::as_str)
-                    .is_some_and(|id| id != self.client_id)
-                {
-                    return Ok(());
-                }
-                self.cancel_preparation().await;
-                if let Some(peer) = self.peer.take() {
-                    tracing::info!(event, "host matching signaling release received");
-                    peer.close().await;
+                    channel.soac(data, signal).await?;
                 }
             }
             _ => {}
         }
         Ok(())
+    }
+    async fn close_channel(&mut self, kind: i32) {
+        if let Some(channel) = self.channels.remove(&kind) {
+            channel.close().await;
+        }
+    }
+    async fn close_channels(&mut self) {
+        for channel in std::mem::take(&mut self.channels).into_values() {
+            channel.close().await;
+        }
+    }
+    pub(crate) async fn signaling_restored(&mut self, signal: &mut SignalSession) -> Result<()> {
+        if self.authorization.as_ref().is_some_and(|lease| lease.permitted()) {
+            for channel in self.channels.values_mut() {
+                if channel.peer.as_ref().is_some_and(|peer| !peer.ended()) {
+                    channel.active_encoder = None;
+                    channel.send_capability(signal).await?;
+                }
+            }
+        }
+        Ok(())
+    }
+    async fn end_control(&mut self, signal: &mut SignalSession) {
+        if !self.channels.is_empty() {
+            Self::notify_termination(signal).await;
+            self.close_channels().await;
+        }
+    }
+    async fn notify_termination(signal: &mut SignalSession) {
+        // S 2F97E0 -> 313FC0 -> ControlledInterface[13], T AFCAB0 ->
+        // AFC830: clear_out (no arguments) precedes local peer destruction.
+        // This only clears viewers of our own controlled-device room.
+        let submitted = async {
+            let packet = encode_event("clear_out", &[], None)?;
+            signal
+                .transport
+                .send_connected(vec![Message::Text(packet.into())])
+                .await
+        }
+        .await;
+        match submitted {
+            Ok(()) => tracing::info!("host active control termination submitted"),
+            Err(error) => {
+                tracing::warn!(%error, "host termination notice unavailable; stopping locally without replay")
+            }
+        }
+    }
+
+    pub(crate) async fn close(mut self) {
+        self.close_channels().await;
+        self.client.host.room_closed();
+    }
+}
+
+impl Channel {
+    fn matches(&self, value: &Value, data: &Value) -> bool {
+        !self.ice_id.is_empty()
+            && data.get("ice_id").and_then(Value::as_str) == Some(self.ice_id.as_str())
+            && value
+                .get("client_id")
+                .and_then(Value::as_str)
+                .is_none_or(|id| id == self.client_id)
+            && data
+                .get("app_control_id")
+                .and_then(Value::as_str)
+                .is_none_or(|id| id == self.app_control_id)
     }
     async fn soac(&self, data: &Value, signal: &mut SignalSession) -> Result<()> {
         let peer = self.peer.as_ref().context("没有活动被控会话")?;
@@ -717,64 +757,17 @@ impl Session {
         }
         Ok(())
     }
-    async fn cancel_preparation(&mut self) {
+    async fn close(mut self) {
         if let Some(mut pending) = self.preparing.take() {
             pending.cancel.cancel();
             if let Ok(Ok(prepared)) = (&mut pending.task).await {
                 prepared.peer.close().await;
             }
         }
-        self.early_soac.clear();
-    }
-    pub(crate) async fn signaling_restored(&mut self, signal: &mut SignalSession) -> Result<()> {
-        if self.peer.as_ref().is_some_and(|peer| !peer.ended())
-            && self
-                .authorization
-                .as_ref()
-                .is_some_and(|lease| lease.permitted())
-        {
-            // A physical socket loss drops its queued messages. Publish the
-            // current idempotent snapshot again; never replay old RPC actions.
-            self.active_encoder = None;
-            if self.peer.is_some() {
-                self.send_capability(signal).await?;
-            }
-            tracing::info!("host signaling restored; current media metadata scheduled");
-        }
-        Ok(())
-    }
-    async fn end_control(&mut self, signal: &mut SignalSession) {
-        if self.preparing.is_some() {
-            Self::notify_termination(signal).await;
-            self.cancel_preparation().await;
-        }
-        let Some(peer) = self.peer.take() else {
-            return;
-        };
-        Self::notify_termination(signal).await;
-        peer.close().await;
-    }
-
-    async fn notify_termination(signal: &mut SignalSession) {
-        // S 2F97E0 -> 313FC0 -> ControlledInterface[13], T AFCAB0 ->
-        // AFC830: clear_out (no arguments) precedes local peer destruction.
-        // This only clears viewers of our own controlled-device room.
-        let submitted = async {
-            let packet = encode_event("clear_out", &[], None)?;
-            signal
-                .transport
-                .send_connected(vec![Message::Text(packet.into())])
-                .await
-        }
-        .await;
-        match submitted {
-            Ok(()) => tracing::info!("host active control termination submitted"),
-            Err(error) => {
-                tracing::warn!(%error, "host termination notice unavailable; stopping locally without replay")
-            }
+        if let Some(peer) = self.peer.take() {
+            peer.close().await;
         }
     }
-
     async fn send_capability(&mut self, signal: &mut SignalSession) -> Result<()> {
         let capability = crate::protocol::capability::DeviceCapability {
             preferred_codec: self.preferred_codec,
@@ -793,12 +786,20 @@ impl Session {
         self.active_displays = Some(displays);
         Ok(())
     }
-    pub(crate) async fn close(mut self) {
-        self.cancel_preparation().await;
-        if let Some(peer) = self.peer.take() {
-            tracing::info!("host signaling owner closing active media session");
-            peer.close().await;
-        }
-        self.client.host.room_closed();
-    }
+}
+
+#[test]
+fn release_and_soac_only_match_the_addressed_peer() {
+    let channel = Channel {
+        client_id: "controller".into(),
+        app_control_id: "app".into(),
+        ice_id: "desktop".into(),
+        ..Default::default()
+    };
+    let payload = serde_json::json!({"ice_id":"desktop", "app_control_id":"app"});
+    assert!(channel.matches(&payload, &payload));
+    assert!(!channel.matches(&payload, &serde_json::json!({"ice_id":"terminal"})));
+    assert!(!channel.matches(&serde_json::json!({"client_id":"other"}), &payload));
+    assert!(!channel.matches(&payload, &serde_json::json!({"ice_id":"desktop", "app_control_id":"other"})));
+    assert!(!channel.matches(&payload, &Value::Null));
 }
