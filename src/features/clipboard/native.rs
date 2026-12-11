@@ -922,12 +922,18 @@ fn announce(sessions: &mut Vec<(Weak<Inner>, u64)>, now: u32, age: Option<u64>) 
         if !f[0].ptd.is_null() {
             unsafe { CoTaskMemFree(Some(f[0].ptd.cast())) };
         }
-        let id = f[0].cfFormat as u32;
+        // CF_BITMAP 是 GDI 句柄，带不到对面。ShareX 这类 .NET 程序复制图片时只放它和
+        // 「System.Drawing.Bitmap」，而枚举只列来源放上去的格式，不列 Windows 能从它转出
+        // 的 CF_DIB。改报 CF_DIB：对面来取时 Windows 当场转，对面的一般程序才贴得出来。
+        let (id, tymed) = match f[0].cfFormat {
+            2 => (8, TYMED_HGLOBAL.0 as u32),
+            id => (u32::from(id), f[0].tymed),
+        };
         let name = formats::name(id);
         if id == 15 || name == "FileGroupDescriptorW" {
             has_files = true;
         }
-        if f[0].tymed & (TYMED_HGLOBAL.0 | TYMED_ENHMF.0) as u32 != 0
+        if tymed & (TYMED_HGLOBAL.0 | TYMED_ENHMF.0) as u32 != 0
             && formats::supported(id, &name, false)
             && !ids.iter().any(|(i, _)| *i == id)
         {
@@ -2726,6 +2732,96 @@ mod tests {
         hog.join().unwrap();
         assert!(closed.elapsed() >= hold, "没抢到占用，这一轮什么也没验证");
         assert!(list.formats.iter().any(|f| f.id == 13), "补发的清单里没有文本");
+    }
+
+    /// 只放 CF_BITMAP 的来源，像 ShareX（.NET 的 `DataFormats.Bitmap`）复制图片那样。
+    #[implement(IDataObject)]
+    struct BitmapSource;
+    impl IDataObject_Impl for BitmapSource_Impl {
+        fn GetData(&self, p: *const FORMATETC) -> windows::core::Result<STGMEDIUM> {
+            self.QueryGetData(p).ok()?;
+            Ok(STGMEDIUM {
+                tymed: TYMED_GDI.0 as u32,
+                u: STGMEDIUM_0 {
+                    hBitmap: unsafe { CreateBitmap(4, 4, 1, 32, None) },
+                },
+                pUnkForRelease: ManuallyDrop::new(None),
+            })
+        }
+        fn QueryGetData(&self, p: *const FORMATETC) -> HRESULT {
+            let f = unsafe { &*p };
+            if f.cfFormat == 2 && f.tymed & TYMED_GDI.0 as u32 != 0 {
+                S_OK
+            } else {
+                DV_E_FORMATETC
+            }
+        }
+        fn GetDataHere(&self, _: *const FORMATETC, _: *mut STGMEDIUM) -> windows::core::Result<()> {
+            Err(E_NOTIMPL.into())
+        }
+        fn GetCanonicalFormatEtc(&self, _: *const FORMATETC, _: *mut FORMATETC) -> HRESULT {
+            E_NOTIMPL
+        }
+        fn SetData(
+            &self,
+            _: *const FORMATETC,
+            _: *const STGMEDIUM,
+            _: BOOL,
+        ) -> windows::core::Result<()> {
+            Err(E_NOTIMPL.into())
+        }
+        fn EnumFormatEtc(&self, _: u32) -> windows::core::Result<IEnumFORMATETC> {
+            unsafe { SHCreateStdEnumFmtEtc(&[format_etc(2, -1, TYMED_GDI.0 as u32)]) }
+        }
+        fn DAdvise(
+            &self,
+            _: *const FORMATETC,
+            _: u32,
+            _: Ref<IAdviseSink>,
+        ) -> windows::core::Result<u32> {
+            Err(OLE_E_ADVISENOTSUPPORTED.into())
+        }
+        fn DUnadvise(&self, _: u32) -> windows::core::Result<()> {
+            Err(OLE_E_ADVISENOTSUPPORTED.into())
+        }
+        fn EnumDAdvise(&self) -> windows::core::Result<IEnumSTATDATA> {
+            Err(OLE_E_ADVISENOTSUPPORTED.into())
+        }
+    }
+
+    /// OLE 的清单里只有 CF_BITMAP（ShareX 复制图片就是这样）：要改报 CF_DIB，对端来取
+    /// 也要真取得到，那份是 Windows 从 CF_BITMAP 转出来的。
+    #[test]
+    #[ignore = "读写剪贴板，只能在私有窗口站里跑（见 isolated）"]
+    fn bitmap_only_copy_is_offered_as_a_dib() {
+        let _serial = isolated();
+        let runtime = tokio::runtime::Runtime::new().unwrap();
+        let (clipboard, rx) = session(&runtime, |_| {});
+        std::thread::spawn(|| unsafe {
+            OleInitialize(None).unwrap();
+            let source: IDataObject = BitmapSource.into();
+            while OleSetClipboard(&source).is_err() {
+                std::thread::sleep(Duration::from_millis(1));
+            }
+            OleFlushClipboard().unwrap();
+            OleUninitialize();
+        })
+        .join()
+        .unwrap();
+        let list = list(&rx, false);
+        assert!(list.formats.iter().any(|f| f.id == 8), "清单里没有 CF_DIB");
+        assert!(
+            list.formats.iter().all(|f| f.id != 2),
+            "清单里有带不过去的 CF_BITMAP"
+        );
+        let ask = ClipboardRequestKind::FormatDataAsk(ClipboardFormatDataAsk {
+            format_id: 8,
+            block_key: "dib".into(),
+            format_name: String::new(),
+            openuuyc_deflate: false,
+        });
+        clipboard.receive(&request(1, ask).encode_to_vec()).unwrap();
+        receive_blocks(&rx, "dib", Some(&clipboard));
     }
 
     #[test]
