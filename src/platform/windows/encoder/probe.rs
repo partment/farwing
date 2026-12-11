@@ -17,8 +17,8 @@ pub(crate) struct ProbeCache {
 
 struct AdapterProbes {
     adapter: EncodingAdapter,
-    // 只缓存验证通过的格式。驱动忙或临时出错的候选在下一次连接准备时必须继续重试。
-    formats: HashMap<Format, Capability>,
+    // None 表示该显卡明确不支持这个固定样本。临时错误不入表。
+    formats: HashMap<Format, Option<Capability>>,
 }
 
 fn formats(backend: Backend) -> impl Iterator<Item = Format> {
@@ -72,7 +72,7 @@ impl ProbeCache {
             for format in formats(backend) {
                 ensure!(is_active(), "被控准备已取消");
                 if let Some(cached) = tested.get(&format) {
-                    capabilities.push(cached.clone());
+                    capabilities.extend(cached.clone());
                     continue;
                 }
                 if device.is_none() {
@@ -105,11 +105,16 @@ impl ProbeCache {
                     tracing::warn!(%error, adapter = adapter.luid, "encoder probe device lost");
                     break;
                 }
-                if let Some(capability) = capability {
-                    capabilities.push(capability.clone());
-                    tested.insert(format, capability);
-                } else {
-                    ensure!(is_active(), "被控准备已取消");
+                ensure!(is_active(), "被控准备已取消");
+                match capability {
+                    Ok(capability) => {
+                        capabilities.push(capability.clone());
+                        tested.insert(format, Some(capability));
+                    }
+                    Err(error) if error.is::<super::super::qsv::UnsupportedFormat>() => {
+                        tested.insert(format, None);
+                    }
+                    Err(_) => {}
                 }
             }
         }
@@ -121,18 +126,18 @@ impl ProbeCache {
             let software = (|| {
                 let (device, _) = create_device(source_adapter)?;
                 let sample = sample_texture(&device, false)?;
-                Ok::<_, anyhow::Error>(verify(
+                verify(
                     &device,
                     &sample,
                     source_adapter,
                     Backend::Software,
                     Format::AVC,
                     &is_active,
-                ))
+                )
             })();
             ensure!(is_active(), "被控准备已取消");
             match software {
-                Ok(capability) => self.software = capability,
+                Ok(capability) => self.software = Some(capability),
                 Err(error) => tracing::debug!(%error, "software encoder probe input unavailable"),
             }
         }
@@ -190,7 +195,7 @@ fn verify(
     backend: Backend,
     format: Format,
     is_active: impl Fn() -> bool,
-) -> Option<Capability> {
+) -> Result<Capability> {
     let result = (|| -> Result<Capability> {
         let rate = Rate {
             target: 2_000_000,
@@ -248,11 +253,11 @@ fn verify(
                 ?capability,
                 "host encoder capability verified from sequence header"
             );
-            Some(capability)
+            Ok(capability)
         }
         Err(error) => {
             tracing::debug!(%error, adapter, ?backend, ?format, "host encoder capability rejected");
-            None
+            Err(error)
         }
     }
 }

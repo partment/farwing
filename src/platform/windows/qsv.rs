@@ -13,6 +13,23 @@ use windows::{
     core::Interface,
 };
 
+/// 只标记驱动对编码格式的明确拒绝。创建设备、忙碌和设备丢失都可以重试。
+#[derive(Debug, thiserror::Error)]
+#[error("QSV 不支持所请求的编码格式")]
+pub(super) struct UnsupportedFormat;
+fn check_format(status: v::mfxStatus, operation: &str) -> Result<()> {
+    if matches!(
+        status,
+        v::mfxStatus_MFX_ERR_UNSUPPORTED
+            | v::mfxStatus_MFX_ERR_INCOMPATIBLE_VIDEO_PARAM
+            | v::mfxStatus_MFX_ERR_INVALID_VIDEO_PARAM
+    ) {
+        return Err(anyhow::Error::new(UnsupportedFormat)
+            .context(format!("QSV {operation} 失败（{status}）")));
+    }
+    check(status, operation)
+}
+
 fn check(status: v::mfxStatus, operation: &str) -> Result<()> {
     ensure!(status >= 0, "QSV {operation} 失败（{status}）");
     if status > 0 {
@@ -590,7 +607,7 @@ impl Active {
             let mfx = &mut params.__bindgen_anon_1.mfx;
             mfx.CodecId = codec(format);
             if format.codec == Codec::Av1 {
-                ensure!(version >= (2, 5), "QSV AV1需要oneVPL 2.5或更新驱动");
+                ensure!(version >= (2, 5), UnsupportedFormat);
                 mfx.CodecProfile = if format.chroma == 3 {
                     v::MFX_PROFILE_AV1_HIGH
                 } else {
@@ -649,11 +666,11 @@ impl Active {
                 queried = params;
                 status = v::MFXVideoENCODE_Query(session.session, &mut params, &mut queried);
             }
-            check(status, "Query")?;
+            check_format(status, "Query")?;
             validate(&queried, size, format)?;
             params = queried;
             let mut request = v::mfxFrameAllocRequest::default();
-            check(
+            check_format(
                 v::MFXVideoENCODE_QueryIOSurf(session.session, &mut params, &mut request),
                 "QueryIOSurf",
             )?;
@@ -688,20 +705,20 @@ impl Active {
                 this.params.__bindgen_anon_1.mfx.LowPower = 32;
                 this.extensions.three.LowDelayBRC = 32;
                 let mut queried = this.params;
-                check(
+                check_format(
                     v::MFXVideoENCODE_Query(this.raw(), &mut this.params, &mut queried),
                     "Query without LowPower",
                 )?;
                 validate(&queried, size, format)?;
                 this.params = queried;
-                check(
+                check_format(
                     v::MFXVideoENCODE_QueryIOSurf(this.raw(), &mut this.params, &mut request),
                     "QueryIOSurf without LowPower",
                 )?;
                 this.surface.Info = this.params.__bindgen_anon_1.mfx.FrameInfo;
                 status = v::MFXVideoENCODE_Init(this.raw(), &mut this.params);
             }
-            check(status, "Init")?;
+            check_format(status, "Init")?;
             this.initialized = true;
             check(
                 v::MFXVideoENCODE_GetVideoParam(this.raw(), &mut this.params),
@@ -1089,10 +1106,20 @@ fn validate(params: &v::mfxVideoParam, size: (u32, u32), format: Format) -> Resu
                     || (format.depth == 8 && info.BitDepthChroma == 0))
                 && (u32::from(dimensions.CropW), u32::from(dimensions.CropH)) == size
                 && mfx.__bindgen_anon_1.__bindgen_anon_1.GopRefDist == 1,
-            "QSV驱动修改了必要编码契约"
+            UnsupportedFormat
         );
         Ok(())
     }
+}
+#[test]
+fn only_format_rejections_are_cacheable() {
+    for (code, cache) in [(-3, true), (-14, true), (-15, true), (-17, false)] {
+        assert_eq!(
+            check_format(code, "Query").unwrap_err().is::<UnsupportedFormat>(),
+            cache
+        );
+    }
+    assert!(!check(-3, "CreateSession").unwrap_err().is::<UnsupportedFormat>());
 }
 impl Drop for Active {
     fn drop(&mut self) {
