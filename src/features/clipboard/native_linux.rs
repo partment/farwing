@@ -597,6 +597,7 @@ struct State {
     sessions: HashMap<u64, Weak<Inner>>,
     published: HashMap<u64, Vec<Format>>,
     local: LocalSnapshot,
+    copied_at: Option<Instant>,
     /// 上一次在 Wayland 那一侧看到的、以及上一次在 X11 那一侧看到的。两座孤岛各记
     /// 各的——共用一个的话，刚发布完 X11 那侧的内容，下一轮就会被 Wayland 那侧的
     /// 旧内容顶掉。
@@ -644,6 +645,7 @@ struct State {
 impl State {
     /// 本地剪贴板这一份到此为止：发出去的文件清单和展开出来的树都跟着重来。
     fn retire(&mut self) {
+        self.published.clear();
         self.tasks.clear();
         self.local_files = None;
     }
@@ -721,6 +723,7 @@ fn run(receiver: Receiver<Command>) {
         wayland: LocalSnapshot::default(),
         x11: LocalSnapshot::default(),
         local: LocalSnapshot::default(),
+        copied_at: None,
         tasks: HashMap::new(),
         local_files: None,
         mounted: None,
@@ -741,7 +744,9 @@ fn run(receiver: Receiver<Command>) {
                 process(&mut state, command);
             }
             Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {
-                if let Err(error) = poll_local(&mut state) {
+                if !state.sessions.is_empty()
+                    && let Err(error) = poll_local(&mut state)
+                {
                     tracing::debug!(%error, "读取本地剪贴板失败");
                 }
             }
@@ -775,6 +780,25 @@ fn process(state: &mut State, command: Command) {
     match command {
         Command::Activate(weak) => {
             if let Some(session) = weak.upgrade() {
+                // 先刷新本地副本，新会话单独报一次。已有会话不重复收清单。
+                if session.file_offers.is_none()
+                    && session.valid(session.epoch.load(Ordering::Acquire))
+                {
+                    let first = state.sessions.is_empty();
+                    let result = poll_local(state).and_then(|()| {
+                        if first {
+                            // 第一次观察到的内容没有可靠的复制时间。
+                            state.copied_at = None;
+                        }
+                        if !session.host_role.load(Ordering::Acquire) {
+                            greet(state, &session)?;
+                        }
+                        Ok(())
+                    });
+                    if let Err(error) = result {
+                        session.fail(error.to_string());
+                    }
+                }
                 state.sessions.insert(session.id, Arc::downgrade(&session));
                 tracing::debug!(
                     id = session.id,
@@ -790,13 +814,20 @@ fn process(state: &mut State, command: Command) {
             state.drag_files.remove(&id);
             state.drag_tasks.retain(|(session, _), _| *session != id);
         }
-        // 最后一项是「接通之前就在的内容复制了多久」：Linux 这边还不比新旧，照旧直接收下。
-        Command::Offer(weak, epoch, formats, drop, _) => {
+        Command::Offer(weak, epoch, formats, drop, age) => {
             if let Some(session) = weak.upgrade().filter(|session| session.valid(epoch))
                 && let Err(error) = if drop.is_some() || session.file_offers.is_some() {
                     // A dropped, auto-saved or dragged file list is not a
                     // copy; leave the local clipboard alone.
                     offer_files(&session, epoch, formats, drop)
+                } else if session.host_role.load(Ordering::Acquire)
+                    && !state.remote
+                    && let Some(theirs) = age
+                    && state
+                        .copied_at
+                        .is_some_and(|at| at.elapsed().as_millis() < u128::from(theirs))
+                {
+                    greet(state, &session)
                 } else {
                     accept_offer(state, &session, epoch, formats)
                 }
@@ -1241,7 +1272,7 @@ fn trim_uri_path(path: PathBuf) -> PathBuf {
 /// 两个剪贴板都要读。X11 与 Wayland 在这里互不相通（见 `publish_files`）：XWayland
 /// 里的程序复制时 Wayland 那一侧什么都不会变，光看 Wayland 就等于看不见它们。
 fn poll_local(state: &mut State) -> Result<()> {
-    if state.writing || state.sessions.is_empty() {
+    if state.writing {
         return Ok(());
     }
     // 「变了没有」不能只看内容：同一个文件复制第二遍，路径、文本、像素全都一样，
@@ -1329,53 +1360,77 @@ fn poll_local(state: &mut State) -> Result<()> {
     // 的那份。
     state.remote = false;
     state.local = snapshot;
+    state.copied_at = Some(Instant::now());
     // 这份内容对应的写次数：下一次没前进就说明没人动过剪贴板。
     state.own_generation = generation;
     // The previous copy is gone; a read still in flight against it now fails.
     state.retire();
     if state.local.is_empty() {
-        state.published.clear();
         return Ok(());
     }
-    let ids = state.local.format_ids();
     for session in sessions(state) {
-        let links = formats::outgoing(
-            &ids,
-            session.platform.load(Ordering::Acquire),
-            session.file_allowed(),
-        );
-        // 本地复制的文件有没有真的广告出去：`advertised=0` 就是没发（文件权限被关或
-        // 格式全被过滤），对面那头自然什么都不动。
-        if !state.local.sources.is_empty() {
-            tracing::info!(
-                files = state.local.sources.len(),
-                files_allowed = session.file_allowed(),
-                advertised = links.len(),
-                formats = %links.iter().map(|f| f.wire.name.clone()).collect::<Vec<_>>().join(","),
-                generation,
-                "本地文件剪贴板已发布给对端"
-            );
-        }
-        if links.is_empty() {
-            state.published.remove(&session.id);
-            continue;
-        }
-        state.published.insert(session.id, links.clone());
+        announce(state, &session, None)?;
+    }
+    Ok(())
+}
+
+fn greet(state: &mut State, session: &Arc<Inner>) -> Result<()> {
+    let age = state
+        .copied_at
+        .map_or(0, |at| at.elapsed().as_millis() as u64);
+    if (state.remote || state.local.is_empty() || !announce(state, session, Some(age))?)
+        && !session.host_role.load(Ordering::Acquire)
+        && session.openuuyc_peer.load(Ordering::Acquire)
+    {
         session.emit(
             session.epoch.load(Ordering::Acquire),
             request(
                 session.next(),
-                ClipboardRequestKind::FormatList(ClipboardFormatListRequest {
-                    formats: links.into_iter().map(|format| format.wire).collect(),
-                    has_action: 0,
-                    drag_drop_action: None,
-                    openuuyc_age_ms: None,
-                }),
+                ClipboardRequestKind::OpenuuycFormatListAsk(ClipboardFormatListAsk {}),
             ),
         )?;
-        *lock(&session.error) = None;
     }
     Ok(())
+}
+
+fn announce(state: &mut State, session: &Arc<Inner>, age: Option<u64>) -> Result<bool> {
+    let ids = state.local.format_ids();
+    let links = formats::outgoing(
+        &ids,
+        session.platform.load(Ordering::Acquire),
+        session.file_allowed(),
+    );
+    // 本地复制的文件有没有真的广告出去：`advertised=0` 就是没发（文件权限被关或
+    // 格式全被过滤），对面那头自然什么都不动。
+    if !state.local.sources.is_empty() {
+        tracing::info!(
+            files = state.local.sources.len(),
+            files_allowed = session.file_allowed(),
+            advertised = links.len(),
+            formats = %links.iter().map(|f| f.wire.name.clone()).collect::<Vec<_>>().join(","),
+            generation = state.own_generation,
+            "本地文件剪贴板已发布给对端"
+        );
+    }
+    if links.is_empty() {
+        state.published.remove(&session.id);
+        return Ok(false);
+    }
+    session.emit(
+        session.epoch.load(Ordering::Acquire),
+        request(
+            session.next(),
+            ClipboardRequestKind::FormatList(ClipboardFormatListRequest {
+                formats: links.iter().map(|format| format.wire.clone()).collect(),
+                has_action: 0,
+                drag_drop_action: None,
+                openuuyc_age_ms: age,
+            }),
+        ),
+    )?;
+    state.published.insert(session.id, links);
+    *lock(&session.error) = None;
+    Ok(true)
 }
 
 /// Wayland 那一侧：进程里那个 arboard 实例。
@@ -1476,6 +1531,12 @@ fn serve(
     kind: ClipboardRequestKind,
 ) -> Result<()> {
     match kind {
+        ClipboardRequestKind::OpenuuycFormatListAsk(_)
+            if session.host_role.load(Ordering::Acquire) =>
+        {
+            poll_local(state)?;
+            greet(state, session)
+        }
         ClipboardRequestKind::FormatDataAsk(ask) => {
             let result = (|| -> Result<Vec<u8>> {
                 let formats = state.published.get(&session.id).context("原剪贴板已失效")?;
