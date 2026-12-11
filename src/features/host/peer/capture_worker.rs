@@ -51,7 +51,7 @@ pub(super) fn capture_loop(
     let mut desktop = None;
     let mut encoder = None::<encoder::Encoder>;
     // 第三维是这一轮是不是零拷贝：它换了编码器吃哪种帧，必须跟着重建。
-    let mut current: Option<((u32, u32), ((u64, Backend, Format), Color), bool)> = None;
+    let mut current: Option<((u32, u32), ((u64, Backend, Format), Color), bool, u64)> = None;
     let mut cached = None::<capture::Frame>;
     let mut last_frame = None::<Instant>;
     let mut failed = std::collections::HashSet::new();
@@ -632,11 +632,11 @@ pub(super) fn capture_loop(
         *lock(&pointer) = capture_state.cursor.clone();
         if generation != capture_state.generation {
             generation = capture_state.generation;
-            encoder = None;
+            // 丢弃所有旧帧。下一张新帧到达后由编码器核对设备，尝试复用会话。
+            frame_metadata.clear();
             pipeline = None;
             pipeline_key = None;
             cached = None;
-            current = None;
             last_frame = None;
             next_frame_at = None;
             transfer = None;
@@ -752,8 +752,9 @@ pub(super) fn capture_loop(
         // 同一块卡、同一个后端时先试原地重配（目前只有 QSV 会答 true）：尺寸变了
         // 不必拆掉重建整个驱动会话。零拷贝那一维必须没变——它换的是编码器吃哪种帧，
         // 那种变化只能重建。
-        if current.is_some_and(|(old_size, old_candidate, old_zero_copy)| {
-            (old_size != size || old_candidate != (candidate_id, wanted.color))
+        let stream = (size, (candidate_id, wanted.color), zero_copy, generation);
+        if current.is_some_and(|(_, old_candidate, old_zero_copy, _)| {
+            current != Some(stream)
                 && old_zero_copy == zero_copy
                 && old_candidate.0.0 == candidate_id.0
                 && old_candidate.0.1 == candidate_id.1
@@ -774,7 +775,7 @@ pub(super) fn capture_loop(
                         &screen,
                         desktop.as_ref().context("缺少采集源")?.backend_name(),
                     );
-                    current = Some((size, (candidate_id, wanted.color), zero_copy));
+                    current = Some(stream);
                     frame_metadata.clear();
                     encode_errors = 0;
                     need_keyframe(&keyframe, "stream_reconfigured");
@@ -785,11 +786,7 @@ pub(super) fn capture_loop(
                 }
             }
         }
-        if current.is_none_or(|(old_size, old_candidate, old_zero_copy)| {
-            old_size != size
-                || old_candidate != (candidate_id, wanted.color)
-                || old_zero_copy != zero_copy
-        }) {
+        if current != Some(stream) {
             let rebuilding = Instant::now();
             // Release before replacement to avoid consuming a second driver
             // session solely for a size/candidate transition (T C2D840).
@@ -861,7 +858,7 @@ pub(super) fn capture_loop(
                     continue;
                 }
             };
-            current = Some((size, (candidate_id, wanted.color), zero_copy));
+            current = Some(stream);
             frame_metadata.clear();
             encode_errors = 0;
             need_keyframe(&keyframe, "encoder_created");

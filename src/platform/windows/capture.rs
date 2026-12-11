@@ -266,9 +266,15 @@ pub(crate) fn create_device(luid: u64) -> Result<(ID3D11Device, ID3D11DeviceCont
             }
         }
         let adapter = selected.context("采集适配器已移除")?;
+        device_on(&adapter)
+    }
+}
+
+fn device_on(adapter: &IDXGIAdapter1) -> Result<(ID3D11Device, ID3D11DeviceContext)> {
+    unsafe {
         let (mut device, mut context) = (None, None);
         D3D11CreateDevice(
-            &adapter,
+            adapter,
             D3D_DRIVER_TYPE_UNKNOWN,
             HMODULE::default(),
             D3D11_CREATE_DEVICE_BGRA_SUPPORT | D3D11_CREATE_DEVICE_VIDEO_SUPPORT,
@@ -459,9 +465,12 @@ impl Desktop {
         Self::open_local(selected)
     }
     pub(super) fn open_local(selected: &Screen) -> Result<Self> {
+        Self::open_on(selected, None)
+    }
+    fn open_on(selected: &Screen, previous: Option<(u64, &Device)>) -> Result<Self> {
         let power = power::Request::capture()?;
         let screen = refresh(selected)?;
-        let backend = match Duplication::open(&screen.device_name) {
+        let backend = match Duplication::open(&screen.device_name, previous) {
             Ok(capture) => {
                 ensure!(
                     capture.screen.identity == screen.identity
@@ -581,7 +590,10 @@ impl Desktop {
             && self.recovery.due(std::time::Instant::now())
         {
             self.recovery.attempt(std::time::Instant::now());
-            if let Ok(preferred) = Duplication::open(&self.screen.device_name) {
+            if let Ok(preferred) = Duplication::open(
+                &self.screen.device_name,
+                Some((self.screen.adapter, &self.device)),
+            ) {
                 ensure!(
                     preferred.screen.identity == self.screen.identity
                         && preferred.screen.adapter == self.screen.adapter,
@@ -655,12 +667,10 @@ impl Desktop {
                 if current != self.screen {
                     // Do not consume a mode change by merely overwriting the
                     // inventory: the backend still owns the previous geometry.
-                    let mut replacement = Self::open_local(&current)?;
-                    replacement.generation = self.generation.wrapping_add(1);
+                    self.reopen(&current)?;
                     tracing::info!(device=%current.device_name, width=current.width,
-                        height=current.height, backend=replacement.backend_name(),
+                        height=current.height, backend=self.backend_name(),
                         "capture source changed during failure; rebuilt selected source");
-                    *self = replacement;
                     return Ok(None);
                 }
                 // T BC3830 maps a non-timeout acquisition failure to 4;
@@ -680,6 +690,18 @@ impl Desktop {
         }
     }
 
+    fn reopen(&mut self, current: &Screen) -> Result<()> {
+        // DXGI 同一进程对一个输出只能持有一个复制对象。先释放旧帧和探测对象。
+        self.recovery_probe = None;
+        if let Backend::Dxgi(capture) = &mut self.backend {
+            let _ = capture.release_frame();
+            capture.duplication = None;
+        }
+        let mut next = Self::open_on(current, Some((self.screen.adapter, &self.device)))?;
+        next.generation = self.generation.wrapping_add(1);
+        *self = next;
+        Ok(())
+    }
     /// 桌面清单变化会换掉采集资源；转换路径与原始纹理路径都要发现它。
     fn poll_inventory(&mut self) -> Result<()> {
         if let Some(current) = self
@@ -693,9 +715,7 @@ impl Desktop {
             // A presentation-only name change does not invalidate capture resources.
             self.screen.display_name.clone_from(&current.display_name);
             if current != self.screen {
-                let mut replacement = Self::open_local(&current)?;
-                replacement.generation = self.generation.wrapping_add(1);
-                *self = replacement;
+                self.reopen(&current)?;
             }
         }
         if self.refreshed.elapsed() >= std::time::Duration::from_secs(1) {
@@ -762,10 +782,7 @@ impl Desktop {
                 // `raw_desc` 没了，重新走串行编码路径。
                 let current = refresh(&self.screen)?;
                 if current != self.screen {
-                    self.screen.display_name.clone_from(&current.display_name);
-                    let mut replacement = Self::open_local(&current)?;
-                    replacement.generation = self.generation.wrapping_add(1);
-                    *self = replacement;
+                    self.reopen(&current)?;
                     return Ok(None);
                 }
                 let replacement = Backend::Gdi(super::gdi::Capture::new(&self.screen)?);
@@ -812,27 +829,18 @@ struct Duplication {
 }
 
 impl Duplication {
-    pub(crate) fn open(name: &str) -> Result<Self> {
+    fn open(name: &str, previous: Option<(u64, &Device)>) -> Result<Self> {
         let (adapter, output, screen) = outputs()?
             .into_iter()
             .find(|(_, _, screen)| screen.device_name == name)
             .context("所选屏幕已断开")?;
         unsafe {
-            let mut device = None;
-            let mut context = None;
-            D3D11CreateDevice(
-                &adapter,
-                D3D_DRIVER_TYPE_UNKNOWN,
-                HMODULE::default(),
-                D3D11_CREATE_DEVICE_BGRA_SUPPORT | D3D11_CREATE_DEVICE_VIDEO_SUPPORT,
-                Some(&[D3D_FEATURE_LEVEL_11_0]),
-                D3D11_SDK_VERSION,
-                Some(&mut device),
-                None,
-                Some(&mut context),
-            )?;
-            let device = device.context("未创建采集设备")?;
-            super::gpu_scheduling::configure_device(&device);
+            let (device, context) = match previous {
+                Some((luid, device)) if luid == screen.adapter && !device_lost(device) => {
+                    (device.clone(), device.GetImmediateContext()?)
+                }
+                _ => device_on(&adapter)?,
+            };
             let advanced = output
                 .cast::<IDXGIOutput6>()
                 .ok()
@@ -866,7 +874,7 @@ impl Duplication {
             );
             Ok(Self {
                 device,
-                context: context.context("未创建采集上下文")?,
+                context,
                 duplication: Some(duplication),
                 frame_acquired: false,
                 repaired_at: None,
