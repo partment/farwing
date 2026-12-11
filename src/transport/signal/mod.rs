@@ -49,6 +49,7 @@ mod transport;
 pub(crate) struct Attached {
     pub(crate) peer: Arc<NativePeer>,
     pub(crate) ice_id: String,
+    pub(crate) failed: tokio_util::sync::CancellationToken,
     pub(crate) force_relay: bool,
 }
 
@@ -676,11 +677,9 @@ impl SignalSession {
         }
     }
 
-    /// 房间 socket 的保活循环。观看与终端是这个循环里的两路会话：谁先连谁是
-    /// socket 的主人，主人关掉时只摘掉自己那路，socket 留给还开着的会话。
+    /// 每一路按自己的 ice_id 退出。最后一个房间持有者释放请求通道后关闭信令。
     pub(crate) async fn keep_alive_room(
         mut self,
-        mut shutdown: oneshot::Receiver<()>,
         mut requests: tokio::sync::mpsc::UnboundedReceiver<RoomRequest>,
         mut expiration: Option<crate::account::membership::RoomExpiration>,
     ) -> Result<()> {
@@ -688,9 +687,9 @@ impl SignalSession {
         struct Slot {
             control: ControlSessionInfo,
             peer: Arc<NativePeer>,
+            failed: tokio_util::sync::CancellationToken,
         }
         let mut slots: Vec<Slot> = Vec::new();
-        let mut shutdown_seen = false;
         let mut next_key_check = tokio::time::Instant::now() + RECONNECT_KEY_CHECK_INTERVAL;
         let mut pending_key_refresh: Option<(u64, tokio::time::Instant)> = None;
         let mut active_ice_network_type = 3_u8;
@@ -750,17 +749,6 @@ impl SignalSession {
                 error = crate::account::membership::RoomExpiration::revoked(&mut expiration) => {
                     break Err(error);
                 }
-                _ = &mut shutdown, if !shutdown_seen => {
-                    shutdown_seen = true;
-                    // 主人只关自己那一路：房间还开着别的会话就把 socket 留着。
-                    if !slots.is_empty() {
-                        let slot = slots.remove(0);
-                        tracing::info!("room owner detached; the room stays open for its other sessions");
-                        if let Err(error) = slot.peer.close().await {
-                            tracing::warn!(%error, "room owner media teardown failed");
-                        }
-                    }
-                }
                 request = requests.recv() => {
                     match request {
                         Some(RoomRequest::Attach(request)) => {
@@ -819,15 +807,23 @@ impl SignalSession {
                                         "room accepted another session on the same signaling socket"
                                     );
                                     let peer = Arc::new(peer);
-                                    slots.push(Slot {
-                                        control,
+                                    let failed = tokio_util::sync::CancellationToken::new();
+                                    if request.reply.send(Ok(Attached {
                                         peer: Arc::clone(&peer),
-                                    });
-                                    let _ = request.reply.send(Ok(Attached {
-                                        peer,
                                         ice_id,
                                         force_relay,
-                                    }));
+                                        failed: failed.clone(),
+                                    })).is_ok() {
+                                        let slot = Slot { control, peer, failed };
+                                        // 观看优先接收画面与网络状态，即使终端先连。
+                                        if matches!(request.purpose, crate::session::negotiation::ControlPurpose::Viewing | crate::session::negotiation::ControlPurpose::Audio) {
+                                            slots.insert(0, slot);
+                                        } else {
+                                            slots.push(slot);
+                                        }
+                                    } else {
+                                        let _ = peer.close().await;
+                                    }
                                 }
                                 Err(error) => {
                                     tracing::warn!(%error, "room rejected another session");
@@ -850,15 +846,8 @@ impl SignalSession {
                                     tracing::warn!(%error, "room session teardown failed");
                                 }
                             }
-                            if slots.is_empty() && shutdown_seen {
-                                break Ok(());
-                            }
                         }
-                        None => {
-                            if slots.is_empty() {
-                                break Ok(());
-                            }
-                        }
+                        None => break Ok(()),
                     }
                 }
                 changed = async {
@@ -1082,6 +1071,14 @@ impl SignalSession {
                     }
                 }
                 _ = network_switch_check.tick(), if primary_peer.is_some() => {
+                    // 其余通道不消费主画面的网络切换事件，独立检查它们的连接状态。
+                    for index in (1..slots.len()).rev() {
+                        if matches!(slots[index].peer.connection_state(), RTCPeerConnectionState::Failed | RTCPeerConnectionState::Closed) {
+                            let slot = slots.remove(index);
+                            slot.failed.cancel();
+                            let _ = slot.peer.close().await;
+                        }
+                    }
                     let Some(peer) = primary_peer.as_ref() else { continue; };
                     let selected = peer.selected_transport().await;
                     if let Some((_, network)) = network.as_ref() {
@@ -1109,19 +1106,12 @@ impl SignalSession {
                             pending_network_switch = None;
                             tracing::warn!("primary peer temporarily disconnected; keeping the ICE session");
                         }
-                        Some(RTCPeerConnectionState::Failed) => {
-                            break Err(SignalFailure::Peer(
-                                "native WebRTC ICE connection failed (3021)".into(),
-                            )
-                            .into());
+                        Some(RTCPeerConnectionState::Failed | RTCPeerConnectionState::Closed) | None => {
+                            let slot = slots.remove(0);
+                            slot.failed.cancel();
+                            let _ = slot.peer.close().await;
+                            self.transport.set_controlling(!slots.is_empty());
                         }
-                        Some(RTCPeerConnectionState::Closed) => {
-                            self.transport.set_controlling(false);
-                            if shutdown_seen && slots.is_empty() {
-                                break Ok(());
-                            }
-                        }
-                        None => {}
                         Some(_) => {}
                     }
                 }
