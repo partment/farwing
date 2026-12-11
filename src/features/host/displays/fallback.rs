@@ -39,6 +39,22 @@ fn clear_record() -> Result<()> {
         Err(e) => Err(e.into()),
     }
 }
+// fallback.json 只表示当前还需要这块屏，回收时要删除。尺寸偏好跨回收保留。
+fn requested_size(width: u32, height: u32) -> Result<Record> {
+    let intent = path()?;
+    let saved = match store::read::<Record>(&intent)? {
+        Some(record) => Some(record),
+        None => store::read(&intent.with_file_name("fallback-size.json"))?,
+    };
+    let record = saved.unwrap_or(Record {
+        width: width.clamp(2, 16384),
+        height: height.clamp(2, 16384),
+        hz: 144,
+    });
+    validate_modes(&[(record.width, record.height)])?;
+    ensure!((1..=144).contains(&record.hz), "无效兜底屏刷新率");
+    Ok(record)
+}
 /// 换过的尺寸记下来，兜底屏下一次按它重建。
 pub(super) fn remember_size(width: u32, height: u32) -> Result<()> {
     let mut record = store::read::<Record>(&path()?)?.unwrap_or(Record {
@@ -48,6 +64,7 @@ pub(super) fn remember_size(width: u32, height: u32) -> Result<()> {
     });
     record.width = width;
     record.height = height;
+    store::write(&path()?.with_file_name("fallback-size.json"), &record)?;
     store::write(&path()?, &record)
 }
 #[cfg(windows)]
@@ -128,14 +145,7 @@ pub(super) fn ensure(
         driver.persistent_supported(),
         "无可用普通显示器，请更新虚拟显示驱动以启用常驻兜底屏"
     );
-    let saved = store::read::<Record>(&path()?)?;
-    let record = saved.unwrap_or(Record {
-        width: width.clamp(2, 16384),
-        height: height.clamp(2, 16384),
-        hz: 144,
-    });
-    validate_modes(&[(record.width, record.height)])?;
-    ensure!((1..=144).contains(&record.hz), "无效兜底屏刷新率");
+    let record = requested_size(width, height)?;
     store::write(&path()?, &record)?; // Intent survives an owner/driver restart.
     if let Some(screen) = screen(driver)? {
         return Ok(Some(screen));
@@ -602,13 +612,7 @@ pub(super) fn ensure(
         openuuyc_vkms::installed(),
         "没有安装虚拟显示器辅助程序（openuuyc-vkms）"
     );
-    let record = store::read::<Record>(&path()?)?.unwrap_or(Record {
-        width: width.clamp(2, 16384),
-        height: height.clamp(2, 16384),
-        hz: 144,
-    });
-    validate_modes(&[(record.width, record.height)])?;
-    ensure!((1..=144).contains(&record.hz), "无效兜底屏刷新率");
+    let record = requested_size(width, height)?;
     let mut session = crate::platform::virtual_display::Session::open()?;
     let connector = session.create(record.width, record.height, record.hz)?;
     let identity = crate::platform::display::topology::identity(&connector);

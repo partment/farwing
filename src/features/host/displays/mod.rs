@@ -1654,14 +1654,24 @@ impl State {
             spec.identity = None;
             spec.width = width;
             spec.height = height;
-            // A newly recreated monitor has a new recommended DPI range. No
-            // explicit DPI request means let Windows choose its valid scale.
+            // 新屏的缩放范围可能变化，等布局生效后再检查旧比例。
             spec.dpi = dpi;
             if !spec.modes.contains(&(width, height)) {
                 spec.modes.push((width, height));
             }
             let screen = self.create(spec, lease, false)?;
             self.restore_recreated_layout(&before, &identity, &screen, width, height)?;
+            if dpi == 0
+                && let Some((_, previous)) = before_dpi.iter().find(|(id, _)| *id == identity)
+                && let Some(target) = Topology::query(false)?.metadata()?.into_iter()
+                    .find(|t| Some(&t.identity) == screen.identity.as_ref())
+                && target.dpi.as_ref().is_some_and(|d| {
+                    d.current != *previous && d.supported.contains(previous)
+                })
+            {
+                self.intend_dpi(&target.identity, *previous)?;
+                target.set_dpi(*previous, || lease.requested())?;
+            }
             self.applied()?;
             self.update_preferences()?;
             Ok(screen)
