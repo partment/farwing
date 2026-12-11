@@ -95,6 +95,22 @@ struct Worker {
 }
 static WORKER: OnceLock<std::result::Result<Worker, String>> = OnceLock::new();
 thread_local! {static STATE:RefCell<Option<State>>=const{RefCell::new(None)};static WRITING:Cell<bool>=const{Cell::new(false)};}
+// OLE 等远端数据时必须继续派发消息。禁止同一线程在取数途中又回到远端取数。
+thread_local! { static FETCHING: Cell<bool> = const { Cell::new(false) }; }
+struct FetchGuard;
+impl FetchGuard {
+    fn enter() -> windows::core::Result<Self> {
+        if FETCHING.with(|busy| busy.replace(true)) {
+            return Err(DV_E_FORMATETC.into());
+        }
+        Ok(Self)
+    }
+}
+impl Drop for FetchGuard {
+    fn drop(&mut self) {
+        FETCHING.with(|busy| busy.set(false));
+    }
+}
 struct Writing(bool);
 impl Writing {
     fn new() -> Self {
@@ -796,12 +812,16 @@ fn publish(object: &IDataObject, offer: &Arc<RemoteOffer>) -> Result<()> {
     let _writing = Writing::new();
     clipboard_retry(|| unsafe { OleSetClipboard(object) })?;
     *lock(&offer.session.error) = None;
-    STATE.with(|s| {
-        if let Some(s) = s.borrow_mut().as_mut() {
-            s.owner = Some((object.clone(), offer.clone()));
-            s.sequence = unsafe { GetClipboardSequenceNumber() };
-        }
+    // 系统剪贴板已经换成远端对象。旧 OLE 代理不能再拿来回答对方。
+    // 独立的文件发布不使用系统剪贴板。释放 COM 对象前先结束 STATE 借用。
+    let retired = STATE.with(|s| {
+        let mut state = s.borrow_mut();
+        let s = state.as_mut()?;
+        s.owner = Some((object.clone(), offer.clone()));
+        s.sequence = unsafe { GetClipboardSequenceNumber() };
+        Some(s.published.extract_if(|_, (source, _)| source.prepared.is_none()).collect::<Vec<_>>())
     });
+    drop(retired);
     Ok(())
 }
 /// 记下剪贴板上这份内容（按序号认）是哪一刻复制的，返回它已经复制了多少毫秒。
@@ -2016,6 +2036,7 @@ impl IDataObject_Impl for RemoteData_Impl {
             if let Some(v) = cache {
                 v
             } else {
+                let _fetch = FetchGuard::enter()?;
                 let f = self
                     .offer
                     .formats
@@ -2978,6 +2999,30 @@ mod tests {
             until(|| available(html) && !available(13)),
             "主控端更新的那份没有挂上"
         );
+    }
+
+    #[test]
+    fn nested_ole_fetch_cannot_request_the_same_remote_copy() {
+        let outer = FetchGuard::enter().unwrap();
+        assert!(FetchGuard::enter().is_err());
+        drop(outer);
+        assert!(FetchGuard::enter().is_ok());
+    }
+    #[test]
+    #[ignore = "读写剪贴板，只能在私有窗口站里跑"]
+    fn remote_offer_invalidates_the_local_ole_source() {
+        let _serial = isolated();
+        let runtime = tokio::runtime::Runtime::new().unwrap();
+        copy(Some("local"));
+        let (clipboard, rx) = session(&runtime, |_| {});
+        list(&rx, true);
+        let html = formats::register("HTML Format");
+        offer(&clipboard, 2, html, None);
+        assert!(until(|| available(html)));
+        ask(&clipboard, "old", true);
+        let reply = rx.recv_timeout(Duration::from_secs(2)).unwrap();
+        assert!(matches!(reply.response.and_then(|r| r.clip).and_then(|c| c.which),
+            Some(ClipboardResponseKind::FormatDataConfirm(c)) if c.err != 1));
     }
 
     /// 杂乱的汉字：压不掉多少，几兆的内容压完仍然是好几十块。

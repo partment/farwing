@@ -39,6 +39,8 @@ const FILE_BLOCK: usize = 512000;
 const MAX_DATA: usize = 128 * 1024 * 1024;
 const MAX_FILES: usize = 100_000;
 const MAX_PENDING: usize = 64;
+const REQUEST_IDLE: Duration = Duration::from_secs(15);
+const REQUEST_LIMIT: Duration = Duration::from_secs(120);
 /// 发数据块时，OpenUUYC 对端还没确认的块最多攒这么多就先停手等它。它一路上的队列都是
 /// 32 格，8 块（1 MiB）挤不满哪一格；别的对端一次只放一块在路上。
 const WINDOW: u32 = 8;
@@ -196,6 +198,7 @@ enum Value {
 struct Waiter {
     value: Mutex<Option<Result<Value, String>>>,
     changed: Condvar,
+    progress: Mutex<Instant>,
 }
 impl Waiter {
     fn finish(&self, value: Result<Value, String>) {
@@ -727,6 +730,7 @@ impl Inner {
         let waiter = Arc::new(Waiter {
             value: Mutex::new(None),
             changed: Condvar::new(),
+            progress: Mutex::new(Instant::now()),
         });
         {
             let mut p = lock(&self.pending);
@@ -746,6 +750,7 @@ impl Inner {
         Ok((id, waiter))
     }
     fn wait(&self, epoch: u64, id: i64, waiter: Arc<Waiter>) -> Result<Value> {
+        let started = Instant::now();
         loop {
             let completed = { lock(&waiter.value).take() };
             if let Some(value) = completed {
@@ -755,6 +760,12 @@ impl Inner {
             if !self.valid(epoch) {
                 lock(&self.pending).remove(&id);
                 bail!("剪贴板操作已取消");
+            }
+            // 每个有效数据块都续期。不能只靠通道关闭来唤醒正在粘贴的程序。
+            if started.elapsed() >= REQUEST_LIMIT || lock(&waiter.progress).elapsed() >= REQUEST_IDLE {
+                lock(&self.pending).remove(&id);
+                self.fail("读取远端剪贴板超时，请重新复制后再粘贴".into());
+                bail!("读取远端剪贴板超时");
             }
             native::pump();
             let guard = lock(&waiter.value);
@@ -948,6 +959,7 @@ impl Inner {
                             p.waiter.finish(Err("无效的剪贴板数据块".into()));
                             break;
                         }
+                        *lock(&p.waiter.progress) = Instant::now();
                         bytes.extend_from_slice(&b.data);
                         *next += 1;
                         ok = true;
@@ -1005,6 +1017,7 @@ impl Inner {
                         // 线上的时间戳两套量纲（见 `protocol::wire_filetime`），进来就
                         // 统一成 ticks:剪贴板挂载、拖放导入、写回本地剪贴板三个消费者
                         // 就都不必各自判一次。
+                        *lock(&p.waiter.progress) = Instant::now();
                         items.extend(s.file_descs.into_iter().map(|mut f| {
                             f.last_write_time = wire_filetime(f.last_write_time);
                             f
@@ -1104,6 +1117,24 @@ fn unavailable(req: Request) -> Option<Envelope> {
 mod tests {
     use super::*;
 
+    #[test]
+    fn stalled_request_releases_its_pending_slot() {
+        let clipboard = Clipboard::new();
+        let inner = &clipboard.0;
+        inner.active.store(true, Ordering::Release);
+        let waiter = Arc::new(Waiter {
+            value: Mutex::new(None),
+            changed: Condvar::new(),
+            progress: Mutex::new(Instant::now() - REQUEST_IDLE),
+        });
+        lock(&inner.pending).insert(1, Pending {
+            waiter: waiter.clone(),
+            collect: Collect::Read { task: 1, maximum: 1 },
+        });
+        assert!(inner.wait(clipboard.epoch(), 1, waiter).is_err());
+        assert!(lock(&inner.pending).is_empty());
+        assert!(clipboard.snapshot().error.unwrap().contains("超时"));
+    }
     fn stream(deflate: bool, data: Vec<u8>) -> Stream {
         let ask = ClipboardFormatDataAsk {
             format_id: 8,
