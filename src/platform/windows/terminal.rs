@@ -448,6 +448,9 @@ fn spawn(shell: &str, console: HPCON) -> Result<(HANDLE, Job)> {
         });
     let mut info = STARTUPINFOEXW::default();
     info.StartupInfo.cb = std::mem::size_of::<STARTUPINFOEXW>() as u32;
+    // 即使 bInheritHandles 为 false，Windows 仍可能复制父进程重定向的标准流。
+    // 显式留空，让子进程使用 ConPTY（microsoft/terminal#15814）。
+    info.StartupInfo.dwFlags = windows::Win32::System::Threading::STARTF_USESTDHANDLES;
     info.lpAttributeList = list;
     let mut process = PROCESS_INFORMATION::default();
     // SAFETY: the command line is null-terminated and mutable, the startup
