@@ -919,12 +919,13 @@ pub(crate) fn cursor_report(state: Vec<u8>) -> Vec<u8> {
     .encode_to_vec()
 }
 
-pub(crate) fn clipboard_permission(enabled: bool, ready: bool) -> Vec<u8> {
+pub(crate) fn clipboard_permission(enabled: bool, ready: bool, sync_enabled: bool) -> Vec<u8> {
     PbControlMessage {
         payload: Some(PbPayload::SystemStateChange(
             super::wire::ClipboardPermissionState {
                 files: Some(super::wire::ClipboardPermission { enabled }),
                 openuuyc_ready: Some(ready),
+                openuuyc_enabled: Some(sync_enabled),
             }
             .encode_to_vec(),
         )),

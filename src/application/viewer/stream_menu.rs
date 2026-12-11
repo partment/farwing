@@ -1044,8 +1044,10 @@ crate::ui::controls::observe_notice(ui.ctx(), "audio-output-disconnected", "音�
                                         .changed() {
                                         handle.set_clipboard_files(files);
                                     }
-                                    crate::ui::controls::progress_notice(ui.ctx(),"clipboard-wait","剪贴板同步",(!clip.active && snapshot.mouse_mode != MouseMode::View).then_some("等待剪贴板通道就绪"));
-crate::ui::controls::observe_notice(ui.ctx(), "clipboard-error", "剪贴板同步失败", crate::ui::controls::DialogIcon::Error, clip.error.as_deref());
+                                    if let Some(reason) = snapshot.clipboard_wait {
+                                        ui.label(RichText::new(reason).color(MUTED));
+                                    }
+                                    crate::ui::controls::observe_notice(ui.ctx(), "clipboard-error", "剪贴板同步失败", crate::ui::controls::DialogIcon::Error, clip.error.as_deref());
                                 }
                                 let privacy = &snapshot.privacy;
                                 let mut black = privacy.enabled;

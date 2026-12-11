@@ -315,6 +315,7 @@ pub struct StreamControlSnapshot {
     pub mouse_preference: MouseMode,
     pub mouse_mode: MouseMode,
     pub mouse_pending: bool,
+    pub(crate) clipboard_wait: Option<&'static str>,
     pub mouse_error: Option<String>,
     pub cursor_pending: bool,
     pub cursor_error: Option<String>,
@@ -456,6 +457,7 @@ struct StreamControlState {
     peer_clipboard: i32,
     peer_clipboard_reports_ready: bool,
     peer_clipboard_ready: bool,
+    peer_clipboard_enabled: Option<bool>,
     clipboard_files_allowed: bool,
     /// Last reported value of the clipboard gate, so the diagnostic only fires
     /// when it changes.
@@ -556,6 +558,7 @@ impl StreamControlHandle {
             peer_clipboard: 0,
             peer_clipboard_reports_ready: false,
             peer_clipboard_ready: false,
+            peer_clipboard_enabled: None,
             clipboard_files_allowed: true,
             clipboard_ready_reported: false,
             remote_upgrade: None,
@@ -783,6 +786,7 @@ impl StreamControlHandle {
             mouse_preference: state.device_preferences.mouse_mode,
             mouse_mode: state.mouse.mode(),
             mouse_pending: state.mouse.waiting_for_neutral() || state.mouse.transport_recovering(),
+            clipboard_wait: input::clipboard_wait(&state),
             mouse_error: state.mouse.error(),
             cursor_pending: state.cursor_pending.is_some(),
             cursor_error: state.cursor_error.clone(),

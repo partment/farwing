@@ -239,6 +239,8 @@ pub(super) struct ClipboardPermissionState {
     pub(super) files: Option<ClipboardPermission>,
     #[prost(bool, optional, tag = "100")]
     pub(super) openuuyc_ready: Option<bool>,
+    #[prost(bool, optional, tag = "101")]
+    pub(super) openuuyc_enabled: Option<bool>,
 }
 
 #[derive(Clone, PartialEq, prost::Message)]

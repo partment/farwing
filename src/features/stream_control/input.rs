@@ -403,14 +403,7 @@ impl StreamControlHandle {
         if !state.viewing_enabled || mode == MouseMode::View || self.microphone.needs_cleanup() {
             self.disable_microphone_locked(state);
         }
-        let clipboard_ready = state.viewing_enabled
-            && state.pb_connected
-            && state.control_channel_open
-            && state.text_channel_open
-            && state.mouse_transport_connected
-            && state.peer_clipboard >= 1
-            && mode != MouseMode::View
-            && (!state.peer_clipboard_reports_ready || state.peer_clipboard_ready);
+        let clipboard_ready = clipboard_wait(state).is_none();
         // Clipboard sync is gated on multiple conditions, and a session
         // that never syncs looks identical whichever one is missing.
         if clipboard_ready != state.clipboard_ready_reported {
@@ -531,6 +524,22 @@ pub(super) fn fail_cursor_request(state: &mut StreamControlState, sequence: i64,
     }
 }
 
+pub(super) fn clipboard_wait(state: &StreamControlState) -> Option<&'static str> {
+    if !state.viewing_enabled || !state.pb_connected || !state.control_channel_open
+        || !state.text_channel_open || !state.mouse_transport_connected {
+        Some("正在等待远端连接")
+    } else if state.peer_clipboard < 1 {
+        Some("对端不支持剪贴板同步")
+    } else if state.peer_clipboard_enabled == Some(false) {
+        Some("被控端已关闭剪贴板同步")
+    } else if state.mouse.policy_mode() == MouseMode::View {
+        Some("开启键鼠控制后才能同步剪贴板")
+    } else if state.peer_clipboard_reports_ready && !state.peer_clipboard_ready {
+        Some("正在等待被控端的剪贴板服务就绪")
+    } else {
+        None
+    }
+}
 pub(super) fn expire_cursor_request(state: &mut StreamControlState) {
     if let Some((sequence, _, started)) = state.cursor_pending
         && started.elapsed() >= std::time::Duration::from_secs(10)
@@ -595,7 +604,7 @@ mod tests {
         let report = |files, ready| {
             handle
                 .handle_protocol_message(
-                    &publisher::clipboard_permission(files, ready),
+                    &publisher::clipboard_permission(files, ready, true),
                     PbMessageSource::Text,
                 )
                 .unwrap();
@@ -603,6 +612,8 @@ mod tests {
         assert!(!ready());
         report(true, false);
         assert!(!ready());
+        handle.handle_protocol_message(&publisher::clipboard_permission(false, false, false), PbMessageSource::Text).unwrap();
+        assert_eq!(handle.snapshot().clipboard_wait, Some("被控端已关闭剪贴板同步"));
         report(false, true);
         assert!(ready());
         assert!(!lock(&handle.shared).clipboard_files_allowed);

@@ -3633,7 +3633,7 @@ impl Player {
         } else if clip.active {
             "剪贴板同步中，点击关闭".to_owned()
         } else {
-            "剪贴板同步已开启，等待通道就绪，点击关闭".to_owned()
+            control.clipboard_wait.unwrap_or("正在启动剪贴板同步").to_owned()
         };
         if row
             .add_enabled_ui(

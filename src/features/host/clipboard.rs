@@ -280,12 +280,12 @@ async fn binding(
             backend.policy(policy, native, official_drop);
             let files = policy.files && policy.enabled;
             let ready = policy.enabled && backend.clipboard_ready();
-            if permission != Some((files, ready)) {
-                let data = bytes::Bytes::from(crate::features::stream_control::publisher::clipboard_permission(files, ready));
+            if permission != Some((files, ready, settings.enabled)) {
+                let data = bytes::Bytes::from(crate::features::stream_control::publisher::clipboard_permission(files, ready, settings.enabled));
                 let Some(sent) = crate::lifecycle::while_current(cancel, Duration::from_millis(100), &current,
                     tokio::time::timeout(Duration::from_secs(30), channel.send_text_bytes(&data))).await else { continue; };
                 sent??;
-                permission = Some((files, ready));
+                permission = Some((files, ready, settings.enabled));
                 tracing::debug!(ready, files, "被控端剪贴板同步状态");
             }
             let status = backend.status();

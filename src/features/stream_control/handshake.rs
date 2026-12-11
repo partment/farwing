@@ -71,6 +71,7 @@ impl StreamControlHandle {
                 if !open {
                     state.initial_capture_sync_sent = false;
                     state.peer_clipboard_ready = false;
+                    state.peer_clipboard_enabled = None;
                 }
             }
             _ => return,
@@ -286,6 +287,7 @@ impl StreamControlHandle {
                 && let Some(ready) = clipboard.openuuyc_ready
             {
                 state.peer_clipboard_ready = ready;
+                state.peer_clipboard_enabled = clipboard.openuuyc_enabled;
             }
             if was_hidden
                 && !self.cursor.hidden()
