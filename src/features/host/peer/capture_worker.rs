@@ -237,7 +237,6 @@ pub(super) fn capture_loop(
             // quality budget and QoS label, not only the GPU texture size.
             wanted.quality = wanted.quality.min(maximum_quality);
         }
-        transport.fps(wanted.fps);
         let bounds = if automatic.is_some() {
             crate::features::host::parameters::automatic(
                 wanted.format,
@@ -469,7 +468,9 @@ pub(super) fn capture_loop(
                 }
             }
         }
-        let wait_ms = ((1000.0 / f64::from(wanted.fps)).round() as u32).max(1);
+        let capture_fps = transport.capture_fps(wanted.fps);
+        transport.fps(capture_fps);
+        let wait_ms = ((1000.0 / f64::from(capture_fps)).round() as u32).max(1);
         let capture_started = Instant::now();
         // AcquireNextFrame already blocks until the next desktop present (or
         // this timeout). Sleeping to a separate deadline first makes the loop
@@ -519,8 +520,8 @@ pub(super) fn capture_loop(
             // 目标帧率低于刷新率时按截止时间丢帧，截止时间每次只推进一个周期：
             // 144Hz 屏上 60fps 才会 2/3 帧交替取（60fps），而不是每帧都等到
             // 下一个 ≥0.9 周期（48fps）。
-            if wanted.fps < screen.fps {
-                let period = Duration::from_secs_f64(1.0 / f64::from(wanted.fps));
+            if capture_fps < screen.fps {
+                let period = Duration::from_secs_f64(1.0 / f64::from(capture_fps));
                 if next_frame_at.is_some_and(|at| raw.captured < at) {
                     continue;
                 }
@@ -694,7 +695,7 @@ pub(super) fn capture_loop(
                     continue;
                 };
                 if last_frame.is_some_and(|at| {
-                    at.elapsed() < Duration::from_secs_f64(1.0 / f64::from(wanted.fps.min(30)))
+                    at.elapsed() < Duration::from_secs_f64(1.0 / f64::from(capture_fps.min(30)))
                 }) {
                     continue;
                 }
@@ -706,8 +707,8 @@ pub(super) fn capture_loop(
         // AcquireNextFrame 按桌面刷新率交付，目标帧率更低时在这里按时间戳丢弃，
         // 不能靠抓帧前 sleep 来限速，否则会稳定错过 vblank。截止时间按周期累加，
         // 144Hz 屏上 60fps 才不会掉到 48fps。
-        if wanted.fps < screen.fps {
-            let period = Duration::from_secs_f64(1.0 / f64::from(wanted.fps));
+        if capture_fps < screen.fps {
+            let period = Duration::from_secs_f64(1.0 / f64::from(capture_fps));
             if next_frame_at.is_some_and(|at| frame.captured < at) {
                 continue;
             }

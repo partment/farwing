@@ -582,6 +582,10 @@ impl Transport {
         }
         self.0.feedback_wake.notify_waiters();
     }
+    pub(crate) fn capture_fps(&self, requested: u32) -> u32 {
+        let controller = lock(&self.0.controller);
+        super::parameters::capture_fps(requested, controller.target, controller.send_budget())
+    }
     pub(crate) fn media_rate(&self) -> u32 {
         let target = lock(&self.0.controller).send_budget();
         let total = self.allocation(target, super::allocation::View::Media);
@@ -589,6 +593,7 @@ impl Transport {
     }
     pub(crate) fn automatic_rates(&self) -> super::parameters::NetworkSample {
         let (target, lower, loss, generation) = lock(&self.0.controller).estimates();
+
         super::parameters::NetworkSample {
             probe: self.allocation(target, super::allocation::View::Probe),
             lower: self.allocation(lower, super::allocation::View::Probe),

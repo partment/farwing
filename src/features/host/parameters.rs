@@ -126,6 +126,22 @@ pub(crate) fn automatic(
     result
 }
 
+// Admit fewer pictures before encoding. Changing the configured framerate here
+// would rebuild some hardware encoders and force a keyframe on every dip.
+pub(super) fn capture_fps(requested: u32, target: u32, budget: u32) -> u32 {
+    if target == 0 || budget >= target {
+        return requested;
+    }
+    ((requested as f64 * (budget as f64 / target as f64).sqrt()).round() as u32)
+        .clamp(requested.min(12), requested)
+}
+
+#[test]
+fn capture_limit_recovers_without_changing_low_user_framerates() {
+    assert_eq!(capture_fps(90, 8_000_000, 2_000_000), 45);
+    assert_eq!(capture_fps(90, 8_000_000, 8_000_000), 90);
+    assert_eq!(capture_fps(8, 8_000_000, 120_000), 8);
+}
 pub(crate) struct AutoQuality {
     current: i32,
     maximum: i32,
