@@ -80,9 +80,7 @@ impl Sender {
         }) {
             self.clear();
         }
-        if self.sources.is_empty() {
-            self.interleave = interleave;
-        }
+        self.interleave = interleave && (self.sources.is_empty() || self.interleave);
         let mut shard = Vec::with_capacity(raw.len() + 2);
         shard.extend_from_slice(&(raw.len() as u16).to_be_bytes());
         shard.extend_from_slice(&raw);

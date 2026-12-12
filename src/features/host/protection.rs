@@ -414,12 +414,14 @@ impl Budget {
         if !self.network || self.suppressed || self.strategy || size == 0 {
             return (0, 0);
         }
-        let limit = self.allowance();
-        let count = if self.state == 0 {
-            count
-        } else {
-            count.min(limit.saturating_sub(self.used + self.reserved) / size)
-        };
+        // A one-packet tail can otherwise double traffic indefinitely. Even
+        // on a healthy link, share the half-second window with RTX. Keep
+        // enough for a first repair before the first rate update.
+        let mut limit = self.allowance();
+        if self.state == 0 {
+            limit = limit.max((self.bwe * 0.2 / 16.0) as usize).max(size);
+        }
+        let count = count.min(limit.saturating_sub(self.used + self.reserved) / size);
         if count == 0 {
             return (0, 0);
         }
@@ -478,6 +480,11 @@ impl Budget {
         } else {
             0.0
         };
+        let headroom = if self.state == 0 && !self.suppressed {
+            headroom
+        } else {
+            0
+        };
         ((f64::from(total.saturating_add(headroom)) * (1.0 - overhead.min(0.5))) as u32).min(total)
     }
     /// Successful media/RTX/FEC egress bytes, including accounted wire overhead.
@@ -491,6 +498,9 @@ impl Budget {
     pub fn fec_enabled(&self) -> bool {
         self.network && !self.suppressed && !self.strategy
     }
+    pub fn can_interleave(&self) -> bool {
+        self.state == 0 && self.bwe >= 10_000_000.0
+    }
 }
 
 #[test]
@@ -502,8 +512,33 @@ fn repairs_only_use_available_headroom_up_to_the_video_ceiling() {
     assert_eq!(b.media_rate(4_000_000, 0), 3_200_000);
     assert_eq!(b.media_rate(4_000_000, 500_000), 3_600_000);
     assert_eq!(b.media_rate(4_000_000, 1_000_000), 4_000_000);
+    b.update(4_000_000, 0.05, false, false, Duration::from_millis(120));
+    assert_eq!(b.media_rate(4_000_000, 1_000_000), 3_200_000);
+    b.state = 0;
     b.record(Kind::Media, 10_000);
     assert_eq!(b.media_rate(4_000_000, 1_000_000), 4_000_000);
+}
+#[test]
+fn small_tail_repairs_and_rtx_share_the_window_before_congestion() {
+    let mut b = Budget::default();
+    b.network(true);
+    let (count, id) = b.reserve_fec(1, 1200);
+    assert_eq!(count, 1);
+    b.finish(id, 1200);
+    b.update(120_000, 0.05, false, false, Duration::ZERO);
+    let id = b.reserve_rtx(1200, 0).unwrap();
+    b.finish(id, 1200);
+    let (count, id) = b.reserve_fec(6, 1200);
+    assert_eq!(count, 1);
+    b.finish(id, 1200);
+    assert_eq!(b.reserve_fec(1, 1200).0, 0);
+    b.window -= Duration::from_millis(500);
+    assert_eq!(b.reserve_fec(6, 1200).0, 3);
+    assert!(!b.can_interleave());
+    b.update(10_000_000, 0.05, false, false, Duration::ZERO);
+    assert!(b.can_interleave());
+    b.update(10_000_000, 0.05, true, false, Duration::ZERO);
+    assert!(!b.can_interleave());
 }
 #[test]
 fn a_burst_cannot_borrow_two_repairs_for_every_missing_packet() {

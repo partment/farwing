@@ -1182,7 +1182,11 @@ impl Transport {
         Ok(size)
     }
     fn fec_source(&self, packet: &Packet) {
-        if !lock(&self.0.budget).fec_enabled() {
+        let (enabled, can_interleave) = {
+            let budget = lock(&self.0.budget);
+            (budget.fec_enabled(), budget.can_interleave())
+        };
+        if !enabled {
             if let Some(f) = lock(&self.0.fec).as_mut() {
                 f.clear();
             }
@@ -1202,8 +1206,10 @@ impl Transport {
             let c = lock(&self.0.controller);
             let target = c.send_budget();
             let interleave = self.0.interleaved_fec
+                && can_interleave
                 && c.burst_loss()
-                && target >= 10_000_000
+                && !c.feedback_stalled()
+                && !c.delay_overuse()
                 && target == c.target
                 && !c.link_pressure();
             (c.loss, c.rtt.ms().max(0) as u64, target, interleave)
