@@ -130,6 +130,22 @@ fn report_negotiation(reporter: Option<NegotiationReporter<'_>>, event: Negotiat
     }
 }
 
+// SOAC 在 data 上标记会话，forward_setting 则标在对应的消息体上。
+fn event_ice_id(args: &[Value]) -> Option<&str> {
+    let data = args.first()?.get("data")?;
+    data.get("ice_id")
+        .or_else(|| data.get(data.get("type")?.as_str()?)?.get("ice_id"))?
+        .as_str()
+}
+
+#[test]
+fn room_events_keep_their_own_ice_id() {
+    let soac = serde_json::json!({"data":{"type":"candidate","ice_id":"terminal"}});
+    let setting = serde_json::json!({"data":{"type":"device_capability","device_capability":{"ice_id":"desktop"}}});
+    assert_eq!(event_ice_id(&[soac]), Some("terminal"));
+    assert_eq!(event_ice_id(&[setting]), Some("desktop"));
+    assert_eq!(event_ice_id(&[]), None);
+}
 fn handle_signal_app_data(args: &[Value], binary: &[Vec<u8>], peer: &NativePeer) -> bool {
     let Some(data) = args.first().and_then(|value| value.get("data")) else {
         return false;
@@ -403,12 +419,14 @@ impl SignalSession {
         self.send_binary_packet(header, attachment)?;
         report_negotiation(reporter, NegotiationEvent::OfferSent);
 
-        match timeout(
+        let mut pending_events = VecDeque::new();
+        let exchange = timeout(
             WEBRTC_CONNECT_TIMEOUT,
-            self.exchange_ice(info, peer, &mut local_candidates, &mut progress, reporter),
-        )
-        .await
-        {
+            self.exchange_ice(info, peer, &mut local_candidates, &mut progress, reporter, &mut pending_events),
+        ).await;
+        // 新通道协商失败或超时，原有连接的消息仍要交回房间处理。
+        self.deferred.append(&mut pending_events);
+        match exchange {
             Ok(result) => result,
             Err(_) => {
                 let ice = peer.ice_diagnostics().await;
@@ -524,16 +542,15 @@ impl SignalSession {
         local_candidates: &mut tokio::sync::broadcast::Receiver<Option<RTCIceCandidateInit>>,
         progress: &mut NegotiationProgress,
         reporter: Option<NegotiationReporter<'_>>,
+        pending_events: &mut VecDeque<EnginePacket>,
     ) -> Result<()> {
         use webrtc::peer_connection::peer_connection_state::RTCPeerConnectionState;
 
         let mut local_gathering_complete = false;
         let mut answer_installed = false;
-        let mut pending_events = VecDeque::new();
 
         loop {
             if peer.connection_state() == RTCPeerConnectionState::Connected {
-                self.deferred.append(&mut pending_events);
                 self.transport.set_controlling(true);
                 report_negotiation(reporter, NegotiationEvent::Connected);
                 return Ok(());
@@ -561,6 +578,14 @@ impl SignalSession {
                     }
                 },
                 packet = self.next_packet() => match packet? {
+                    EnginePacket::Message(SocketPacket::Event { namespace, id, event, args, binary })
+                        if matches!(event.as_str(), "forward_setting" | "soac")
+                            && event_ice_id(&args).is_some_and(|ice| ice != info.ice_id) =>
+                    {
+                        pending_events.push_back(EnginePacket::Message(SocketPacket::Event {
+                            namespace, id, event, args, binary,
+                        }));
+                    }
                     EnginePacket::Message(SocketPacket::Event { namespace, id, event, args, binary })
                         if event == "forward_setting" =>
                     {
@@ -630,7 +655,6 @@ impl SignalSession {
                 },
                 state = peer.next_connection_state() => match state {
                     Some(RTCPeerConnectionState::Connected) => {
-                        self.deferred.append(&mut pending_events);
                         self.transport.set_controlling(true);
                         report_negotiation(reporter, NegotiationEvent::Connected);
                         return Ok(())
@@ -969,12 +993,7 @@ impl SignalSession {
                         Ok(EnginePacket::Message(SocketPacket::Event { event, args, binary, .. }))
                             if event == "soac" =>
                         {
-                            let ice = args
-                                .first()
-                                .and_then(|value| value.get("data"))
-                                .and_then(|data| data.get("ice_id"))
-                                .and_then(Value::as_str);
-                            let index = ice.and_then(|ice| {
+                            let index = event_ice_id(&args).and_then(|ice| {
                                 slots.iter().position(|slot| slot.control.ice_id == ice)
                             });
                             let Some(index) = index else { continue; };
@@ -1000,11 +1019,12 @@ impl SignalSession {
                         Ok(EnginePacket::Message(SocketPacket::Event { event, args, binary, .. }))
                             if event == "forward_setting" =>
                         {
-                            let (Some(peer), Some(control)) =
-                                (primary_peer.as_ref(), primary_control.as_ref())
-                            else {
-                                continue;
+                            let slot = match event_ice_id(&args) {
+                                Some(ice) => slots.iter().find(|s| s.control.ice_id == ice),
+                                None => slots.first(),
                             };
+                            let Some(slot) = slot else { continue };
+                            let (peer, control) = (&slot.peer, &slot.control);
                             if handle_signal_app_data(&args, &binary, peer) {
                                 continue;
                             }
@@ -1028,7 +1048,8 @@ impl SignalSession {
                                     ice_id,
                                     attempt_switch_type,
                                 }) => {
-                                    if !peer.allows_network_switch()
+                                    if primary_control.as_ref().is_none_or(|p| p.ice_id != ice_id)
+                                        || !peer.allows_network_switch()
                                         || ice_id != control.ice_id
                                         || transport_type == 0
                                         || !peer.can_switch_ice_network()
