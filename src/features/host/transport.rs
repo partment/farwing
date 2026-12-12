@@ -555,7 +555,7 @@ impl Transport {
         self.0.feedback_wake.notify_waiters();
     }
     pub(crate) fn media_rate(&self) -> u32 {
-        let target = lock(&self.0.controller).target;
+        let target = lock(&self.0.controller).send_budget();
         let total = self.allocation(target, super::allocation::View::Media);
         lock(&self.0.budget).media_rate(total)
     }
@@ -686,7 +686,7 @@ impl Transport {
                 // Probe headroom is only an observation for automatic quality.
                 // Repair budgets must use the same ordinary share as media.
                 let allocation =
-                    stream.allocation(controller.target, super::allocation::View::Media);
+                    stream.allocation(controller.send_budget(), super::allocation::View::Media);
                 stream.0.repair_rate.store(
                     lock(&stream.0.send_rate).limit(allocation),
                     Ordering::Release,
@@ -706,7 +706,7 @@ impl Transport {
                 let span = report_at.elapsed().as_secs_f64();
                 for stream in self.streams() {
                     let allocation =
-                        stream.allocation(controller.target, super::allocation::View::Media);
+                        stream.allocation(controller.send_budget(), super::allocation::View::Media);
                     let budget = lock(&stream.0.budget);
                     let totals = budget.sent_totals();
                     let rates = reported_bytes
@@ -732,6 +732,11 @@ impl Transport {
                     feedbacks = controller.feedback_count,
                     target_bps = controller.target,
                     pacing_bps = controller.pacing,
+                    short_term_bps = controller.send_budget(),
+                    feedback_stalled = controller.feedback_stalled(),
+                    burst_loss = controller.burst_loss(),
+                    longest_loss_run = controller.delivery.longest_run,
+                    reordered_packets = controller.delivery.reordered,
                     loss = controller.loss,
                     delay_overuse = controller.delay_overuse(),
                     link_pressure = controller.link_pressure(),
@@ -899,7 +904,10 @@ impl Transport {
             drop(pacer);
             drop(egress);
             let deadline = Instant::now() + delay;
-            struct TimerSlot<'a>(&'a Mutex<Option<timer::HighResTimer>>, Option<timer::HighResTimer>);
+            struct TimerSlot<'a>(
+                &'a Mutex<Option<timer::HighResTimer>>,
+                Option<timer::HighResTimer>,
+            );
             impl Drop for TimerSlot<'_> {
                 fn drop(&mut self) {
                     if let Some(t) = self.1.take() {
@@ -911,7 +919,11 @@ impl Transport {
                 &self.0.pacer_timer,
                 Some(lock(&self.0.pacer_timer).take().unwrap_or_default()),
             );
-            let wait = slot.1.as_mut().expect("timer present").sleep_until(deadline);
+            let wait = slot
+                .1
+                .as_mut()
+                .expect("timer present")
+                .sleep_until(deadline);
             tokio::select! {
                 _ = self.0.cancel.cancelled() => return Err(Error::ErrIoEOF),
                 _ = wait => {}

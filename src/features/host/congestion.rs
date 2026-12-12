@@ -1,4 +1,5 @@
 //! Sender transport feedback -> GoogCC. Times are taken at actual packet egress.
+pub(super) mod delivery;
 use goog_cc::{
     AlrDetectorConfig, GoogCcConfig, GoogCcNetworkController,
     experiments::FieldTrials,
@@ -72,6 +73,7 @@ pub(crate) struct Controller {
     pub probes: VecDeque<ProbeClusterConfig>,
     pressure: Pressure,
     burst: super::burst::Burst,
+    pub(super) delivery: delivery::Delivery,
     pub feedback_count: u64,
 }
 struct Tracked {
@@ -140,6 +142,7 @@ impl Controller {
             probes: VecDeque::new(),
             pressure: Pressure::default(),
             burst: super::burst::Burst::default(),
+            delivery: delivery::Delivery::default(),
             feedback_count: 0,
         };
         // Apply the initial constraints before any capture or ICE callback can replace them.
@@ -215,6 +218,7 @@ impl Controller {
         self.apply(update);
         if !available {
             self.probes.clear();
+            self.delivery = delivery::Delivery::default();
         }
     }
     pub fn route_changed(&mut self, udp_lan: bool) {
@@ -232,6 +236,7 @@ impl Controller {
         self.remote_offset = None;
         self.pressure = Pressure::default();
         self.burst = super::burst::Burst::default();
+        self.delivery = delivery::Delivery::default();
         self.probes.clear();
         self.apply(update);
     }
@@ -338,8 +343,24 @@ impl Controller {
     pub fn delay_overuse(&self) -> bool {
         self.core.delay_state() == BandwidthUsage::Overusing
     }
+    pub fn burst_loss(&self) -> bool {
+        self.delivery.burst(self.now().us())
+    }
+    pub fn send_budget(&self) -> u32 {
+        self.delivery.rate(self.target)
+    }
+    pub fn feedback_stalled(&self) -> bool {
+        self.flight > 12_000
+            && self
+                .delivery
+                .last_feedback
+                .is_some_and(|at| self.now().us() - at > (3 * self.rtt.us()).max(300_000))
+    }
     pub fn probe_is_current(&self, cluster: &ProbeClusterConfig) -> bool {
         self.available
+            && !self.burst_loss()
+            && !self.feedback_stalled()
+            && self.send_budget() == self.target
             && cluster.at_time >= self.route_at
             && self.now() - cluster.at_time <= TimeDelta::from_seconds(5)
     }
@@ -424,6 +445,16 @@ impl Controller {
             if status == SymbolTypeTcc::PacketReceivedWithoutDelta {
                 continue;
             }
+            if stored.packet.pacing_info.probe_cluster_id == PacedPacketInfo::NOT_APROBE {
+                self.delivery.observe(
+                    stored.packet.sequence_number,
+                    stored.packet.send_time.us(),
+                    received.then_some(received_at),
+                    stored.packet.size.bytes() as u64,
+                    now.us(),
+                    self.target,
+                );
+            }
             packets.push(PacketResult {
                 sent_packet: stored.packet,
                 receive_time: if received {
@@ -440,8 +471,9 @@ impl Controller {
         self.feedback_count = self.feedback_count.saturating_add(1);
         packets.sort_by_key(|p| p.sent_packet.send_time);
         self.pressure.update(&packets);
-        self.core
-            .set_random_loss_no_backoff(self.pressure.random_loss);
+        self.core.set_random_loss_no_backoff(
+            self.pressure.random_loss && !self.burst_loss() && self.send_budget() == self.target,
+        );
         let update = self
             .core
             .on_transport_packets_feedback(TransportPacketsFeedback {
@@ -603,11 +635,7 @@ impl Pressure {
             }
             _ => {}
         }
-        if self.state == 2 {
-            self.random_loss = false;
-        } else if let Some(r) = correlation {
-            self.random_loss = loss >= 0.03 && r < 0.6;
-        }
+        self.random_loss = self.state != 2 && loss >= 0.03 && correlation.is_some_and(|r| r < 0.6);
     }
 }
 
