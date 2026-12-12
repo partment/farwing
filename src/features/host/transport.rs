@@ -9,7 +9,7 @@ use goog_cc::{
     units::DataRate,
 };
 use std::{
-    collections::{BTreeMap, HashMap, HashSet, VecDeque},
+    collections::{BTreeMap, BinaryHeap, HashMap, HashSet, VecDeque},
     sync::{
         Arc, Mutex,
         atomic::{AtomicBool, AtomicU64, Ordering},
@@ -218,6 +218,15 @@ struct Bound {
     info: StreamInfo,
     writer: Writer,
 }
+#[derive(Eq, PartialEq, Ord, PartialOrd)]
+struct Repair {
+    keyframe: bool,
+    first: bool,
+    marker: bool,
+    serial: u64,
+    ssrc: u32,
+    seq: u16,
+}
 struct Stored {
     epoch: u64,
     packet: Packet,
@@ -227,6 +236,14 @@ struct Stored {
     repairs: u32,
     sent_at: Instant,
     captured: Option<Instant>,
+}
+impl Stored {
+    fn repair_deadline(&self, rtt: Duration) -> Instant {
+        // Allow for a whole keyframe at a low wire rate. Short-lived deltas
+        // should not receive repeated retransmits for the entire history TTL.
+        let floor = Duration::from_millis(if self.keyframe { 1500 } else { 350 });
+        self.sent_at + floor.max((rtt * 3).min(Duration::from_secs(3)))
+    }
 }
 struct FrameMeta {
     timestamp: u32,
@@ -330,7 +347,7 @@ struct Shared {
     history: Mutex<History>,
     repair_rate: AtomicU64,
     send_rate: Mutex<SendRate>,
-    repairs: Mutex<(VecDeque<(u32, u16)>, HashSet<(u32, u16)>)>,
+    repairs: Mutex<(BinaryHeap<Repair>, HashSet<(u32, u16)>)>,
     wake: tokio::sync::Notify,
     tcc_id: AtomicU64,
     timing_ids: Mutex<[u8; 4]>,
@@ -442,7 +459,7 @@ impl Transport {
                 updated: Instant::now(),
                 limit_base: 0.0,
             }),
-            repairs: Mutex::new((VecDeque::new(), HashSet::new())),
+            repairs: Mutex::new((BinaryHeap::new(), HashSet::new())),
             wake: tokio::sync::Notify::new(),
             tcc_id: AtomicU64::new(0),
             timing_ids: Mutex::new([0; 4]),
@@ -1508,7 +1525,8 @@ impl Transport {
         }
     }
     pub(crate) fn nack(&self, nack: &TransportLayerNack) {
-        if !self.active() || lock(&self.0.history).primary != Some(nack.media_ssrc) {
+        let history = lock(&self.0.history);
+        if !self.active() || history.primary != Some(nack.media_ssrc) {
             return;
         }
         lock(&self.0.budget).nack();
@@ -1518,8 +1536,18 @@ impl Transport {
                 if queue.1.len() >= 38400 {
                     break;
                 }
+                let Some(packet) = history.packets.get(&seq) else {
+                    continue;
+                };
                 if queue.1.insert((nack.media_ssrc, seq)) {
-                    queue.0.push_back((nack.media_ssrc, seq));
+                    queue.0.push(Repair {
+                        keyframe: packet.keyframe,
+                        first: packet.repairs == 0,
+                        marker: packet.packet.header.marker,
+                        serial: packet.serial,
+                        ssrc: nack.media_ssrc,
+                        seq,
+                    });
                 }
             }
         }
@@ -1535,13 +1563,13 @@ impl Transport {
             if !self.active() {
                 return;
             }
-            let pending = lock(&self.0.repairs).0.pop_front();
-            let Some((ssrc, seq)) = pending else {
+            let pending = lock(&self.0.repairs).0.pop();
+            let Some(repair) = pending else {
                 tokio::select! {_=self.0.cancel.cancelled()=>return,_=&mut wake=>{}}
                 continue;
             };
-            let result = self.repair(ssrc, seq, &mut window, &mut window_bytes).await;
-            lock(&self.0.repairs).1.remove(&(ssrc, seq));
+            let result = self.repair(&repair, &mut window, &mut window_bytes).await;
+            lock(&self.0.repairs).1.remove(&(repair.ssrc, repair.seq));
             if let Err(error) = result {
                 if self.active() {
                     tracing::debug!(%error,"host RTX write failed");
@@ -1551,18 +1579,18 @@ impl Transport {
     }
     async fn repair(
         &self,
-        ssrc: u32,
-        seq: u16,
+        repair: &Repair,
         window: &mut VecDeque<(Instant, usize)>,
         window_bytes: &mut usize,
     ) -> Result<()> {
         if !self.active() {
             return Ok(());
         }
+        let seq = repair.seq;
         let next = {
             let mut history = lock(&self.0.history);
             self.prune_history(&mut history);
-            if history.primary != Some(ssrc) {
+            if history.primary != Some(repair.ssrc) {
                 return Ok(());
             }
             let Some(bound) = history.rtx.clone() else {
@@ -1572,6 +1600,10 @@ impl Transport {
                 return Ok(());
             };
             let rtt = self.0.rtt_us.load(Ordering::Relaxed);
+            let deadline = stored.repair_deadline(Duration::from_micros(rtt));
+            if stored.serial != repair.serial || Instant::now() >= deadline {
+                return Ok(());
+            }
             if stored
                 .repair_at
                 .is_some_and(|at| rtt > 0 && at.elapsed() < Duration::from_micros(rtt))
@@ -1614,16 +1646,22 @@ impl Transport {
             packet.header.payload_type = payload_type;
             packet.header.sequence_number = history.rtx_sequence;
             history.rtx_sequence = history.rtx_sequence.wrapping_add(1);
-            (bound, packet, reservation, serial, epoch)
+            (bound, packet, reservation, serial, epoch, deadline)
         };
         let mut reservation = Reserved {
             transport: self.clone(),
             id: next.2,
             actual: 0,
         };
-        let bytes = self
-            .write(&next.0.writer, &next.1, &format_attributes(next.4))
-            .await?;
+        let Ok(result) = tokio::time::timeout_at(
+            next.5.into(),
+            self.write(&next.0.writer, &next.1, &format_attributes(next.4)),
+        )
+        .await
+        else {
+            return Ok(());
+        };
+        let bytes = result?;
         if bytes == 0 {
             return Ok(());
         }
@@ -1640,6 +1678,32 @@ impl Transport {
         *window_bytes += reservation.actual;
         Ok(())
     }
+}
+
+#[test]
+fn keyframe_tail_precedes_repeated_old_delta_repair() {
+    let mut q = BinaryHeap::new();
+    for (seq, keyframe, first, marker) in [
+        (10, false, false, false),
+        (12, true, true, true),
+        (11, true, true, false),
+        (13, false, true, true),
+    ] {
+        q.push(Repair {
+            keyframe,
+            first,
+            marker,
+            serial: seq as u64,
+            ssrc: 10,
+            seq,
+        });
+    }
+    assert_eq!(
+        std::iter::from_fn(|| q.pop())
+            .map(|r| r.seq)
+            .collect::<Vec<_>>(),
+        [12, 11, 13, 10]
+    );
 }
 struct Ticket {
     transport: Transport,

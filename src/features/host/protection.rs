@@ -432,10 +432,13 @@ impl Budget {
         }
         let limit = self.allowance();
         let enough = bytes <= limit.saturating_sub(self.used + self.reserved);
-        if self.state == 0 && !self.suppressed || enough {
+        if enough {
             return Some(self.reserve(bytes, limit, false));
         }
-        if previous < 2 {
+        // One shared emergency allowance per half second, not two unlimited
+        // retransmissions per sequence number in a large outage.
+        let extra = (self.bwe / 160.0) as usize;
+        if previous < 2 && self.used + self.reserved + bytes <= limit + extra.max(2600) {
             Some(self.reserve(bytes, limit, true))
         } else {
             None
@@ -488,4 +491,22 @@ impl Budget {
     pub fn fec_enabled(&self) -> bool {
         self.network && !self.suppressed && !self.strategy
     }
+}
+
+#[test]
+fn a_burst_cannot_borrow_two_repairs_for_every_missing_packet() {
+    let mut budget = Budget {
+        network: true,
+        bwe: 300_000.0,
+        ..Budget::default()
+    };
+    let mut accepted = 0;
+    for _ in 0..61 {
+        if let Some(id) = budget.reserve_rtx(1200, 0) {
+            budget.finish(id, 1200);
+            accepted += 1;
+        }
+    }
+    assert!((2..=10).contains(&accepted));
+    assert!(budget.debt <= 2600);
 }
