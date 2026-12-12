@@ -784,7 +784,7 @@ fn process(state: &mut State, command: Command) {
                 if session.file_offers.is_none()
                     && session.valid(session.epoch.load(Ordering::Acquire))
                 {
-                    let first = state.sessions.is_empty();
+                    let first = sessions(state).is_empty();
                     let result = poll_local(state).and_then(|()| {
                         if first {
                             // 第一次观察到的内容没有可靠的复制时间。
@@ -1369,7 +1369,9 @@ fn poll_local(state: &mut State) -> Result<()> {
         return Ok(());
     }
     for session in sessions(state) {
-        announce(state, &session, None)?;
+        if let Err(error) = announce(state, &session, None) {
+            session.fail(error.to_string());
+        }
     }
     Ok(())
 }
@@ -1849,6 +1851,44 @@ pub(super) fn rgba_to_dib(width: u32, height: u32, rgba: &[u8]) -> Result<Vec<u8
 mod tests {
     use super::*;
 
+    #[tokio::test(flavor = "multi_thread")]
+    #[ignore = "会占用系统剪贴板，请在独立的 Xvfb 或 Wayland 会话运行"]
+    async fn reconnect_announces_existing_text_and_answers_host_requests() -> Result<()> {
+        let mut local = arboard::Clipboard::new()?;
+        local.set_text("before connection")?;
+        let clipboard = Clipboard::new();
+        let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+        let sender = tokio::spawn(clipboard.sender(move |_, data| {
+            let _ = tx.send(data);
+            async { Ok(()) }
+        }));
+        clipboard.set_enabled(true)?;
+        clipboard.openuuyc_peer(true);
+        for host in [false, false, true] {
+            if host {
+                clipboard.host_role();
+            }
+            clipboard.policy(true, false);
+            if host {
+                let ask = ClipboardRequestKind::OpenuuycFormatListAsk(ClipboardFormatListAsk {});
+                clipboard.receive(&request(1, ask).encode_to_vec())?;
+            }
+            let data = tokio::time::timeout(Duration::from_secs(5), rx.recv())
+                .await?
+                .context("剪贴板发送线程已结束")?;
+            let sent = Envelope::decode(data.as_slice())?;
+            let Some(ClipboardRequestKind::FormatList(list)) =
+                sent.request.and_then(|r| r.clip).and_then(|c| c.which)
+            else {
+                anyhow::bail!("连接时未发出本地内容清单");
+            };
+            assert!(list.openuuyc_age_ms.is_some());
+            assert!(list.formats.iter().any(|f| f.id == 13));
+            clipboard.suspend();
+        }
+        sender.abort();
+        Ok(())
+    }
     /// 本机这台 Wayland 桌面上，X11 与 Wayland 的剪贴板互不相通（实测 `xclip`
     /// 写的 `wl-paste` 看不见，反过来也一样），所以文件复制只写 X11 那条 offer
     /// 时，Wayland 原生的文件管理器根本读不到 `text/uri-list`——伸手粘贴什么也
