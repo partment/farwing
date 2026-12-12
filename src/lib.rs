@@ -110,7 +110,8 @@ pub async fn debug_dual_probe(
         tokio::time::sleep(std::time::Duration::from_secs(8)).await;
         println!(
             "文件传输后界面认为有观看会话：{}",
-            session::controller::has_gui_connection(&client.device_id(), &device.device_id)
+            session::controller::gui_connection_activity(&client.device_id(), &device.device_id)
+                .is_some_and(|activity| activity.viewing)
         );
         println!("文件传输期间终端仍有 {} 条会话", handle.list().await?.len());
         drop(files);

@@ -2,6 +2,27 @@
 use super::*;
 use crate::account::api::DeviceInfo;
 
+pub(crate) fn required(controller: &str, device: &DeviceInfo) -> bool {
+    device.participant_count() > 0 && !super::local_connection(controller, device)
+}
+
+#[tokio::test]
+async fn only_another_controllers_room_requires_takeover() {
+    let device: DeviceInfo = serde_json::from_value(serde_json::json!({
+        "device_id": "test-target", "participants_info": [{"device_id": "controller"}]
+    })).unwrap();
+    assert!(!required("controller", &device));
+    assert!(required("local", &device));
+    let (tx, _rx) = tokio::sync::mpsc::unbounded_channel();
+    let key = shared::key("local", &device.device_id);
+    let private = shared::publish_room(None, tx.clone(), false, tokio::spawn(async { Ok(()) }));
+    assert!(required("local", &device));
+    let room = shared::publish_room(Some(&key), tx, false, tokio::spawn(async { Ok(()) }));
+    assert!(!required("local", &device));
+    drop(room);
+    assert!(required("local", &device));
+    drop(private);
+}
 #[derive(Clone)]
 pub(crate) struct Approval {
     device_id: String,
@@ -42,7 +63,7 @@ impl Approval {
             device.controlled_support && device.controllable,
             "设备当前未开放远程控制"
         );
-        Ok(device.participant_count() > 0)
+        Ok(required(&list.current_device.device_id, device))
     }
 }
 

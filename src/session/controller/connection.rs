@@ -171,8 +171,8 @@ impl ResolvedConnection {
         report_progress(reporter, 3, "创建远程会话", "正在创建会话并获取信令凭据");
         // 本机已经在这台设备上有房间（比如终端先连）时不再 join：第二次 join 会
         // 让服务端释放那个房间，先连的那条随之断开。
-        let reuse_room = self.assist.is_none() && shared::room(&key).is_some();
-        if reuse_room {
+        let existing = if self.assist.is_none() { shared::room(&key) } else { None };
+        if existing.is_some() {
             tracing::info!("reusing the room of this device's existing session");
         }
         let room = if let Some(assist) = &mut self.assist {
@@ -186,7 +186,7 @@ impl ResolvedConnection {
                 self.summary.alias = reply.device_name.clone();
             }
             Some(RoomSession::from_assist(&reply))
-        } else if reuse_room {
+        } else if existing.is_some() {
             None
         } else {
             // Consume before dispatch. Neither API failure nor a later room
@@ -499,12 +499,7 @@ pub(super) async fn resolve_connection_with_client(
     // 会在 connect 时重新验证设备状态），只是不交互。
     let takeover =
         takeover.or_else(|| force_takeover.then(|| takeover::Approval::confirmed(device)));
-    // 本机自己已经在这台设备上（比如开着终端）时不算「别人在用」，接管会把
-    // 先前那条自己踢掉；这种情况直接按普通 join 再要一个房间。
-    let self_occupied = device.occupied_by(&client.device_id());
-    if device.participant_count() != 0
-        && !self_occupied
-        && shared::get(&shared::key(&client.device_id(), &device.device_id)).is_none()
+    if takeover::required(&client.device_id(), device)
         && !takeover
             .as_ref()
             .is_some_and(|a| a.permits(&device.device_id))

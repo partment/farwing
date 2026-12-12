@@ -81,8 +81,8 @@ async fn attach_room(
     .await
 }
 
-pub(crate) fn has_gui_connection(controller: &str, target: &str) -> bool {
-    shared::get(&shared::key(controller, target)).is_some()
+pub(crate) fn local_connection(controller: &str, device: &crate::account::api::DeviceInfo) -> bool {
+    device.occupied_by(controller) || shared::room(&shared::key(controller, &device.device_id)).is_some()
 }
 pub(crate) struct LocalConnectionActivity {
     pub viewing: bool,
@@ -265,20 +265,18 @@ impl ControllerConnection {
             return Self::from_shared(session, profile, false);
         }
         // 已经有本机房间时，沿用它的授权和信令，不能再发起接管。
-        let self_occupied = shared::room(&key).is_some() || device.occupied_by(&client.device_id());
-        if device.participant_count() > 0 && takeover.is_none() && !self_occupied {
+        let existing = shared::room(&key);
+        if takeover.is_none() && takeover::required(&client.device_id(), device) {
             return Err(takeover::Required(device.clone()).into());
         }
-        let force_join = if let Some(approval) = takeover {
-            cancellable(cancel, approval.verify(client, &device.device_id)).await?
-        } else {
-            false
-        };
-        // 本机已经在这台设备上有房间（终端先连）时不再 join：第二次 join 会让
-        // 服务端释放那个房间，先连的那条随之断开。
-        let room = if shared::room(&key).is_some() {
+        let room = if existing.is_some() {
             None
         } else {
+            let force_join = if let Some(approval) = takeover {
+                cancellable(cancel, approval.verify(client, &device.device_id)).await?
+            } else {
+                false
+            };
             Some(
                 cancellable(cancel, client.join_device(&device.device_id, force_join))
                     .await
@@ -512,7 +510,10 @@ impl ControllerConnection {
         tracing::info!(?profile, ?transport, "establishing controller connection");
         // 房间按设备分配，一个房间只有一条信令 socket：本机已经在这台设备上
         // 有房间（观看或终端）就挂上去，否则自己开一个。
-        let shared_room = shared::room(room_key);
+        // 远程协助只使用本次授权码换来的房间，不能共用或发布普通控制的信令。
+        let room_key = matches!(connect_type, crate::session::negotiation::ControlConnectType::Normal)
+            .then_some(room_key);
+        let shared_room = room_key.and_then(shared::room);
         let international_connect = shared_room.as_ref().map_or_else(
             || room.as_ref().is_some_and(|room| room.international_connect),
             |room| room.international_connect,

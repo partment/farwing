@@ -93,7 +93,7 @@ pub(super) fn room(key: &str) -> Option<Arc<Room>> {
     rooms.get(key).and_then(Weak::upgrade).filter(|r| !r.requests.is_closed())
 }
 pub(super) fn publish_room(
-    key: &str,
+    key: Option<&str>,
     requests: tokio::sync::mpsc::UnboundedSender<crate::transport::signal::RoomRequest>,
     international_connect: bool,
     task: tokio::task::JoinHandle<Result<()>>,
@@ -115,7 +115,9 @@ pub(super) fn publish_room(
         requests,
         international_connect,
     });
-    lock(rooms()).insert(key.to_owned(), Arc::downgrade(&room));
+    if let Some(key) = key {
+        lock(rooms()).insert(key.to_owned(), Arc::downgrade(&room));
+    }
     room
 }
 fn jobs() -> &'static Mutex<Vec<(Weak<Session>, CancellationToken)>> {
@@ -270,7 +272,7 @@ async fn closing_one_attachment_leaves_the_other_in_the_room() {
     let (requests, mut rx) = tokio::sync::mpsc::unbounded_channel();
     let key = "test:shared-lifetime";
     let task = tokio::spawn(async { Ok(()) });
-    let room = publish_room(key, requests, false, task);
+    let room = publish_room(Some(key), requests, false, task);
     let viewer = Arc::new(Attachment { room: room.clone(), ice_id: "viewer".into() });
     let files = viewer.clone();
     let terminal = Attachment { room, ice_id: "terminal".into() };

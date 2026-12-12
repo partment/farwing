@@ -1109,7 +1109,7 @@ impl DeviceCenterApp {
             self.status = StatusMessage::warning("此设备仅用于账号管理，不能观看");
             return;
         }
-        if let Err(message) = self.connection_issue(&device) {
+        if let Err(message) = connectability_error(&device) {
             self.status = StatusMessage::warning(message);
             return;
         }
@@ -1151,33 +1151,16 @@ impl DeviceCenterApp {
         {
             Some("正在关闭该设备的观看窗口".into())
         } else {
-            self.connection_issue(device).err()
+            connectability_error(device).err()
         }
     }
 
-    fn connection_issue(&self, device: &DeviceInfo) -> std::result::Result<(), String> {
-        if self.devices.as_ref().is_some_and(|list| {
-            crate::session::controller::has_gui_connection(
-                &list.current_device.device_id,
-                &device.device_id,
-            )
-        }) && device.is_connected()
-            && device.controllable
-            && device.controlled_support
-        {
-            return Ok(());
-        }
-        connectability_error(device)
-    }
 
     fn needs_takeover(&self, device: &DeviceInfo) -> bool {
-        device.participant_count() > 0
-            && !self.devices.as_ref().is_some_and(|list| {
-                let controller = &list.current_device.device_id;
-                crate::session::controller::has_gui_connection(controller, &device.device_id)
-                    // 本机自己占着（终端、或者刚开的另一条连接）不算别人的会话。
-                    || device.occupied_by(controller)
-            })
+        self.devices.as_ref().map_or_else(
+            || device.participant_count() > 0,
+            |list| crate::session::controller::takeover::required(&list.current_device.device_id, device),
+        )
     }
 
     fn spawn_viewer(

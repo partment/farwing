@@ -234,11 +234,9 @@ impl DeviceSwitcher {
                                 } else {
                                     alias.to_owned()
                                 };
-                                let occupied = device.participant_count() > 0
-                                    && !selected
-                                    && !crate::session::controller::has_gui_connection(
-                                        &self.client.device_id(),
-                                        &device.device_id,
+                                let occupied = !selected
+                                    && crate::session::controller::takeover::required(
+                                        &self.client.device_id(), device,
                                     );
                                 let device_status =
                                     crate::application::app::device_status::connection_status(
