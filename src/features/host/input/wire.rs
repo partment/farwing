@@ -5,6 +5,40 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 pub const MAX_MESSAGE: usize = 256 * 1024;
+
+pub(crate) const MOTION_CHANNEL: &str = "OPENUUYC_MOTION_V1";
+/// The ordered channel establishes an anchor. Only position previews may
+/// arrive unordered, and only while that same anchor is still current.
+#[derive(Clone, Copy, Serialize, Deserialize)]
+pub(crate) struct Position {
+    pub anchor: u64,
+    pub revision: u32,
+    pub screen: i32,
+    pub x: f64,
+    pub y: f64,
+}
+impl Position {
+    pub const PREFIX: &'static [u8] = b"OU-M1 ";
+    pub fn encode(self) -> Vec<u8> {
+        let mut out = Self::PREFIX.to_vec();
+        serde_json::to_writer(&mut out, &self).expect("finite absolute position");
+        out
+    }
+    pub fn decode(data: &[u8]) -> Option<Self> {
+        if data.len() > 256 {
+            return None;
+        }
+        let p: Self = serde_json::from_slice(data.strip_prefix(Self::PREFIX)?).ok()?;
+        (p.screen >= 0 && (0.0..=1.0).contains(&p.x) && (0.0..=1.0).contains(&p.y)).then_some(p)
+    }
+    pub fn event(&self) -> Event {
+        Event::Absolute {
+            screen: Some(self.screen),
+            x: self.x,
+            y: self.y,
+        }
+    }
+}
 /// 一帧触摸消息最多带几个触点，与官方移动端发的一致。
 pub(crate) const MAX_TOUCH_POINTS: usize = 10;
 pub const MAX_TEXT: usize = 64 * 1024;

@@ -26,12 +26,14 @@ pub const DATA_CHANNEL_LABELS: [&str; 5] = [
     "BINARY_DATA_CHANNEL",
 ];
 
+type MotionChannel = Arc<std::sync::Mutex<Weak<RTCDataChannel>>>;
 #[derive(Clone)]
 pub(super) struct DataChannels {
     pub(super) port_mapping: Arc<crate::features::port_mapping::Transport>,
     pub(super) terminal: Arc<crate::features::terminal::client::Transport>,
     pub(super) _local_channels: Arc<Vec<Arc<RTCDataChannel>>>,
     pub(super) incoming_channels: Arc<std::sync::Mutex<Vec<Arc<RTCDataChannel>>>>,
+    motion: MotionChannel,
     pub(super) performance: PerformanceMonitor,
     pub(super) streamer_sender_started: Arc<AtomicBool>,
     pub(super) stream_control: StreamControlHandle,
@@ -110,10 +112,12 @@ impl DataChannels {
         workers.spawn(async move {
             clipboard.run_sender(clipboard_channel).await;
         });
+        let motion = MotionChannel::default();
         workers.spawn(send_remote_input(
             control_channel.clone(),
             uu_kcp.clone(),
             stream_control.clone(),
+            motion.clone(),
         ));
         workers.spawn(send_official_control_messages(
             control_channel,
@@ -129,6 +133,7 @@ impl DataChannels {
             port_mapping,
             terminal: terminal_transport,
             incoming_channels: Arc::new(std::sync::Mutex::new(Vec::new())),
+            motion,
             performance,
             streamer_sender_started,
             stream_control,
@@ -291,6 +296,12 @@ impl DataChannels {
     pub(super) fn attach_remote_channel(&self, channel: Arc<RTCDataChannel>) {
         let label = channel.label().to_owned();
         tracing::info!(%label, "remote UU data channel received");
+        if label == crate::features::host::input::wire::MOTION_CHANNEL {
+            self.uu_kcp.bind_stream(channel.id(), false);
+            *std_mutex_lock(&self.motion) = Arc::downgrade(&channel);
+            std_mutex_lock(&self.incoming_channels).push(channel);
+            return;
+        }
         Self::install_handlers(
             &channel,
             self.performance.clone(),
@@ -417,12 +428,16 @@ pub(super) async fn send_remote_input(
     channel: Arc<RTCDataChannel>,
     kcp: UuKcpControl,
     stream_control: StreamControlHandle,
+    motion: MotionChannel,
 ) {
+    use crate::features::{host::input::wire::Position, remote_input::InputEvent};
     use crate::transport::uu_kcp::INPUT_SEND_BUDGET_BYTES;
     let mouse = stream_control.mouse().clone();
     let mut heartbeat = tokio::time::interval(Duration::from_millis(15));
     heartbeat.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
     let mut keyboard_submission_seen = false;
+    let mut anchor = None::<(u64, Position)>;
+    let mut serial = 0u64;
     loop {
         let work = tokio::select! {
             event = mouse.next() => event,
@@ -431,6 +446,7 @@ pub(super) async fn send_remote_input(
         let mut event = match work {
             crate::features::remote_input::InputWork::Event(event) => event,
             crate::features::remote_input::InputWork::Recovery(recovery) => {
+                anchor = None;
                 stream_control.reconcile_mouse_failure();
                 recover_remote_input(&channel, &kcp, &mouse, recovery).await;
                 continue;
@@ -442,24 +458,91 @@ pub(super) async fn send_remote_input(
         }
         let mut timed_out = false;
         let epoch = event.epoch;
+        let fast = std_mutex_lock(&motion)
+            .upgrade()
+            .filter(|c| c.ready_state() == RTCDataChannelState::Open);
+        let timeout = event.event.send_timeout();
+        let send = async {
+            let release = event.event.release();
+            if !release {
+                let capacity = async {
+                    if kcp.is_negotiated() {
+                        kcp.wait_input_capacity().await?;
+                    } else {
+                        channel.wait_input_capacity(INPUT_SEND_BUDGET_BYTES).await?;
+                    }
+                    Ok::<_, anyhow::Error>(())
+                };
+                tokio::pin!(capacity);
+                if let (Some(fast), Some((prior, mut p)), InputEvent::Absolute { screen, .. }) =
+                    (&fast, anchor, &event.event)
+                    && prior == epoch
+                    && *screen == p.screen
+                {
+                    // Preview only during backpressure. The final position is always
+                    // submitted on CONTROL before any click or wheel event.
+                    let mut timer = tokio::time::interval(Duration::from_millis(8));
+                    timer.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+                    loop {
+                        tokio::select! {
+                            biased;
+                            result = &mut capacity => { result?; break; }
+                            _ = timer.tick() => {
+                                anyhow::ensure!(mouse.refresh_pending(&mut event), "stale pointer");
+                                let InputEvent::Absolute { x, y, .. } = event.event else { unreachable!() };
+                                if (p.x, p.y) != (x, y) && fast.buffered_amount().await < 1024 {
+                                    p.x = x;
+                                    p.y = y;
+                                    p.revision += 1;
+                                    let bytes = Bytes::from(p.encode());
+                                    let _ = tokio::time::timeout(Duration::from_millis(2), fast.send(&bytes)).await;
+                                }
+                            }
+                        }
+                    }
+                } else {
+                    capacity.await?;
+                }
+            }
+            anyhow::ensure!(
+                mouse.refresh_pending(&mut event),
+                "input no longer current before submission"
+            );
+            anchor = None;
+            let payload = if fast.is_some()
+                && let InputEvent::Absolute { screen, x, y } = event.event
+            {
+                serial = serial.wrapping_add(1);
+                let p = Position {
+                    anchor: serial,
+                    revision: 0,
+                    screen,
+                    x,
+                    y,
+                };
+                anchor = Some((epoch, p));
+                p.encode()
+            } else {
+                event.event.encode()
+            };
+            let state = mouse.clone();
+            let guarded = event.clone();
+            if kcp.is_negotiated() {
+                kcp.send_input(
+                    channel.id(),
+                    payload,
+                    Arc::new(move || state.is_current(&guarded)),
+                    release,
+                )
+                .await
+            } else {
+                kcp.send_control(&channel, payload).await
+            }
+        };
         let result = tokio::select! {
             biased;
             _ = mouse.epoch_cancelled(epoch) => Err(anyhow::anyhow!("鼠标连接代次已变更")),
-            result = tokio::time::timeout(event.event.send_timeout(),
-                async {
-                    let release=event.event.release();
-                    if !release {
-                        if kcp.is_negotiated() {
-                            kcp.wait_input_capacity().await?;
-                        } else {
-                            channel.wait_input_capacity(INPUT_SEND_BUDGET_BYTES).await?;
-                        }
-                    }
-                    anyhow::ensure!(mouse.refresh_pending(&mut event), "input no longer current before submission");
-                    let state=mouse.clone();let guarded=event.clone();
-                    if kcp.is_negotiated(){kcp.send_input(channel.id(),event.event.encode(),Arc::new(move||state.is_current(&guarded)),release).await}
-                    else {kcp.send_control(&channel,event.event.encode()).await}
-                }) => result
+            result = tokio::time::timeout(timeout,send) => result
                 .map_err(|_| { timed_out = true; match kcp.send_failure_reason() {
                     Some(reason) => anyhow::anyhow!("键鼠输入发送超时：{reason}"),
                     None => anyhow::anyhow!("键鼠输入发送超时"),
@@ -475,6 +558,7 @@ pub(super) async fn send_remote_input(
                 worker_stage = kcp.worker_stage(),
                 "remote input send interrupted; suspending until reliable release acknowledgement"
             );
+            anchor = None;
             stream_control.reconcile_mouse_failure();
             recover_remote_input(&channel, &kcp, &mouse, recovery).await;
             continue;

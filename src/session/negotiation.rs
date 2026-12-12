@@ -98,6 +98,7 @@ fn build_control_frames_with_id(
         "openuuyc_diagnostics": if purpose == ControlPurpose::Terminal { 0 } else { 1 },
         "openuuyc_drag_drop": 1,
         "openuuyc_interleaved_fec": 1,
+        "openuuyc_input_sync": 1,
         "device_capability": decoder_support
     });
     if let Some(limit) = public_bitrate_limit_mbps {

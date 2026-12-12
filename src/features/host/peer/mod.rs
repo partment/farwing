@@ -133,6 +133,7 @@ impl Peer {
         diagnostics_extension: bool,
         drag_extension: bool,
         interleaved_fec: bool,
+        input_sync: bool,
         bulk: Arc<webrtc::data_channel::BulkWindow>,
         controlling_features: Option<crate::account::feature_ability::FeatureCatalog>,
         clipboard_platform: crate::protocol::peer_platform::PeerPlatform,
@@ -528,6 +529,29 @@ impl Peer {
                 },
             },
         )?;
+        if input_sync {
+            use webrtc::data_channel::data_channel_init::{RTCDataChannelInit, RTCDataChannelPriority};
+            let options = RTCDataChannelInit {
+                ordered: Some(false),
+                max_retransmits: Some(0),
+                priority: Some(RTCDataChannelPriority::High),
+                ..Default::default()
+            };
+            match connection
+                .create_data_channel(super::input::wire::MOTION_CHANNEL, Some(options))
+                .await
+            {
+                Ok(channel) => {
+                    let receiver = input.receiver();
+                    receiver.enable_input_sync();
+                    channel.on_message(Box::new(move |message| {
+                        receiver.preview(&message.data);
+                        Box::pin(async {})
+                    }));
+                }
+                Err(error) => tracing::warn!(%error, "using ordered mouse input only"),
+            }
+        }
         let microphone =
             super::microphone::Session::new(handle.clone(), cancel.clone(), connected.clone())?;
         let microphone_tracks = Arc::new(Mutex::new(Vec::new()));

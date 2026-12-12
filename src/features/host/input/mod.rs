@@ -147,8 +147,33 @@ struct Gate {
     executing: Option<(std::time::Instant, usize)>,
     last_execution: Duration,
     drag_pointer: bool,
+    position: Option<(wire::Position, Geometry, u64)>,
+    input_sync: bool,
 }
 impl Gate {
+    fn position_current(&mut self, position: Option<wire::Position>, geometry: &Geometry) -> bool {
+        let Some(p) = position else {
+            self.position = None;
+            return true;
+        };
+        if p.revision == 0 {
+            self.position = Some((p, geometry.clone(), self.generation));
+            return true;
+        }
+        let Some((last, layout, generation)) = &mut self.position else {
+            return false;
+        };
+        if self.generation != *generation
+            || layout != geometry
+            || last.anchor != p.anchor
+            || last.screen != p.screen
+            || p.revision <= last.revision
+        {
+            return false;
+        }
+        *last = p;
+        true
+    }
     // 切屏时先丢掉旧坐标，避免积压的移动事件占满队列。按键和触摸仍由
     // 执行线程核对布局并释放，不能在这里吞掉抬起事件。
     fn discard_old_motion(&mut self, geometry: &Geometry) {
@@ -261,6 +286,7 @@ impl Receiver {
         let mut gate = lock(&self.shared.gate);
         gate.drag_pointer = owned;
         if owned {
+            gate.position = None;
             gate.pending.retain(|p| !motion(&p.event));
         }
     }
@@ -306,9 +332,20 @@ impl Receiver {
     }
     /// Return true for input envelopes, including rejected/unknown JSON actions.
     /// Never route malformed input into another business handler or log payloads.
+    pub(crate) fn enable_input_sync(&self) {
+        lock(&self.shared.gate).input_sync = true;
+    }
+    pub(crate) fn preview(&self, bytes: &[u8]) {
+        if let Some(p) = wire::Position::decode(bytes).filter(|p| p.revision != 0) {
+            self.enqueue(None, p.event(), Some(p));
+        }
+    }
     pub fn receive(&self, stream: u16, bytes: &[u8]) -> Result<bool> {
+        let position = wire::Position::decode(bytes).filter(|p| p.revision == 0);
         let json = bytes.iter().find(|b| !b.is_ascii_whitespace()) == Some(&b'{');
-        let parsed = if json {
+        let parsed = if let Some(p) = position {
+            Ok(Some(p.event()))
+        } else if json {
             wire::json(bytes)
         } else {
             if bytes.len() > wire::MAX_MESSAGE {
@@ -339,7 +376,7 @@ impl Receiver {
                 }
             });
         }
-        self.enqueue(Some(stream), event);
+        self.enqueue(Some(stream), event, position);
         Ok(true)
     }
     pub fn receive_action(&self, bytes: &[u8]) -> Result<bool> {
@@ -349,10 +386,10 @@ impl Receiver {
         let Some(event) = crate::features::stream_control::publisher::input_action(bytes)? else {
             return Ok(false);
         };
-        self.enqueue(None, event);
+        self.enqueue(None, event, None);
         Ok(true)
     }
-    fn enqueue(&self, stream: Option<u16>, event: wire::Event) {
+    fn enqueue(&self, stream: Option<u16>, event: wire::Event, position: Option<wire::Position>) {
         let mut gate = lock(&self.shared.gate);
         if gate.drag_pointer && motion(&event) {
             return;
@@ -380,12 +417,18 @@ impl Receiver {
         if refused.is_some() {
             return;
         }
+        if position.is_some() && !gate.input_sync {
+            return;
+        }
         let item = Envelope {
             generation: gate.generation,
             event,
             geometry: (self.shared.geometry)(),
             queued_at: std::time::Instant::now(),
         };
+        if !gate.position_current(position, &item.geometry) {
+            return;
+        }
         gate.discard_old_motion(&item.geometry);
         if gate
             .pending
@@ -645,6 +688,37 @@ fn recovery_delay(attempts: u8) -> Duration {
     Duration::from_secs(1u64 << attempts.saturating_sub(1).min(4))
 }
 
+#[test]
+fn previews_cannot_cross_a_click_screen_change_or_disconnect() {
+    let mut gate = Gate::default();
+    let layout = Geometry::default();
+    let mut p = wire::Position {
+        anchor: 2,
+        revision: 0,
+        screen: 0,
+        x: 0.5,
+        y: 0.5,
+    };
+    assert!(gate.position_current(Some(p), &layout));
+    p.revision = 2;
+    assert!(gate.position_current(wire::Position::decode(&p.encode()), &layout));
+    p.revision = 1;
+    assert!(!gate.position_current(Some(p), &layout));
+    p.revision = 3;
+    assert!(!gate.position_current(
+        Some(p),
+        &Geometry {
+            current: 1,
+            ..layout.clone()
+        }
+    ));
+    gate.generation += 1;
+    assert!(!gate.position_current(Some(p), &layout));
+    gate.position_current(Some(wire::Position { revision: 0, ..p }), &layout);
+    gate.position_current(None, &layout);
+    assert!(!gate.position_current(Some(p), &layout));
+    assert!(wire::Position::decode(&wire::Position { x: 2.0, ..p }.encode()).is_none());
+}
 #[test]
 fn layout_change_discards_old_backlog_without_merging_key_boundaries() {
     let mut gate = Gate::default();

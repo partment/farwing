@@ -402,6 +402,8 @@ impl Session {
                     .get("openuuyc_audio_only")
                     .and_then(Value::as_bool)
                     .unwrap_or(false);
+                let input_sync = !data_only && !audio_only
+                    && streamer.get("openuuyc_input_sync").and_then(Value::as_u64) == Some(1);
                 tracing::info!(client_type=options.client_type,kind=options.kind,connect_type=options.connect_type,
                     decoders=?options.decoders,formats=?remote.video_codec_capability,
                     "host incoming media capabilities");
@@ -594,6 +596,7 @@ impl Session {
                             diagnostics_extension,
                             drag_extension,
                             interleaved_fec,
+                            input_sync,
                             bulk,
                             configuration_client.controlling_features(),
                             crate::protocol::peer_platform::PeerPlatform::from_connect_client_type(
