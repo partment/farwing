@@ -1,4 +1,4 @@
-//! Sender-initiated route switching: primary RR statistics, 15-sample minima.
+//! Sender-initiated route switching based on fresh primary receiver reports.
 use std::{
     collections::{BTreeMap, VecDeque},
     time::{Duration, Instant},
@@ -56,8 +56,8 @@ impl Policy {
 struct Stream {
     automatic: bool,
     quality: i32,
-    latest: Option<(u8, Duration)>,
-    window: VecDeque<(u8, Duration)>,
+    latest: Option<(Instant, u8, Duration)>,
+    window: VecDeque<(Instant, u8, Duration)>,
 }
 impl Stream {
     fn clear_samples(&mut self) {
@@ -122,7 +122,7 @@ impl AutoSwitch {
     pub fn report(&mut self, index: usize, loss: u8, rtt: Duration) {
         // Late reports from paused/removed streams do not recreate observers.
         if let Some(stream) = self.streams.get_mut(&index) {
-            stream.latest = Some((loss, rtt));
+            stream.latest = Some((Instant::now(), loss, rtt));
         }
     }
     pub fn tick(&mut self, connected: bool, now: Instant) -> Option<u8> {
@@ -148,9 +148,19 @@ impl AutoSwitch {
             if stream.automatic && stream.quality > 2 {
                 continue;
             }
-            let Some(latest) = stream.latest else {
+            // One RR is one observation, even when the reverse path stops.
+            let Some(latest) = stream.latest.take() else {
                 continue;
             };
+            if now.saturating_duration_since(latest.0) > Duration::from_secs(3) {
+                stream.window.clear();
+                continue;
+            }
+            if stream.window.back().is_some_and(|last| {
+                latest.0.saturating_duration_since(last.0) > Duration::from_secs(3)
+            }) {
+                stream.window.clear();
+            }
             if stream.window.len() == 15 {
                 stream.window.pop_front();
             }
@@ -158,13 +168,17 @@ impl AutoSwitch {
             if stream.window.len() < 15 {
                 continue;
             }
-            let loss = stream
-                .window
-                .iter()
-                .map(|v| u32::from(v.0) * 100 / 256)
-                .min()
-                .unwrap_or(0);
-            let latency = stream.window.iter().map(|v| v.1).min().unwrap_or_default();
+            // Three isolated good seconds must not hide repeated severe outages.
+            let mut losses = [0u32; 15];
+            let mut delays = [Duration::ZERO; 15];
+            for (i, &(_, fraction, delay)) in stream.window.iter().enumerate() {
+                losses[i] = u32::from(fraction) * 100 / 256;
+                delays[i] = delay;
+            }
+            losses.sort_unstable();
+            delays.sort_unstable();
+            let loss = losses[3];
+            let latency = delays[3];
             if loss > self.policy.loss
                 || latency > Duration::from_millis(self.policy.latency.into())
             {
@@ -185,5 +199,41 @@ impl AutoSwitch {
         );
         self.reset_samples();
         Some(self.attempt)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn reroute_needs_fresh_repeated_evidence_and_an_allowed_route() {
+        let mut auto = AutoSwitch::new(Policy {
+            enabled: true,
+            loss: 30,
+            latency: 600,
+        });
+        auto.route = Some((false, false));
+        auto.quality(0, true, 2, false);
+        let start = Instant::now();
+        auto.report(0, 120, Duration::from_millis(5));
+        for t in 1..=20 {
+            assert_eq!(auto.tick(true, start + Duration::from_secs(t)), None);
+        }
+        for t in 21..=35 {
+            let now = start + Duration::from_secs(t);
+            auto.streams.get_mut(&0).unwrap().latest = Some((
+                now,
+                if t % 5 == 0 { 0 } else { 120 },
+                Duration::from_millis(5),
+            ));
+            assert_eq!(auto.tick(true, now), (t == 35).then_some(1));
+        }
+        auto.route = Some((true, true));
+        for t in 36..=55 {
+            let now = start + Duration::from_secs(t);
+            auto.streams.get_mut(&0).unwrap().latest = Some((now, 150, Duration::from_secs(1)));
+            assert_eq!(auto.tick(true, now), None);
+        }
     }
 }
