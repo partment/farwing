@@ -1,6 +1,8 @@
 #[cfg(test)]
 mod data_channel_test;
 
+mod bulk;
+pub use bulk::BulkWindow;
 pub mod data_channel_init;
 pub mod data_channel_message;
 pub mod data_channel_parameters;
@@ -68,6 +70,7 @@ pub struct RTCDataChannel {
     pub(crate) id: AtomicU16,
     pub(crate) ready_state: Arc<AtomicU8>, // DataChannelState
     pub(crate) buffered_amount_low_threshold: AtomicUsize,
+    bulk: std::sync::OnceLock<Arc<BulkWindow>>,
     pub(crate) detach_called: Arc<AtomicBool>,
 
     // The binaryType represents attribute MUST, on getting, return the value to
@@ -401,6 +404,7 @@ impl RTCDataChannel {
     /// send sends the binary message to the DataChannel peer
     pub async fn send(&self, data: &Bytes) -> Result<usize> {
         self.ensure_open()?;
+        let _turn = self.admit_bulk(data.len()).await?;
 
         let data_channel = self.data_channel.lock().await;
         if let Some(dc) = &*data_channel {
@@ -428,6 +432,7 @@ impl RTCDataChannel {
     /// payload remains binary protobuf and is not necessarily valid UTF-8.
     pub async fn send_text_bytes(&self, data: &Bytes) -> Result<usize> {
         self.ensure_open()?;
+        let _turn = self.admit_bulk(data.len()).await?;
 
         let data_channel = self.data_channel.lock().await;
         if let Some(dc) = &*data_channel {

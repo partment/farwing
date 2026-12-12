@@ -133,6 +133,7 @@ impl Peer {
         diagnostics_extension: bool,
         drag_extension: bool,
         interleaved_fec: bool,
+        bulk: Arc<webrtc::data_channel::BulkWindow>,
         controlling_features: Option<crate::account::feature_ability::FeatureCatalog>,
         clipboard_platform: crate::protocol::peer_platform::PeerPlatform,
         clipboard_level: i32,
@@ -200,6 +201,7 @@ impl Peer {
             initial_bounds,
             network,
             interleaved_fec,
+            bulk.clone(),
         );
         let mut registry = webrtc::interceptor::registry::Registry::new();
         registry.add(Box::new(transport.clone()));
@@ -796,6 +798,9 @@ impl Peer {
         let diagnostics_lease = handle.clone();
         let diagnostics_connected = connected.clone();
         connection.on_data_channel(Box::new(move |channel| {
+            if matches!(channel.label(), "FILE_DATA_CHANNEL" | "TEXT_DATA_CHANNEL") {
+                bulk.attach(&channel);
+            }
             if diagnostics_extension && channel.label() == crate::diagnostics::remote::CHANNEL {
                 channel_kcp.bind_stream(channel.id(), false);
                 let token = crate::diagnostics::remote::bind_host(

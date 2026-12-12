@@ -238,6 +238,11 @@ impl NativePeer {
         data_channels.workers.spawn(async move {
             microphone.feedback(audio_sender).await;
         });
+        let file_channel = data_channels
+            ._local_channels
+            .iter()
+            .find(|c| c.label() == "FILE_DATA_CHANNEL")
+            .cloned();
         data_channels.workers.spawn(sample_network_performance(
             Arc::clone(&connection),
             performance.clone(),
@@ -245,6 +250,7 @@ impl NativePeer {
             rtcp_timing.clone(),
             data_channels.stream_control.clone(),
             video_tracks.clone(),
+            file_channel,
         ));
         let data_channels_for_remote = data_channels.clone();
         connection.on_data_channel(Box::new(move |channel| {
@@ -342,6 +348,13 @@ impl NativePeer {
         }
     }
 
+    pub(crate) fn bind_bulk_window(&self, window: &Arc<webrtc::data_channel::BulkWindow>) {
+        for channel in self.data_channels._local_channels.iter() {
+            if matches!(channel.label(), "FILE_DATA_CHANNEL" | "TEXT_DATA_CHANNEL") {
+                window.attach(channel);
+            }
+        }
+    }
     pub(crate) fn viewing_scope(&self) -> Arc<crate::lifecycle::TaskScope> {
         self.data_channels.workers.child("viewing windows")
     }

@@ -231,12 +231,14 @@ pub(super) async fn sample_network_performance(
     rtcp_timing: RtcpTiming,
     stream_control: StreamControlHandle,
     tracks: VideoTrackRegistry,
+    file_channel: Option<Arc<RTCDataChannel>>,
 ) {
     let mut interval = tokio::time::interval(Duration::from_secs(1));
     interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
     let mut pipeline_sample = 0_u8;
     let mut last_candidate_pair = None;
     let mut ice_sample: Option<(String, u64, Instant)> = None;
+    let mut baseline: Option<f64> = None;
     loop {
         interval.tick().await;
         let mut selected_candidate_ids = None;
@@ -266,6 +268,7 @@ pub(super) async fn sample_network_performance(
                 pair.remote.relay_protocol
             );
             if last_candidate_pair.as_ref() != Some(&candidate_pair) {
+                baseline = None;
                 tracing::info!(
                     local_type = %pair.local.typ,
                     remote_type = %pair.remote.typ,
@@ -323,11 +326,19 @@ pub(super) async fn sample_network_performance(
                         (pair.responses_received != 0 && current.is_finite() && current >= 0.0)
                             .then_some(current)
                             .or(average.filter(|value| value.is_finite() && *value >= 0.0));
-                    if candidate.is_some() {
-                        delay_seconds = candidate;
+                if let Some(rtt) = candidate {
+                    delay_seconds = Some(rtt);
                         if ice_sample.as_ref().is_none_or(|(id, count, _)| {
                             *id != pair.id || *count != pair.responses_received
                         }) {
+                    // Use only new ICE replies. A steady high RTT is not a queue.
+                        let base = baseline.get_or_insert(rtt);
+                        if rtt > *base + 0.060 && rtt > *base * 1.5
+                            && let Some(window) = file_channel.as_ref().and_then(|c| c.bulk_window())
+                        {
+                            window.constrain(64 * 1024, Duration::from_secs(2));
+                        }
+                        *base = rtt.min(*base * 0.9 + rtt * 0.1);
                             ice_sample =
                                 Some((pair.id.clone(), pair.responses_received, Instant::now()));
                         }

@@ -104,6 +104,18 @@ pub(super) fn share(
         .map_or(0, |(_, rate, _)| rate)
 }
 
+// Leave at most half a bandwidth-delay product queued for background data.
+pub(super) fn bulk_window(bps: u32, rtt_ms: u64) -> usize {
+    (u64::from(bps) * rtt_ms.clamp(20, 200) / 16_000).clamp(16 * 1024, 512 * 1024) as usize
+}
+
+#[test]
+fn bulk_window_is_bounded_on_slow_and_high_latency_routes() {
+    assert_eq!(bulk_window(300_000, 5), 16 * 1024);
+    assert_eq!(bulk_window(8_000_000, 100), 50_000);
+    assert_eq!(bulk_window(500_000_000, 800), 512 * 1024);
+}
+
 #[test]
 fn audio_and_video_share_a_low_budget_then_recover_the_requested_quality() {
     let mut streams = BTreeMap::new();

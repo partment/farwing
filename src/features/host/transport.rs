@@ -320,6 +320,7 @@ impl SendRate {
 }
 struct Network {
     interleaved_fec: bool,
+    bulk: Arc<webrtc::data_channel::BulkWindow>,
     pacer: tokio::sync::Mutex<Pacer>,
     rtt_us: AtomicU64,
     closed: AtomicBool,
@@ -399,10 +400,12 @@ impl Transport {
         bounds: super::parameters::Bounds,
         policy: super::network::Policy,
         interleaved_fec: bool,
+        bulk: Arc<webrtc::data_channel::BulkWindow>,
     ) -> Self {
         let rate = bounds.initial;
         let connection = Arc::new(Network {
             interleaved_fec,
+            bulk,
             pacer: tokio::sync::Mutex::new(Pacer {
                 at: Instant::now(),
                 debt: 0.0,
@@ -715,6 +718,17 @@ impl Transport {
             tokio::select! { _=self.0.cancel.cancelled()=>break, _=interval.tick()=>{} }
             let mut controller = lock(&self.0.controller);
             controller.tick(self.0.queued.load(Ordering::Relaxed) as usize);
+            if controller.link_pressure()
+                || controller.burst_loss()
+                || controller.feedback_stalled()
+                || controller.send_budget() < controller.target
+            {
+                let bytes = super::allocation::bulk_window(
+                    controller.send_budget(),
+                    controller.rtt.ms().max(0) as u64,
+                );
+                self.0.bulk.constrain(bytes, Duration::from_millis(350));
+            }
             for stream in self.streams() {
                 // Probe headroom is only an observation for automatic quality.
                 // Repair budgets must use the same ordinary share as media.

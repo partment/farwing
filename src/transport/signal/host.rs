@@ -506,6 +506,7 @@ impl Session {
                     .unwrap_or(false);
                 let network = crate::features::host::network::Policy::from_signal(value);
                 let configuration_client = self.client.clone();
+                let bulk = signal.bulk.clone();
                 let task = tokio::spawn(async move {
                     let preparation_started = std::time::Instant::now();
                     let result = async {
@@ -593,6 +594,7 @@ impl Session {
                             diagnostics_extension,
                             drag_extension,
                             interleaved_fec,
+                            bulk,
                             configuration_client.controlling_features(),
                             crate::protocol::peer_platform::PeerPlatform::from_connect_client_type(
                                 options.client_type,

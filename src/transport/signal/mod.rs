@@ -83,6 +83,7 @@ pub struct SignalSession {
     last_reconnect_key_refresh: Option<Instant>,
     next_refresh_ack_id: u64,
     deferred: VecDeque<EnginePacket>,
+    bulk: Arc<webrtc::data_channel::BulkWindow>,
 }
 
 // Owned by the socket worker, never by a cancellable caller's read future.
@@ -274,6 +275,7 @@ impl SignalSession {
             last_reconnect_key_refresh: None,
             next_refresh_ack_id: 3,
             deferred: VecDeque::new(),
+            bulk: Arc::default(),
         };
         let result = tokio::select! {
             _ = cancel.cancelled() => Err(anyhow!("signaling connection cancelled")),
@@ -387,6 +389,7 @@ impl SignalSession {
         peer: &NativePeer,
         reporter: Option<NegotiationReporter<'_>>,
     ) -> Result<()> {
+        peer.bind_bulk_window(&self.bulk);
         let mut local_candidates = peer.local_ice_candidates();
         let mut progress = NegotiationProgress::default();
         let offer = peer.create_offer().await?;
