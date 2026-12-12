@@ -32,6 +32,59 @@ pub(crate) use geometry::{Geometry, Rect, Screen};
 // deltas, and no reordering across a key/button/contact boundary.
 const MAX_BATCH: usize = 16;
 
+/// Follow recent heartbeat jitter, but never stretch the recovery timeout
+/// indefinitely after a pause or an idle keyboard.
+struct Heartbeats {
+    last: std::time::Instant,
+    base: Duration,
+    grace: Duration,
+}
+impl Heartbeats {
+    fn new(policy: wire::Policy, now: std::time::Instant) -> Self {
+        Self {
+            last: now,
+            base: Duration::from_millis(if matches!(policy, wire::Policy::Windows) {
+                150
+            } else {
+                300
+            }),
+            grace: Duration::ZERO,
+        }
+    }
+    fn record(&mut self, now: std::time::Instant) {
+        let interval = now.saturating_duration_since(self.last);
+        self.last = now;
+        self.grace = if interval > Duration::from_millis(450) {
+            Duration::ZERO
+        } else {
+            self.grace
+                .mul_f32(0.90)
+                .max(interval.saturating_sub(Duration::from_millis(25)))
+                .min(Duration::from_millis(150))
+        };
+    }
+    fn timed_out(&self, last_input: std::time::Instant, now: std::time::Instant) -> bool {
+        last_input <= self.last && now.saturating_duration_since(self.last) > self.base + self.grace
+    }
+}
+
+#[test]
+fn heartbeat_jitter_tolerance_is_bounded_and_decays() {
+    use std::time::Instant;
+    let start = Instant::now();
+    let mut beats = Heartbeats::new(wire::Policy::Windows, start);
+    let delayed = start + Duration::from_millis(120);
+    beats.record(delayed);
+    assert!(!beats.timed_out(start, delayed + Duration::from_millis(180)));
+    assert!(beats.timed_out(start, delayed + Duration::from_millis(301)));
+    for i in 1..=30 {
+        beats.record(delayed + Duration::from_millis(i * 15));
+    }
+    assert!(beats.timed_out(start, beats.last + Duration::from_millis(160)));
+    beats.record(start + Duration::from_secs(10));
+    assert_eq!(beats.grace, Duration::ZERO);
+}
+
 fn motion(event: &wire::Event) -> bool {
     matches!(
         event,
@@ -44,7 +97,9 @@ fn motion(event: &wire::Event) -> bool {
 /// 输入事件里点名的屏幕；触摸帧不带，也就没有换屏的意思。
 fn named_screen(event: &wire::Event) -> Option<i32> {
     match event {
-        wire::Event::Absolute { screen, .. } | wire::Event::RelativeScaled { screen, .. } => *screen,
+        wire::Event::Absolute { screen, .. } | wire::Event::RelativeScaled { screen, .. } => {
+            *screen
+        }
         _ => None,
     }
 }
@@ -594,12 +649,18 @@ fn recovery_delay(attempts: u8) -> Duration {
 fn layout_change_discards_old_backlog_without_merging_key_boundaries() {
     let mut gate = Gate::default();
     let old = Geometry::default();
-    let next = Geometry { current: 1, ..Default::default() };
+    let next = Geometry {
+        current: 1,
+        ..Default::default()
+    };
     for i in 0..64 {
         gate.pending.push_back(Envelope {
             generation: 1,
             event: if i == 32 {
-                wire::Event::Button { button: 1, down: false }
+                wire::Event::Button {
+                    button: 1,
+                    down: false,
+                }
             } else {
                 wire::Event::Relative { x: 2, y: 3 }
             },
@@ -611,6 +672,9 @@ fn layout_change_discards_old_backlog_without_merging_key_boundaries() {
     assert_eq!(gate.pending.len(), 64);
     gate.discard_old_motion(&next);
     assert_eq!(gate.pending.len(), 1);
-    assert!(matches!(gate.pending[0].event, wire::Event::Button { down: false, .. }));
+    assert!(matches!(
+        gate.pending[0].event,
+        wire::Event::Button { down: false, .. }
+    ));
     assert!(!gate.faulted);
 }

@@ -31,13 +31,12 @@ pub(crate) struct Engine {
     touch: Option<u32>,
     wheel: [i32; 2],
     geometry: Geometry,
-    last_heartbeat: Instant,
+    heartbeat: super::Heartbeats,
     last_input: Instant,
     last_key: Instant,
     interruptible: bool,
     interrupted: bool,
     backspace: bool,
-    threshold: Duration,
     mobile: bool,
     configuration: super::config::Configuration,
     foreground: Option<Option<u32>>,
@@ -116,17 +115,12 @@ impl Engine {
             touch: None,
             wheel: [0; 2],
             geometry: Default::default(),
-            last_heartbeat: now,
+            heartbeat: super::Heartbeats::new(policy, now),
             last_input: now,
             last_key: now,
             interruptible: false,
             interrupted: false,
             backspace: false,
-            threshold: Duration::from_millis(if matches!(policy, super::wire::Policy::Windows) {
-                150
-            } else {
-                300
-            }),
             mobile: matches!(policy, super::wire::Policy::Mobile),
             configuration: Default::default(),
             foreground: None,
@@ -423,7 +417,7 @@ impl Engine {
         self.synchronize(geometry)?;
         ensure!(permitted(), "被控输入许可已撤销");
         if matches!(event, Event::Heartbeat) {
-            self.last_heartbeat = Instant::now();
+            self.heartbeat.record(Instant::now());
             return Ok(());
         }
         self.last_input = Instant::now();
@@ -515,8 +509,8 @@ impl Engine {
     pub fn tick(&mut self) -> Result<()> {
         self.synchronize(self.geometry.clone())?;
         if self.interruptible && !self.interrupted && !self.keys.is_empty() {
-            let heartbeat = self.last_heartbeat.elapsed();
-            let timeout = heartbeat > self.threshold && self.last_input <= self.last_heartbeat;
+            let heartbeat = self.heartbeat.last.elapsed();
+            let timeout = self.heartbeat.timed_out(self.last_input, Instant::now());
             if timeout
                 || (self.backspace
                     && heartbeat > Duration::from_millis(100)
