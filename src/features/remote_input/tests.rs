@@ -25,6 +25,17 @@ async fn submitted(input: &RemoteInput) -> Value {
 }
 
 #[tokio::test]
+async fn heartbeat_snapshot_does_not_overtake_queued_release() {
+    let input = active_input(1);
+    assert!(input.key(OWNER, 65, true, None));
+    submitted(&input).await;
+    assert!(input.key(OWNER, 65, false, None));
+    let snapshot = |serial| serde_json::from_slice::<Value>(&input.held_input(serial)).unwrap();
+    assert_eq!(snapshot(1)["openuuyc_held"]["keys"], json!([65]));
+    submitted(&input).await;
+    assert_eq!(snapshot(2)["openuuyc_held"]["keys"], json!([]));
+}
+#[tokio::test]
 async fn mac_a_reaches_transport_as_zero_and_releases() {
     let input = active_input(4);
     assert!(input.keyboard_supported());
@@ -170,7 +181,7 @@ async fn mac_rejects_windows_only_keys_and_command_but_keeps_heartbeat() {
         submitted(&input).await,
         json!({"action":"kbd_press","key":0x38})
     );
-    input.heartbeat();
+    input.heartbeat(false, false);
     assert_eq!(
         submitted(&input).await,
         json!({"heartbeat":"kbd_heartbeat"})

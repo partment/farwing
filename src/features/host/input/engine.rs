@@ -458,8 +458,26 @@ impl Engine {
         ensure!(permitted(), "被控输入许可已撤销");
         self.synchronize(geometry)?;
         ensure!(permitted(), "被控输入许可已撤销");
-        if matches!(event, Event::Heartbeat) {
+        if matches!(event, Event::Heartbeat | Event::Sync(_)) {
             self.heartbeat.record(Instant::now());
+            if let Event::Sync(state) = event {
+                let keys = self.keys.iter().map(|(&key, held)| (key, held.asserted));
+                for (key, down) in state.corrections(keys) {
+                    ensure!(permitted(), "被控输入许可已撤销");
+                    self.key(key, down)?;
+                    if down {
+                        self.interrupted = false;
+                    }
+                }
+                for (index, button) in crate::features::remote_input::BUTTONS
+                    .into_iter()
+                    .enumerate()
+                {
+                    if self.buttons & !state.buttons & (1 << index) != 0 {
+                        self.button(button as u8, false)?;
+                    }
+                }
+            }
             return Ok(());
         }
         self.last_input = Instant::now();
@@ -487,7 +505,7 @@ impl Engine {
                     self.key(key, false)?;
                 }
             }
-            Event::Heartbeat => {}
+            Event::Heartbeat | Event::Sync(_) => {}
             Event::Key {
                 key,
                 down,

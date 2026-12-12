@@ -438,10 +438,16 @@ pub(super) async fn send_remote_input(
     let mut keyboard_submission_seen = false;
     let mut anchor = None::<(u64, Position)>;
     let mut serial = 0u64;
+    let mut released = false;
+    let mut last_snapshot = None::<std::time::Instant>;
     loop {
         let work = tokio::select! {
             event = mouse.next() => event,
-            _ = heartbeat.tick() => { mouse.heartbeat(); continue; }
+            _ = heartbeat.tick() => {
+                let enabled = std_mutex_lock(&motion).upgrade().is_some_and(|c| c.ready_state() == RTCDataChannelState::Open);
+                mouse.heartbeat(enabled, released);
+                continue;
+            }
         };
         let mut event = match work {
             crate::features::remote_input::InputWork::Event(event) => event,
@@ -522,6 +528,15 @@ pub(super) async fn send_remote_input(
                 };
                 anchor = Some((epoch, p));
                 p.encode()
+            } else if fast.is_some()
+                && matches!(event.event, InputEvent::Heartbeat)
+                && (released
+                    || last_snapshot.is_none_or(|t| t.elapsed() >= Duration::from_millis(90)))
+            {
+                serial = serial.wrapping_add(1);
+                released = false;
+                last_snapshot = Some(std::time::Instant::now());
+                mouse.held_input(serial)
             } else {
                 event.event.encode()
             };
@@ -595,6 +610,7 @@ pub(super) async fn send_remote_input(
                 down = matches!(event.event, crate::features::remote_input::InputEvent::Key { down: true, .. }),
                 "keyboard event submitted to CONTROL transport");
         }
+        released |= result.is_ok() && event.event.release();
         mouse.complete(&event, result);
     }
 }

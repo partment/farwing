@@ -102,6 +102,27 @@ pub(crate) enum Event {
         kind: u8,
         points: Vec<Point>,
     },
+    Sync(HeldInput),
+}
+
+#[derive(Clone, Serialize, Deserialize)]
+pub(crate) struct HeldInput {
+    pub serial: u64,
+    pub keys: Vec<u16>,
+    pub buttons: u8,
+}
+impl HeldInput {
+    pub fn corrections(&self, held: impl Iterator<Item = (u16, bool)>) -> Vec<(u16, bool)> {
+        held.filter_map(|(key, asserted)| {
+            let down = self.keys.contains(&key);
+            // A snapshot may restore a parked modifier, never synthesize a
+            // fresh keystroke, toggle or mouse click after a lost connection.
+            (down != asserted
+                && (!down || crate::protocol::keyboard::KeyboardKey::Windows(key).is_modifier()))
+            .then_some((key, down))
+        })
+        .collect()
+    }
 }
 #[derive(Clone, Copy, Serialize, Deserialize)]
 pub(crate) enum Command {
@@ -191,6 +212,15 @@ impl Event {
                     );
                 }
             }
+            Self::Sync(state) => {
+                ensure!(
+                    state.keys.len() <= 254 && state.buttons < 32 && state.serial > 0,
+                    "输入状态无效"
+                );
+                for k in &state.keys {
+                    key(i32::from(*k))?;
+                }
+            }
             Self::Heartbeat | Self::Wheel { .. } | Self::Command(_) => {}
         }
         Ok(())
@@ -229,6 +259,11 @@ pub(crate) fn json(bytes: &[u8]) -> Result<Option<Event>> {
     let v: Value = serde_json::from_slice(bytes).map_err(|_| anyhow::anyhow!("输入JSON无效"))?;
     ensure!(v.is_object(), "输入必须为对象");
     if v.get("heartbeat").is_some() {
+        if let Some(data) = v.get("openuuyc_held") {
+            let event = Event::Sync(serde_json::from_value(data.clone())?);
+            event.validate()?;
+            return Ok(Some(event));
+        }
         return Ok(Some(Event::Heartbeat));
     }
     let Some(action) = v.get("action").and_then(Value::as_str) else {
@@ -440,6 +475,22 @@ pub(crate) fn encode_touch(kind: u8, points: &[Point]) -> Vec<u8> {
 mod tests {
     use super::*;
 
+    #[test]
+    fn held_state_only_restores_parked_modifiers_and_releases_stale_keys() {
+        let state = HeldInput {
+            serial: 1,
+            keys: vec![16, 65, 20, 70],
+            buttons: 0,
+        };
+        assert_eq!(
+            state.corrections([(16, false), (65, false), (20, false), (90, true)].into_iter()),
+            [(16, true), (90, false)]
+        );
+        assert!(
+            json(br#"{"heartbeat":1,"openuuyc_held":{"keys":[255],"buttons":0,"serial":1}}"#)
+                .is_err()
+        );
+    }
     #[test]
     fn touch_round_trip() {
         let points = vec![

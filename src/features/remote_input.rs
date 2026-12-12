@@ -486,12 +486,38 @@ impl RemoteInput {
         accepted
     }
 
-    pub fn heartbeat(&self) {
+    pub(crate) fn held_input(&self, serial: u64) -> Vec<u8> {
+        // Snapshot the already ordered prefix. Producer state can include a
+        // release queued after this heartbeat and must not overtake it.
+        let s = self.lock();
+        let keys: Vec<_> = s
+            .remote_keys
+            .keys()
+            .filter_map(|key| match key {
+                KeyboardKey::Windows(k) => Some(*k),
+                KeyboardKey::Mac(_) => None,
+            })
+            .collect();
+        let buttons = s
+            .remote_held
+            .iter()
+            .enumerate()
+            .fold(0u8, |mask, (i, &down)| mask | (u8::from(down) << i));
+        let held = crate::features::host::input::wire::HeldInput {
+            serial,
+            keys,
+            buttons,
+        };
+        serde_json::to_vec(&serde_json::json!({"heartbeat":"kbd_heartbeat","openuuyc_held":held}))
+            .unwrap()
+    }
+
+    pub fn heartbeat(&self, sync: bool, released: bool) {
         let mut s = self.lock();
         if s.ready
             && !s.stopping
             && s.mode != MouseMode::View
-            && !s.keys.is_empty()
+            && (!s.keys.is_empty() || (sync && (released || s.remote_held.contains(&true))))
             && !s.queue.iter().any(|e| matches!(e, InputEvent::Heartbeat))
         {
             Self::push(&mut s, InputEvent::Heartbeat);

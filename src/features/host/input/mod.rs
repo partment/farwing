@@ -149,6 +149,7 @@ struct Gate {
     drag_pointer: bool,
     position: Option<(wire::Position, Geometry, u64)>,
     input_sync: bool,
+    last_snapshot: u64,
 }
 impl Gate {
     fn position_current(&mut self, position: Option<wire::Position>, geometry: &Geometry) -> bool {
@@ -307,6 +308,7 @@ impl Receiver {
     pub fn bind(&self, stream: u16) -> u64 {
         let mut gate = lock(&self.shared.gate);
         gate.binding = gate.binding.wrapping_add(1);
+        gate.last_snapshot = 0;
         gate.generation = gate.generation.wrapping_add(1);
         gate.stream = Some(stream);
         gate.faulted = false;
@@ -419,6 +421,12 @@ impl Receiver {
         }
         if position.is_some() && !gate.input_sync {
             return;
+        }
+        if let wire::Event::Sync(state) = &event {
+            if !gate.input_sync || state.serial <= gate.last_snapshot {
+                return;
+            }
+            gate.last_snapshot = state.serial;
         }
         let item = Envelope {
             generation: gate.generation,

@@ -416,8 +416,27 @@ impl Engine {
         ensure!(permitted(), "被控输入许可已撤销");
         self.synchronize(geometry)?;
         ensure!(permitted(), "被控输入许可已撤销");
-        if matches!(event, Event::Heartbeat) {
+        if matches!(event, Event::Heartbeat | Event::Sync(_)) {
             self.heartbeat.record(Instant::now());
+            if let Event::Sync(state) = event {
+                let keys = self
+                    .keys
+                    .iter()
+                    .map(|&k| (k, true))
+                    .chain(self.parked.iter().map(|&k| (k, false)));
+                for (key, down) in state.corrections(keys) {
+                    ensure!(permitted(), "被控输入许可已撤销");
+                    self.key(key, down)?;
+                    if down {
+                        self.interrupted = false;
+                    }
+                }
+                for (button, bit, _) in BUTTONS {
+                    if self.buttons & !state.buttons & bit != 0 {
+                        self.button(button, false)?;
+                    }
+                }
+            }
             return Ok(());
         }
         self.last_input = Instant::now();
@@ -435,7 +454,7 @@ impl Engine {
                     Command::Lock => native::lock_session()?,
                 }
             }
-            Event::Heartbeat => {}
+            Event::Heartbeat | Event::Sync(_) => {}
             Event::Key {
                 key,
                 down,
