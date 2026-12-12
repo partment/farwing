@@ -460,7 +460,7 @@ impl Budget {
         };
         self.debt = self.debt.saturating_add(debt);
     }
-    pub fn media_rate(&self, total: u32) -> u32 {
+    pub fn media_rate(&self, total: u32, headroom: u32) -> u32 {
         let now = Instant::now();
         let sent = self
             .media_samples
@@ -478,7 +478,7 @@ impl Budget {
         } else {
             0.0
         };
-        (f64::from(total) * (1.0 - overhead.min(0.5))) as u32
+        ((f64::from(total.saturating_add(headroom)) * (1.0 - overhead.min(0.5))) as u32).min(total)
     }
     /// Successful media/RTX/FEC egress bytes, including accounted wire overhead.
     /// Diagnostic sampling must not reuse the short repair-budget rate window.

@@ -358,6 +358,17 @@ impl Controller {
     pub fn burst_loss(&self) -> bool {
         self.delivery.burst(self.now().us())
     }
+    pub fn random_loss(&self) -> bool {
+        self.pressure.random_loss
+            && self
+                .pressure
+                .end
+                .is_some_and(|end| self.now().us() - end * 100_000 < 1_000_000)
+            && !self.burst_loss()
+            && !self.feedback_stalled()
+            && !self.delay_overuse()
+            && self.send_budget() == self.target
+    }
     pub fn send_budget(&self) -> u32 {
         self.delivery.rate(self.target)
     }
@@ -483,9 +494,7 @@ impl Controller {
         self.feedback_count = self.feedback_count.saturating_add(1);
         packets.sort_by_key(|p| p.sent_packet.send_time);
         self.pressure.update(&packets);
-        self.core.set_random_loss_no_backoff(
-            self.pressure.random_loss && !self.burst_loss() && self.send_budget() == self.target,
-        );
+        self.core.set_random_loss_no_backoff(self.random_loss());
         let update = self
             .core
             .on_transport_packets_feedback(TransportPacketsFeedback {

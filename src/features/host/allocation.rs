@@ -104,6 +104,38 @@ pub(super) fn share(
         .map_or(0, |(_, rate, _)| rate)
 }
 
+// Only verified spare capacity above *all* media ceilings may subsidize
+// repairs. Each screen gets a proportional share, capped at 25 percent.
+pub(super) fn repair_headroom(
+    streams: &BTreeMap<usize, Bounds>,
+    allocation: u32,
+    target: u32,
+) -> u32 {
+    let ceiling = total(streams).maximum;
+    let spare = target.saturating_sub(ceiling);
+    ((u64::from(spare) * u64::from(allocation) / u64::from(ceiling.max(1))) as u32)
+        .min(allocation / 4)
+}
+
+#[test]
+fn random_loss_compensation_cannot_borrow_another_screens_share() {
+    let bounds = Bounds {
+        reservation: 300_000,
+        maximum: 4_000_000,
+        initial: 800_000,
+        probe: 8_000_000,
+    };
+    let streams = BTreeMap::from([(0, bounds), (1, bounds)]);
+    for (target, expected) in [
+        (6_000_000, 0),
+        (8_000_000, 0),
+        (9_000_000, 500_000),
+        (15_000_000, 1_000_000),
+    ] {
+        assert_eq!(repair_headroom(&streams, 4_000_000, target), expected);
+    }
+}
+
 // Leave at most half a bandwidth-delay product queued for background data.
 pub(super) fn bulk_window(bps: u32, rtt_ms: u64) -> usize {
     (u64::from(bps) * rtt_ms.clamp(20, 200) / 16_000).clamp(16 * 1024, 512 * 1024) as usize

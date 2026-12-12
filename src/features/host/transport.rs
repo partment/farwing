@@ -590,9 +590,26 @@ impl Transport {
         super::parameters::capture_fps(requested, controller.target, controller.send_budget())
     }
     pub(crate) fn media_rate(&self) -> u32 {
-        let target = lock(&self.0.controller).send_budget();
-        let total = self.allocation(target, super::allocation::View::Media);
-        lock(&self.0.budget).media_rate(total)
+        let controller = lock(&self.0.controller);
+        let (total, headroom) = self.media_allocation(&controller);
+        drop(controller);
+        lock(&self.0.budget).media_rate(total, headroom)
+    }
+    fn media_allocation(&self, controller: &super::congestion::Controller) -> (u32, u32) {
+        let target = controller.send_budget();
+        let streams = lock(&self.0.allocations);
+        let total = super::allocation::share(
+            &streams,
+            self.0.index,
+            target,
+            super::allocation::View::Media,
+        );
+        let headroom = if controller.random_loss() {
+            super::allocation::repair_headroom(&streams, total, target)
+        } else {
+            0
+        };
+        (total, headroom)
     }
     pub(crate) fn automatic_rates(&self) -> super::parameters::NetworkSample {
         let (target, lower, loss, generation) = lock(&self.0.controller).estimates();
@@ -766,8 +783,7 @@ impl Transport {
             if report_at.elapsed() >= Duration::from_secs(5) {
                 let span = report_at.elapsed().as_secs_f64();
                 for stream in self.streams() {
-                    let allocation =
-                        stream.allocation(controller.send_budget(), super::allocation::View::Media);
+                    let (allocation, headroom) = stream.media_allocation(&controller);
                     let budget = lock(&stream.0.budget);
                     let totals = budget.sent_totals();
                     let rates = reported_bytes
@@ -781,7 +797,7 @@ impl Transport {
                     tracing::info!(
                         stream = stream.0.index,
                         allocation_bps = allocation,
-                        encoder_allocation_bps = budget.media_rate(allocation),
+                        encoder_allocation_bps = budget.media_rate(allocation, headroom),
                         sample_ms = (span * 1000.0).round() as u64,
                         media_wire_bps = rates.map(|r| r[0]),
                         rtx_wire_bps = rates.map(|r| r[1]),
@@ -794,6 +810,7 @@ impl Transport {
                     target_bps = controller.target,
                     pacing_bps = (controller.pacing_limits().0 * 8.0) as u32,
                     short_term_bps = controller.send_budget(),
+                    random_loss = controller.random_loss(),
                     feedback_stalled = controller.feedback_stalled(),
                     burst_loss = controller.burst_loss(),
                     longest_loss_run = controller.delivery.longest_run,
