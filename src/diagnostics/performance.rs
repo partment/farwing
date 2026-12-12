@@ -73,6 +73,10 @@ pub struct PerformanceSnapshot {
     pub small_jank_count: u64,
     pub jank_count: u64,
     pub big_jank_count: u64,
+    pub presentation_gaps_200ms: u64,
+    pub longest_presentation_gap_ms: f64,
+    pub nack_to_decodable_ms: Option<f64>,
+    pub nack_to_present_ms: Option<f64>,
     pub total_received_frames: u64,
     /// Existing received-RTP byte counter, paired with this snapshot's uptime.
     pub total_received_rtp_bytes: u64,
@@ -236,9 +240,11 @@ struct PerformanceInner {
 // Keeping the render sample inline avoids a heap allocation on every presented frame.
 #[allow(clippy::large_enum_variant)]
 enum PerformanceSampleEvent {
+    Missing(Instant),
     Received {
         rtp_timestamp: u32,
         assembled_at: Instant,
+        released_at: Instant,
         sending_delay_ms: Option<u16>,
     },
     Decoded {
@@ -294,11 +300,20 @@ impl FrameDelayPeriod {
 impl PerformanceSampleState {
     fn apply(&mut self, event: PerformanceSampleEvent) {
         match event {
+            PerformanceSampleEvent::Missing(at) => {
+                self.latency.recovery.get_or_insert((at, None));
+            }
             PerformanceSampleEvent::Received {
                 rtp_timestamp,
                 assembled_at,
+                released_at,
                 sending_delay_ms,
             } => {
+                if let Some((missing, first)) = &mut self.latency.recovery
+                    && released_at >= *missing
+                {
+                    first.get_or_insert(released_at);
+                }
                 self.frame_period.advance(assembled_at);
                 if let Some(delay) = sending_delay_ms {
                     self.frame_period.sending_sum_ms += u128::from(delay);
@@ -359,7 +374,19 @@ impl PerformanceSampleState {
 
                 let local_micros = duration_micros(timing.local);
                 if let Some(previous) = self.latency.last_rendered_at {
+                    if let Some((missing, Some(released))) = self.latency.recovery
+                        && timing.decoded_at >= released + timing.decode_pipeline
+                        && rendered_at >= timing.decoded_at
+                    {
+                        self.latency.last_recovery =
+                            Some((released - missing, rendered_at - missing));
+                        self.latency.recovery = None;
+                    }
                     let interval = rendered_at.duration_since(previous);
+                    self.latency.longest_gap = self.latency.longest_gap.max(interval);
+                    if interval >= Duration::from_millis(200) {
+                        self.latency.gaps_200ms += 1;
+                    }
                     let interval_micros = duration_micros(interval);
                     if rendered_before >= 60 {
                         if interval >= JANK_THRESHOLD {
@@ -444,6 +471,10 @@ struct LatencyState {
     local_samples_micros: VecDeque<u64>,
     local_sum_micros: u128,
     last_rendered_at: Option<Instant>,
+    longest_gap: Duration,
+    gaps_200ms: u64,
+    recovery: Option<(Instant, Option<Instant>)>,
+    last_recovery: Option<(Duration, Duration)>,
     small_jank_count: u64,
     jank_count: u64,
     big_jank_count: u64,
@@ -564,6 +595,66 @@ struct RateState {
     actual_fps: f64,
 }
 
+#[test]
+fn delayed_present_is_measured_from_first_gap_and_excludes_pre_gap_frames() {
+    let monitor = PerformanceMonitor::new("test");
+    let mut state = mutex_lock(&monitor.inner.sample_state);
+    let start = Instant::now();
+    state.latency.last_rendered_at = Some(start);
+    state.apply(PerformanceSampleEvent::Missing(start));
+    state.apply(PerformanceSampleEvent::Missing(
+        start + Duration::from_millis(120),
+    ));
+    state.apply(PerformanceSampleEvent::Received {
+        rtp_timestamp: 123,
+        assembled_at: start,
+        released_at: start + Duration::from_millis(180),
+        sending_delay_ms: None,
+    });
+    let render = |ms: u64, decode: u64| PerformanceSampleEvent::Rendered {
+        rendered_at: start + Duration::from_millis(ms),
+        rendered_before: 1,
+        timing: RenderedFrameTiming {
+            width: 800,
+            height: 600,
+            is_new_picture: Some(true),
+            decoded_at: start + Duration::from_millis(decode),
+            local: Duration::from_millis(8),
+            assembly: Duration::ZERO,
+            input_queue: Duration::ZERO,
+            decode_pipeline: Duration::from_millis(8),
+            surface_transfer: Duration::ZERO,
+            present_wait: Duration::ZERO,
+            render_queue: Duration::ZERO,
+            sender_capture_at: None,
+            sender_capture: None,
+            sender_encode: None,
+            sender_pacer: None,
+            sender_total: None,
+            transport: None,
+        },
+    };
+    state.apply(render(30, 10));
+    assert!(state.latency.last_recovery.is_none());
+    // A frame already in the decoder when the next picture was released.
+    state.apply(render(190, 184));
+    assert!(state.latency.last_recovery.is_none());
+    state.apply(render(410, 195));
+    assert_eq!(
+        state.latency.last_recovery,
+        Some((Duration::from_millis(180), Duration::from_millis(410)))
+    );
+    assert_eq!(state.latency.longest_gap, Duration::from_millis(220));
+    assert_eq!(state.latency.gaps_200ms, 1);
+    state.apply(PerformanceSampleEvent::Missing(
+        start + Duration::from_millis(420),
+    ));
+    drop(state);
+    monitor.pause_presentation();
+    let state = mutex_lock(&monitor.inner.sample_state);
+    assert!(state.latency.recovery.is_none());
+    assert!(state.latency.last_rendered_at.is_none());
+}
 impl PerformanceMonitor {
     pub fn new(quality: impl Into<String>) -> Self {
         let now = Instant::now();
@@ -653,6 +744,10 @@ impl PerformanceMonitor {
                         local_samples_micros: VecDeque::with_capacity(LATENCY_SAMPLE_WINDOW),
                         local_sum_micros: 0,
                         last_rendered_at: None,
+                        longest_gap: Duration::ZERO,
+                        gaps_200ms: 0,
+                        recovery: None,
+                        last_recovery: None,
                         small_jank_count: 0,
                         jank_count: 0,
                         big_jank_count: 0,
@@ -710,6 +805,12 @@ impl PerformanceMonitor {
         self.inner
             .final_lost_packets
             .store(final_lost_packets, Ordering::Relaxed);
+    }
+
+    pub(crate) fn record_packet_gap(&self) {
+        if self.inner.presentation_started.load(Ordering::Relaxed) {
+            self.push_sample_event(PerformanceSampleEvent::Missing(Instant::now()));
+        }
     }
 
     pub(crate) fn record_receive_loss(&self, highest: u32, lost: u32, at: Instant) {
@@ -804,6 +905,7 @@ impl PerformanceMonitor {
         self.push_sample_event(PerformanceSampleEvent::Received {
             rtp_timestamp,
             assembled_at,
+            released_at: Instant::now(),
             sending_delay_ms,
         });
 
@@ -1080,9 +1182,11 @@ impl PerformanceMonitor {
             .presentation_started
             .store(false, Ordering::Relaxed);
         self.drain_sample_events();
-        mutex_lock(&self.inner.sample_state)
-            .latency
-            .last_rendered_at = None;
+        {
+            let mut state = mutex_lock(&self.inner.sample_state);
+            state.latency.last_rendered_at = None;
+            state.latency.recovery = None;
+        }
         mutex_lock(&self.inner.snapshot_cache).take();
     }
 
@@ -1490,6 +1594,10 @@ impl PerformanceMonitor {
             small_jank_count,
             jank_count,
             big_jank_count,
+            presentation_gaps_200ms: latency.gaps_200ms,
+            longest_presentation_gap_ms: latency.longest_gap.as_secs_f64() * 1000.0,
+            nack_to_decodable_ms: latency.last_recovery.map(|r| r.0.as_secs_f64() * 1000.0),
+            nack_to_present_ms: latency.last_recovery.map(|r| r.1.as_secs_f64() * 1000.0),
             total_received_frames: self.inner.received_frames.load(Ordering::Relaxed),
             total_received_rtp_bytes: self.inner.received_bytes.load(Ordering::Relaxed),
             total_decoded_frames: self.inner.decoded_frames.load(Ordering::Relaxed),

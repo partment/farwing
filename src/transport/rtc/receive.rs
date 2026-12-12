@@ -618,13 +618,25 @@ pub(super) async fn forward_official_video_track(
                 }
                 let result;
 
+                nack_requester.set_rtt(Duration::from_micros(
+                    nack_rtt_micros.load(Ordering::Relaxed),
+                ));
+                let mut receive = |sequence, keyframe, recovered| {
+                    // The first packet may trigger speculative requests for packets
+                    // before we joined. Time only new gaps, before the RTCP write.
+                    let initialized = nack_requester.initialized;
+                    let nack = nack_requester.on_received(sequence, keyframe, recovered);
+                    if initialized
+                        && (nack.batch.request_keyframe || !nack.batch.sequences.is_empty())
+                    {
+                        performance.record_packet_gap();
+                    }
+                    rtcp_feedback.buffer(nack.batch);
+                    nack.nack_count
+                };
                 if is_padding {
                     result = receiver.receive_padding(sequence_number);
-                    nack_requester.set_rtt(Duration::from_micros(
-                        nack_rtt_micros.load(Ordering::Relaxed),
-                    ));
-                    let nack = nack_requester.on_received(sequence_number, false, false);
-                    rtcp_feedback.buffer(nack.batch);
+                    receive(sequence_number, false, false);
                 } else {
                     let Some((mime, fmtp)) = video_payload_codecs.get(&payload_type) else {
                         tracing::debug!(payload_type, "ignoring unrecognized video payload type");
@@ -714,19 +726,14 @@ pub(super) async fn forward_official_video_track(
                         .and_then(|id| media.packet.header.get_extension(id))
                         .and_then(|payload| parse_playout_delay(&payload));
 
-                    nack_requester.set_rtt(Duration::from_micros(
-                        nack_rtt_micros.load(Ordering::Relaxed),
-                    ));
-                    let nack = nack_requester.on_received(
+                    let nack_count = receive(
                         parsed.sequence_number(),
                         parsed.starts_keyframe(),
                         recovered,
                     );
-                    parsed.set_receive_timing(playout_delay, nack.nack_count);
-                    rtcp_feedback.buffer(nack.batch);
+                    parsed.set_receive_timing(playout_delay, nack_count);
                     let prepared = receiver.prepare_video_packet(&mut parsed);
-                    // Parameter failure overrides this packet's buffered NACK.
-                    // Packet-buffer/complete-frame feedback occurs after this flush.
+                    // Parameter failures can request a refresh alongside pending repairs.
                     rtcp_feedback.request_keyframe |= !prepared;
                     rtcp_feedback.flush(&connection, track.ssrc()).await;
                     result = if prepared {
