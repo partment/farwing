@@ -530,7 +530,9 @@ impl Peer {
             },
         )?;
         if input_sync {
-            use webrtc::data_channel::data_channel_init::{RTCDataChannelInit, RTCDataChannelPriority};
+            use webrtc::data_channel::data_channel_init::{
+                RTCDataChannelInit, RTCDataChannelPriority,
+            };
             let options = RTCDataChannelInit {
                 ordered: Some(false),
                 max_retransmits: Some(0),

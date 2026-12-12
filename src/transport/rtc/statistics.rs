@@ -326,19 +326,21 @@ pub(super) async fn sample_network_performance(
                         (pair.responses_received != 0 && current.is_finite() && current >= 0.0)
                             .then_some(current)
                             .or(average.filter(|value| value.is_finite() && *value >= 0.0));
-                if let Some(rtt) = candidate {
-                    delay_seconds = Some(rtt);
+                    if let Some(rtt) = candidate {
+                        delay_seconds = Some(rtt);
                         if ice_sample.as_ref().is_none_or(|(id, count, _)| {
                             *id != pair.id || *count != pair.responses_received
                         }) {
-                    // Use only new ICE replies. A steady high RTT is not a queue.
-                        let base = baseline.get_or_insert(rtt);
-                        if rtt > *base + 0.060 && rtt > *base * 1.5
-                            && let Some(window) = file_channel.as_ref().and_then(|c| c.bulk_window())
-                        {
-                            window.constrain(64 * 1024, Duration::from_secs(2));
-                        }
-                        *base = rtt.min(*base * 0.9 + rtt * 0.1);
+                            // Use only new ICE replies. A steady high RTT is not a queue.
+                            let base = baseline.get_or_insert(rtt);
+                            if rtt > *base + 0.060
+                                && rtt > *base * 1.5
+                                && let Some(window) =
+                                    file_channel.as_ref().and_then(|c| c.bulk_window())
+                            {
+                                window.constrain(64 * 1024, Duration::from_secs(2));
+                            }
+                            *base = rtt.min(*base * 0.9 + rtt * 0.1);
                             ice_sample =
                                 Some((pair.id.clone(), pair.responses_received, Instant::now()));
                         }

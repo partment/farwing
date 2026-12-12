@@ -396,13 +396,16 @@ impl Session {
                     == Some(1);
                 let drag_extension =
                     streamer.get("openuuyc_drag_drop").and_then(Value::as_u64) == Some(1);
-                let interleaved_fec =
-                    streamer.get("openuuyc_interleaved_fec").and_then(Value::as_u64) == Some(1);
+                let interleaved_fec = streamer
+                    .get("openuuyc_interleaved_fec")
+                    .and_then(Value::as_u64)
+                    == Some(1);
                 let audio_only = streamer
                     .get("openuuyc_audio_only")
                     .and_then(Value::as_bool)
                     .unwrap_or(false);
-                let input_sync = !data_only && !audio_only
+                let input_sync = !data_only
+                    && !audio_only
                     && streamer.get("openuuyc_input_sync").and_then(Value::as_u64) == Some(1);
                 tracing::info!(client_type=options.client_type,kind=options.kind,connect_type=options.connect_type,
                     decoders=?options.decoders,formats=?remote.video_codec_capability,
