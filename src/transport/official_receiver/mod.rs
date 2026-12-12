@@ -110,7 +110,6 @@ pub(crate) struct ReceivedVideoFrame {
 pub(crate) struct ReceiverResult {
     pub frames: Vec<ReceivedVideoFrame>,
     pub request_keyframe: bool,
-    pub clear_nack: bool,
     pub accepted_packet: bool,
     pub continuous_sequence: Option<u16>,
     pub predecode_drops: usize,
@@ -360,7 +359,6 @@ impl OfficialVideoReceiver {
         ReceiverResult {
             frames,
             request_keyframe,
-            clear_nack: request_keyframe,
             accepted_packet: false,
             continuous_sequence: self.pending_continuous_sequence.take(),
             predecode_drops: std::mem::take(&mut self.pending_predecode_drops),
@@ -403,12 +401,13 @@ impl OfficialVideoReceiver {
                 let scheduled = std::mem::take(&mut frames);
                 rescan.frames.extend(scheduled);
                 request_keyframe |= rescan.request_keyframe;
+                self.pending_continuous_sequence = rescan.continuous_sequence;
                 frames = rescan.frames;
             }
         }
         if now >= self.decode_timeout.deadline {
             self.decode_timeout.advance(now);
-            request_keyframe = active && !receiving_keyframe;
+            request_keyframe |= active && !receiving_keyframe;
             if request_keyframe {
                 self.last_decode_keyframe_request = Some(now);
                 self.decode_timeout.request_count =
@@ -421,7 +420,7 @@ impl OfficialVideoReceiver {
         ReceiverResult {
             frames,
             request_keyframe,
-            clear_nack: request_keyframe,
+            continuous_sequence: self.pending_continuous_sequence.take(),
             predecode_drops: std::mem::take(&mut self.pending_predecode_drops),
             frame_buffer_frames: self.frame_buffer.frames.len(),
             ..ReceiverResult::default()
@@ -437,7 +436,6 @@ impl OfficialVideoReceiver {
         ReceiverResult {
             frames,
             request_keyframe,
-            clear_nack: false,
             accepted_packet: !insert.parameter_rejected,
             continuous_sequence: self.pending_continuous_sequence.take(),
             predecode_drops: std::mem::take(&mut self.pending_predecode_drops),

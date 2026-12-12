@@ -479,13 +479,6 @@ pub(super) async fn forward_official_video_track(
             }
             Event::Feedback(VideoReceiverFeedback::DecoderFinished { frame_id, result }) => {
                 let result = receiver.decoder_finished(frame_id, result);
-                if let Some(sequence_number) = result.continuous_sequence {
-                    nack_requester.clear_up_to(sequence_number);
-                    performance.set_nack_state(
-                        nack_requester.outstanding(),
-                        nack_requester.final_lost_packets(),
-                    );
-                }
                 emit_official_receiver_result(
                     result,
                     &receiver_feedback_sender,
@@ -747,13 +740,6 @@ pub(super) async fn forward_official_video_track(
                     nack_requester.outstanding(),
                     nack_requester.final_lost_packets(),
                 );
-                if let Some(sequence_number) = result.continuous_sequence {
-                    nack_requester.clear_up_to(sequence_number);
-                    performance.set_nack_state(
-                        nack_requester.outstanding(),
-                        nack_requester.final_lost_packets(),
-                    );
-                }
                 if media.flags.recovered_from_rtx {
                     performance.record_rtx_packet(result.accepted_packet);
                 }
@@ -803,18 +789,21 @@ pub(super) async fn emit_official_receiver_result(
     connection: &RTCPeerConnection,
     media_ssrc: u32,
 ) {
-    if result.clear_nack {
-        nack_requester.clear_pending();
-        rtcp_feedback.nack_sequences.clear();
+    if let Some(sequence) = result.continuous_sequence {
+        nack_requester.clear_up_to(sequence);
+        rtcp_feedback
+            .nack_sequences
+            .retain(|s| super::feedback::sequence_ahead_of(*s, sequence));
         performance.set_nack_state(
             nack_requester.outstanding(),
             nack_requester.final_lost_packets(),
         );
     }
-    if result.request_keyframe {
-        // 与 `flush` 共用同一个限速窗口：解码器要关键帧往往意味着丢包，而弱网下
-        // 每帧都问一次只会让主控不停重编 I 帧。
-        rtcp_feedback.keyframe_request(connection, media_ssrc).await;
+    if result.frames.iter().any(|frame| frame.keyframe) {
+        rtcp_feedback.request_keyframe = false;
+    } else if result.request_keyframe {
+        rtcp_feedback.request_keyframe = true;
+        rtcp_feedback.flush(connection, media_ssrc).await;
     }
     performance.record_predecode_drops(result.predecode_drops);
     performance.set_frame_buffer_frames(result.frame_buffer_frames);

@@ -65,13 +65,13 @@ pub(super) struct NackBatch {
 /// 一帧 IDR 在弱网下要几百毫秒才传得完，这段时间里再要一次，主控只会多编一帧
 /// I 帧：带宽更紧、丢得更多、又要关键帧，画面就钉在「糊—慢慢清晰—又糊」这个
 /// 循环上。等一个窗口再问，让先发出去的那帧有机会落地。
-const KEYFRAME_REQUEST_INTERVAL: Duration = Duration::from_millis(500);
+const KEYFRAME_REQUEST_INTERVAL: Duration = Duration::from_millis(600);
 
 #[derive(Default)]
 pub(super) struct RtcpFeedbackBuffer {
     pub(super) request_keyframe: bool,
     pub(super) nack_sequences: Vec<u16>,
-    last_keyframe_request: Option<Instant>,
+    next_keyframe_attempt: Option<Instant>,
 }
 
 impl RtcpFeedbackBuffer {
@@ -80,42 +80,38 @@ impl RtcpFeedbackBuffer {
         self.nack_sequences.extend(batch.sequences);
     }
 
-    /// 请求一次关键帧，受 `KEYFRAME_REQUEST_INTERVAL` 限速。
-    ///
-    /// 返回 `false` 表示这次被限速挡下、没发出去——调用方该退回去用 NACK 补包，
-    /// 而不是干等着一个不会来的 I 帧。
-    pub(super) async fn keyframe_request(
-        &mut self,
-        connection: &RTCPeerConnection,
-        media_ssrc: u32,
-    ) -> bool {
-        let now = Instant::now();
-        if self
-            .last_keyframe_request
-            .is_some_and(|at| now.duration_since(at) < KEYFRAME_REQUEST_INTERVAL)
-        {
-            return false;
-        }
-        self.last_keyframe_request = Some(now);
-        // 同时发 PLI 与 FIR：部分 host（macOS）只对 FIR 生成关键帧。
-        let pli = send_picture_loss_indication(connection, media_ssrc).await;
-        if let Err(error) = pli {
-            tracing::warn!(%error, "buffered keyframe request failed");
-        }
-        let fir = send_full_intra_request(connection, media_ssrc).await;
-        if let Err(error) = fir {
-            tracing::warn!(%error, "buffered FIR request failed");
-        }
-        true
+    fn keyframe_due(&self, now: Instant) -> bool {
+        self.request_keyframe && self.next_keyframe_attempt.is_none_or(|at| now >= at)
+    }
+
+    fn keyframe_sent(&mut self, now: Instant, sent: bool) {
+        // Keep a failed request across a temporary ICE outage. Do not retry per packet.
+        self.request_keyframe = !sent;
+        self.next_keyframe_attempt = Some(
+            now + if sent {
+                KEYFRAME_REQUEST_INTERVAL
+            } else {
+                Duration::from_millis(100)
+            },
+        );
     }
 
     pub(super) async fn flush(&mut self, connection: &RTCPeerConnection, media_ssrc: u32) {
-        let request_keyframe = std::mem::take(&mut self.request_keyframe);
-        let nack_sequences = std::mem::take(&mut self.nack_sequences);
-        // 限速挡下时照常补包：I 帧不会来了，重传是唯一能修好这一帧的办法。
-        if request_keyframe && self.keyframe_request(connection, media_ssrc).await {
-            return;
+        let now = Instant::now();
+        if self.keyframe_due(now) {
+            // 同时发 PLI 与 FIR：部分 host（macOS）只对 FIR 生成关键帧。
+            let pli = send_picture_loss_indication(connection, media_ssrc).await;
+            let fir = send_full_intra_request(connection, media_ssrc).await;
+            self.keyframe_sent(now, pli.is_ok() || fir.is_ok());
+            if let Err(error) = pli {
+                tracing::warn!(%error, "buffered keyframe request failed");
+            }
+            if let Err(error) = fir {
+                tracing::warn!(%error, "buffered FIR request failed");
+            }
         }
+        // A successful RTCP write does not mean that a new keyframe arrived.
+        let nack_sequences = std::mem::take(&mut self.nack_sequences);
         if !nack_sequences.is_empty()
             && let Err(error) =
                 send_transport_layer_nack(connection, media_ssrc, &nack_sequences).await
@@ -231,15 +227,6 @@ impl NackRequester {
 
     pub(super) fn process(&mut self) -> NackBatch {
         self.get_batch(NackFilter::Time, Instant::now())
-    }
-
-    pub(super) fn clear_pending(&mut self) {
-        // Clearing pending repairs preserves RTT, sequence anchors,
-        // recovered/keyframe history and cumulative diagnostics.
-        self.final_lost_packets = self
-            .final_lost_packets
-            .saturating_add(self.entries.len() as u64);
-        self.entries.clear();
     }
 
     pub(super) fn reset_after_pause(&mut self) {
@@ -514,4 +501,29 @@ pub(super) async fn send_transport_layer_nack(
             write_us = start.elapsed().as_micros(), "packet-repair request write completed");
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn failed_feedback_retries_and_either_successful_write_starts_cooldown() {
+        let now = Instant::now();
+        let mut feedback = RtcpFeedbackBuffer::default();
+        feedback.buffer(NackBatch {
+            sequences: vec![7],
+            request_keyframe: true,
+        });
+        feedback.keyframe_sent(now, false);
+        assert!(!feedback.keyframe_due(now));
+        let retry = now + Duration::from_millis(100);
+        assert!(feedback.keyframe_due(retry));
+        assert_eq!(feedback.nack_sequences, [7]);
+        feedback.keyframe_sent(retry, true);
+        assert!(!feedback.keyframe_due(retry + Duration::from_secs(1)));
+        feedback.request_keyframe = true;
+        assert!(!feedback.keyframe_due(retry + Duration::from_millis(500)));
+        assert!(feedback.keyframe_due(retry + KEYFRAME_REQUEST_INTERVAL));
+    }
 }
