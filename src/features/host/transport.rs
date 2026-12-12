@@ -699,6 +699,20 @@ impl Transport {
                             / (controller.pacing_limits().0 * 8.0),
                     ),
                 );
+                let epoch = stream.0.format_epoch.load(Ordering::Acquire);
+                let tail = lock(&stream.0.fec).as_mut().and_then(|sender| {
+                    sender.flush_tail(
+                        Instant::now(),
+                        controller.loss,
+                        controller.rtt.ms().max(0) as u64,
+                    )
+                });
+                if let Some((block, source)) = tail {
+                    let bound = lock(&stream.0.history).fec.clone();
+                    if let Some(bound) = bound {
+                        stream.queue_fec(bound, block, source, epoch, allocation, controller.loss);
+                    }
+                }
             }
             if report_at.elapsed() >= Duration::from_secs(5) {
                 let span = report_at.elapsed().as_secs_f64();
@@ -1120,8 +1134,9 @@ impl Transport {
         let Some(bound) = bound else { return };
         let (loss, rtt, target) = {
             let c = lock(&self.0.controller);
-            (c.loss, c.rtt.ms().max(0) as u64, c.target)
+            (c.loss, c.rtt.ms().max(0) as u64, c.send_budget())
         };
+        let epoch = self.0.format_epoch.load(Ordering::Acquire);
         let result = {
             let mut f = lock(&self.0.fec);
             let Some(f) = f.as_mut() else { return };
@@ -1134,23 +1149,27 @@ impl Transport {
             )
         };
         match result {
-            Ok(Some(block)) => {
-                lock(&self.0.budget).fec_demand(f64::from(target) * loss.clamp(0.05, 0.35));
-                let mut queue = lock(&self.0.fec_blocks);
-                if queue.len() < 8 {
-                    queue.push_back((
-                        bound,
-                        block,
-                        packet.clone(),
-                        Instant::now(),
-                        self.0.format_epoch.load(Ordering::Acquire),
-                    ));
-                    self.0.fec_wake.notify_one();
-                }
-            }
+            Ok(Some(block)) => self.queue_fec(bound, block, packet.clone(), epoch, target, loss),
             Ok(None) => {}
             Err(error) => tracing::warn!(%error,"host FEC source rejected"),
         }
+    }
+    fn queue_fec(
+        &self,
+        bound: Bound,
+        block: super::fec::Block,
+        source: Packet,
+        epoch: u64,
+        target: u32,
+        loss: f64,
+    ) {
+        lock(&self.0.budget).fec_demand(f64::from(target) * loss.clamp(0.05, 0.35));
+        let mut queue = lock(&self.0.fec_blocks);
+        if queue.len() >= 8 {
+            queue.pop_front();
+        }
+        queue.push_back((bound, block, source, Instant::now(), epoch));
+        self.0.fec_wake.notify_one();
     }
     pub(crate) async fn fec_worker(&self) {
         while self.active() {
@@ -1158,10 +1177,14 @@ impl Transport {
             tokio::pin!(wake);
             wake.as_mut().enable();
             let item = lock(&self.0.fec_blocks).pop_front();
-            let Some((bound, block, source, _, epoch)) = item else {
+            let Some((bound, block, source, queued, epoch)) = item else {
                 tokio::select! {_=self.0.cancel.cancelled()=>return,_=wake=>{}};
                 continue;
             };
+            let deadline = queued + Duration::from_millis(if block.keyframe { 300 } else { 120 });
+            if Instant::now() >= deadline || epoch != self.0.format_epoch.load(Ordering::Acquire) {
+                continue;
+            }
             let (count, id) = lock(&self.0.budget).reserve_fec(
                 block.desired,
                 self.wire_size(
@@ -1224,7 +1247,15 @@ impl Transport {
                     }
                 }
                 let attributes = format_attributes(epoch);
-                match self.write(&bound.writer, &packet, &attributes).await {
+                let Ok(result) = tokio::time::timeout_at(
+                    deadline.into(),
+                    self.write(&bound.writer, &packet, &attributes),
+                )
+                .await
+                else {
+                    break;
+                };
+                match result {
                     Ok(0) => break,
                     Ok(size) => reservation.actual += size + self.network_overhead(),
                     Err(error) => {

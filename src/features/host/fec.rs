@@ -2,6 +2,7 @@
 use crate::transport::rsfec::{RsFecConfig, cm256_encode_repairs, zero_mutable_extensions};
 use anyhow::{Context, Result, ensure};
 use std::collections::HashMap;
+use std::time::{Duration, Instant};
 use webrtc::{interceptor::stream_info::StreamInfo, rtp::packet::Packet, util::marshal::Marshal};
 
 // T542CF4 tables in the current V4.7.3 SDK. Only reachable low-RTT rows are kept.
@@ -14,6 +15,7 @@ pub(crate) struct Sender {
     block: u16,
     frames: u32,
     keyframe: bool,
+    tail: Option<(Instant, Packet)>,
 }
 pub(crate) struct Block {
     id: u16,
@@ -48,12 +50,14 @@ impl Sender {
             block: rand::random(),
             frames: 0,
             keyframe: false,
+            tail: None,
         }
     }
     pub fn clear(&mut self) {
         self.sources.clear();
         self.frames = 0;
         self.keyframe = false;
+        self.tail = None;
     }
     pub fn push(
         &mut self,
@@ -84,10 +88,27 @@ impl Sender {
         let min_group = if factor < 81 { 10 } else { 8 };
         if self.sources.len() < self.max_k
             && !(packet.header.marker
-                && (self.frames >= max_frames || self.sources.len() >= min_group))
+                && (self.keyframe || self.frames >= max_frames || self.sources.len() >= min_group))
         {
+            if packet.header.marker && self.tail.is_none() {
+                self.tail = Some((Instant::now(), packet.clone()));
+            }
             return Ok(None);
         }
+        Ok(Some(self.finish(packet, loss, rtt_ms)))
+    }
+    // The regular 25 ms controller tick completes a small last frame even if
+    // the desktop stops producing new pictures. Never delay original RTP.
+    pub fn flush_tail(&mut self, now: Instant, loss: f64, rtt_ms: u64) -> Option<(Block, Packet)> {
+        let (at, _) = self.tail.as_ref()?;
+        if now.saturating_duration_since(*at) < Duration::from_millis(15) {
+            return None;
+        }
+        let (_, source) = self.tail.take()?;
+        Some((self.finish(&source, loss, rtt_ms), source))
+    }
+    fn finish(&mut self, packet: &Packet, loss: f64, rtt_ms: u64) -> Block {
+        self.tail = None;
         let sources = std::mem::take(&mut self.sources);
         let k = sources.len();
         let shard_size = sources.iter().map(|(_, s)| s.len()).max().unwrap_or(0);
@@ -116,7 +137,7 @@ impl Sender {
         self.block = self.block.wrapping_add(1);
         self.frames = 0;
         self.keyframe = false;
-        Ok(Some(block))
+        block
     }
 }
 impl Block {
@@ -174,5 +195,43 @@ impl Block {
                 payload
             })
             .collect())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    fn packet(seq: u16, marker: bool) -> Packet {
+        Packet {
+            header: webrtc::rtp::header::Header {
+                version: 2,
+                ssrc: 99,
+                sequence_number: seq,
+                marker,
+                ..Default::default()
+            },
+            payload: bytes::Bytes::from(vec![seq as u8; 100]),
+        }
+    }
+    #[test]
+    fn final_small_picture_gets_protection_without_another_frame() {
+        let mut sender = Sender::new(&StreamInfo::default());
+        let p = packet(3, true);
+        assert!(sender.push(&p, false, 0.08, 120, 60).unwrap().is_none());
+        let now = Instant::now();
+        assert!(sender.flush_tail(now, 0.08, 120).is_none());
+        let at = now + Duration::from_millis(40);
+        let (block, _) = sender.flush_tail(at, 0.08, 120).unwrap();
+        assert_eq!(block.payloads(1).unwrap().len(), 1);
+        assert!(sender.flush_tail(at, 0.08, 120).is_none());
+        assert!(
+            sender
+                .push(&packet(4, true), true, 0.08, 120, 60)
+                .unwrap()
+                .is_some()
+        );
+        sender.push(&packet(5, true), false, 0.08, 120, 60).unwrap();
+        sender.clear();
+        assert!(sender.flush_tail(at, 0.08, 120).is_none());
     }
 }
