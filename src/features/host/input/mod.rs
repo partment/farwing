@@ -64,7 +64,9 @@ impl Heartbeats {
         };
     }
     fn timed_out(&self, last_input: std::time::Instant, now: std::time::Instant) -> bool {
-        last_input <= self.last && now.saturating_duration_since(self.last) > self.base + self.grace
+        // A final input event after the last heartbeat buys another interval.
+        // It must not disable the timeout if the link then goes silent.
+        now.saturating_duration_since(self.last.max(last_input)) > self.base + self.grace
     }
 }
 
@@ -81,6 +83,9 @@ fn heartbeat_jitter_tolerance_is_bounded_and_decays() {
         beats.record(delayed + Duration::from_millis(i * 15));
     }
     assert!(beats.timed_out(start, beats.last + Duration::from_millis(160)));
+    let moved = beats.last + Duration::from_millis(40);
+    assert!(!beats.timed_out(moved, moved + Duration::from_millis(140)));
+    assert!(beats.timed_out(moved, moved + Duration::from_millis(180)));
     beats.record(start + Duration::from_secs(10));
     assert_eq!(beats.grace, Duration::ZERO);
 }
