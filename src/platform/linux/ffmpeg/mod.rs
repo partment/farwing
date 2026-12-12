@@ -43,8 +43,7 @@ const VBR: i64 = 3;
 /// 现在按「重开一次的代价至少值几秒」来定，宁可码率跟得钝一点。
 const RECONFIGURE_DEADBAND: u64 = 15;
 const RECONFIGURE_INTERVAL: Duration = Duration::from_secs(6);
-/// 码率明显下跌时不等待：等下去就是拿超额码流继续压拥塞。但也不能像原来那样
-/// 半秒就重开一次——那正好是「糊→清晰→糊」的周期。
+/// 码率明显下跌时缩短等待，避免继续加重拥塞，同时限制关键帧开销。
 const URGENT_DROP: u64 = 25;
 const URGENT_INTERVAL: Duration = Duration::from_secs(2);
 
@@ -446,7 +445,7 @@ fn device() -> *mut ff::AVBufferRef {
     })
 }
 
-/// 这次重开值不值：相对变化要过死区，且离上次重开够久。码率明显下跌时不等待。
+/// 这次重开值不值：相对变化要过死区，且离上次重开够久。码率明显下跌时缩短等待。
 fn worth_reconfiguring(before: Rate, after: Rate, since: Option<Instant>) -> bool {
     let moved = |from: u32, to: u32| {
         u64::from(from.abs_diff(to)) * 100 >= u64::from(from.max(to).max(1)) * RECONFIGURE_DEADBAND
@@ -495,7 +494,7 @@ mod tests {
 
     /// 小带宽下估计值每秒都在抖，抖一下就要重开一次上下文——那是一个 IDR 加一次
     /// 码率控制冷启动，画面就成了「糊 → 慢慢清晰 → 立刻又糊」。所以变化要攒够，
-    /// 且两次重开之间要隔开；只有明显下跌不等待。
+    /// 且两次重开之间要隔开。明显下跌等 2 秒，其他变化等 6 秒。
     #[test]
     fn only_large_bitrate_changes_reopen_the_encoder() {
         let rate = |target: u32| Rate {
@@ -509,16 +508,18 @@ mod tests {
             },
         };
         let just_now = Some(Instant::now());
-        let half_second_ago = Some(Instant::now() - Duration::from_millis(600));
+        let since = |seconds| Some(Instant::now() - Duration::from_secs(seconds));
         let worth = worth_reconfiguring;
         // 5% 的抖动不值得重开，攒到 17% 才动。
         assert!(!worth(rate(4_000_000), rate(4_200_000), None));
         assert!(worth(rate(4_000_000), rate(3_300_000), None));
-        // 刚重开过：同样的变化先等着，只有明显下跌不等待。
+        // 刚重开过，即使码率减半也要等够 2 秒。
         assert!(!worth(rate(4_000_000), rate(5_000_000), just_now));
         assert!(!worth(rate(4_000_000), rate(2_000_000), just_now));
-        assert!(!worth(rate(4_000_000), rate(3_300_000), half_second_ago));
-        assert!(worth(rate(4_000_000), rate(2_000_000), half_second_ago));
+        assert!(!worth(rate(4_000_000), rate(2_000_000), since(1)));
+        assert!(worth(rate(4_000_000), rate(2_000_000), since(2)));
+        assert!(!worth(rate(4_000_000), rate(3_300_000), since(5)));
+        assert!(worth(rate(4_000_000), rate(3_300_000), since(6)));
     }
 
     /// 中途把 `configure_rate` 抬上去，编码器到底跟不跟：`vaapi_encode_init_rate_control`
