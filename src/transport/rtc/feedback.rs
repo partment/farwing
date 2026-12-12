@@ -50,6 +50,7 @@ pub(super) struct NackEntry {
     pub(super) created_at: Instant,
     pub(super) sent_at: Option<Instant>,
     pub(super) retries: u8,
+    startup_probe: bool,
     pub(super) retries_because_of_sequence: u8,
     pub(super) retries_because_of_rtt: u8,
 }
@@ -174,6 +175,7 @@ impl NackRequester {
                 self.add_missing(
                     sequence_number.wrapping_sub(RTP_STARTUP_NACK_WINDOW),
                     sequence_number,
+                    true,
                 );
             }
             let batch = self.get_batch(NackFilter::Sequence, now);
@@ -215,7 +217,7 @@ impl NackRequester {
         }
 
         let missing_start = self.newest_sequence_number.wrapping_add(1);
-        let request_keyframe = self.add_missing(missing_start, sequence_number);
+        let request_keyframe = self.add_missing(missing_start, sequence_number, false);
         self.newest_sequence_number = sequence_number;
         let mut batch = self.get_batch(NackFilter::Sequence, now);
         batch.request_keyframe |= request_keyframe;
@@ -250,7 +252,7 @@ impl NackRequester {
             .retain(|sequence| sequence_ahead_or_at(*sequence, sequence_number));
     }
 
-    pub(super) fn add_missing(&mut self, start: u16, end: u16) -> bool {
+    pub(super) fn add_missing(&mut self, start: u16, end: u16, startup_probe: bool) -> bool {
         let before_age_cleanup = self.entries.len();
         let cutoff = end.wrapping_sub(RTP_MAX_PACKET_AGE);
         self.entries
@@ -293,6 +295,7 @@ impl NackRequester {
                     created_at: Instant::now(),
                     sent_at: None,
                     retries: 0,
+                    startup_probe,
                     retries_because_of_sequence: 0,
                     retries_because_of_rtt: 0,
                 });
@@ -324,9 +327,17 @@ impl NackRequester {
         let newest = self.newest_sequence_number;
         let rtt = self.rtt;
         let mut sequences = Vec::new();
+        let mut request_keyframe = false;
         let before = self.entries.len();
         self.entries.retain(|_, entry| {
-            let retry_delay = nack_retry_delay(rtt, entry.retries);
+            // Leave one RTT for the final repair. Guessed pre-window packets
+            // need not ever have existed, so they cannot prove a broken chain.
+            let exhausted = entry.retries >= RTP_NACK_MAX_RETRIES;
+            let retry_delay = if exhausted {
+                rtt
+            } else {
+                nack_retry_delay(rtt, entry.retries)
+            };
             let should_send = match filter {
                 NackFilter::Sequence => {
                     entry.sent_at.is_none()
@@ -336,6 +347,16 @@ impl NackRequester {
                     .sent_at
                     .is_none_or(|sent_at| now.duration_since(sent_at) >= retry_delay),
             };
+            if should_send && exhausted {
+                request_keyframe |= !entry.startup_probe;
+                tracing::debug!(
+                    sequence_number = entry.sequence_number,
+                    in_nack_list_ms = now.duration_since(entry.created_at).as_millis(),
+                    rtt_ms = rtt.as_millis(),
+                    "NACK retries exhausted"
+                );
+                return false;
+            }
             if should_send {
                 sequences.push(entry.sequence_number);
                 entry.retries = entry.retries.saturating_add(1);
@@ -351,19 +372,7 @@ impl NackRequester {
                 }
                 entry.sent_at = Some(now);
             }
-            let keep = entry.retries < RTP_NACK_MAX_RETRIES;
-            if !keep {
-                tracing::warn!(
-                    sequence_number = entry.sequence_number,
-                    current_size = before,
-                    in_nack_list_ms = now.duration_since(entry.created_at).as_millis(),
-                    rtt_ms = rtt.as_secs_f64() * 1000.0,
-                    retries_because_of_sequence = entry.retries_because_of_sequence,
-                    retries_because_of_rtt = entry.retries_because_of_rtt,
-                    "sequence number removed from NACK list due to max retries"
-                );
-            }
-            keep
+            true
         });
         self.final_lost_packets = self
             .final_lost_packets
@@ -371,7 +380,7 @@ impl NackRequester {
         sequences.sort_unstable_by(sequence_order);
         NackBatch {
             sequences,
-            request_keyframe: false,
+            request_keyframe,
         }
     }
 
@@ -507,6 +516,54 @@ pub(super) async fn send_transport_layer_nack(
 mod tests {
     use super::*;
 
+    #[test]
+    fn burst_exhaustion_requests_one_refresh_unless_already_repaired() {
+        for (first, last) in [(100, 162), (65532, 7)] {
+            let mut nacks = NackRequester::new();
+            nacks.set_rtt(Duration::from_millis(5));
+            nacks.on_received(first, true, false);
+            let missing = nacks.on_received(last, false, false).batch.sequences;
+            let start = Instant::now();
+            for tick in 1..17 {
+                let result =
+                    nacks.get_batch(NackFilter::Time, start + RTP_NACK_PROCESS_INTERVAL * tick);
+                assert_eq!(result.sequences, missing);
+                assert!(!result.request_keyframe);
+            }
+            let last_tick = start + Duration::from_millis(320);
+            assert!(
+                !nacks
+                    .get_batch(NackFilter::Time, last_tick + Duration::from_millis(4))
+                    .request_keyframe
+            );
+            nacks.on_received(missing[0], false, true);
+            let at = last_tick + RTP_NACK_PROCESS_INTERVAL;
+            assert!(nacks.get_batch(NackFilter::Time, at).request_keyframe);
+            assert_eq!(nacks.final_lost_packets(), missing.len() as u64 - 1);
+            assert!(!nacks.get_batch(NackFilter::Time, at).request_keyframe);
+        }
+    }
+
+    #[test]
+    fn startup_or_superseded_gaps_do_not_force_another_keyframe() {
+        for startup in [true, false] {
+            let mut nacks = NackRequester::new();
+            nacks.on_received(9, !startup, false);
+            if !startup {
+                nacks.on_received(80, true, false);
+                nacks.clear_up_to(80);
+            }
+            let now = Instant::now();
+            for tick in 1..20 {
+                assert!(
+                    !nacks
+                        .get_batch(NackFilter::Time, now + Duration::from_secs(tick))
+                        .request_keyframe
+                );
+            }
+            assert_eq!(nacks.outstanding(), 0);
+        }
+    }
     #[test]
     fn failed_feedback_retries_and_either_successful_write_starts_cooldown() {
         let now = Instant::now();
