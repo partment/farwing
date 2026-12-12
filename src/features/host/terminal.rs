@@ -2295,8 +2295,10 @@ mod tests {
                 &line("for i in $(seq 1 4000); do echo FILLER-FILLER-FILLER-$i; done"),
             )
             .expect("write");
+        // The PTY echoes the command before the large loop finishes. Only the
+        // executed echo should contain the contiguous marker.
         sessions
-            .write("acct", handle, &line("echo THE-LAST-LINE"))
+            .write("acct", handle, &line("echo THE-LAST-''LINE"))
             .expect("write");
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
         let mut seen = Vec::new();
@@ -2541,11 +2543,16 @@ mod tests {
         );
 
         // 本机接上同一会话时，看到的是同一份输出。
-        sessions
+        let (_, replay) = sessions
             .attach_local(handle, 100, 80, 24)
             .expect("attach local");
-        let local = local_output_until(&mut sessions, 100, "MOBILE-TO-LOCAL");
-        assert!(local.contains("MOBILE-TO-LOCAL"));
+        // Data already pumped for the remote is in the initial replay. Only
+        // subsequent output is queued for the newly attached local consumer.
+        assert!(String::from_utf8_lossy(&replay).contains("MOBILE-TO-LOCAL"));
+        sessions
+            .write(allowed, handle, &line("echo AFTER-ATTACH"))
+            .expect("write after attach");
+        assert!(local_output_until(&mut sessions, 100, "AFTER-ATTACH").contains("AFTER-ATTACH"));
     }
 
     #[test]
