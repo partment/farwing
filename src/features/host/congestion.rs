@@ -337,8 +337,20 @@ impl Controller {
         });
         self.apply(update);
     }
-    pub fn burst_bytes(&self) -> usize {
-        self.burst.bytes
+    // Bytes per second and bytes per burst. Queue age cannot create bandwidth.
+    pub fn pacing_limits(&self) -> (f64, f64) {
+        let budget = self.send_budget();
+        let impaired = self.burst_loss()
+            || self.feedback_stalled()
+            || budget < self.target
+            || self.link_pressure();
+        let rate = if impaired {
+            f64::from(budget.max(120_000)) * 1.10 / 8.0
+        } else {
+            f64::from(self.pacing.max(300_000)) / 8.0
+        };
+        let burst = (rate * if impaired { 0.004 } else { 0.008 }).min(self.burst.bytes as f64);
+        (rate, burst)
     }
     pub fn delay_overuse(&self) -> bool {
         self.core.delay_state() == BandwidthUsage::Overusing
@@ -644,6 +656,25 @@ mod tests {
     use super::*;
     use crate::features::host::{allocation, parameters::Bounds};
 
+    #[test]
+    fn pacing_limits_keyframes_even_when_the_sender_queue_is_large() {
+        let mut c = Controller::new(Bounds {
+            reservation: 300_000,
+            maximum: 100_000_000,
+            initial: 5_000_000,
+            probe: 0,
+        });
+        c.pacing = 8_000_000;
+        assert_eq!(c.pacing_limits(), (1_000_000.0, 8000.0));
+        let now = c.now().us();
+        for seq in 0..3 {
+            c.delivery.observe(seq, now, None, 1200, now, c.target);
+        }
+        assert!(c.pacing_limits().1 < 3000.0);
+        c.route_changed(true);
+        c.pacing = 100_000_000;
+        assert_eq!(c.pacing_limits().1, 63_000.0);
+    }
     #[test]
     fn udp_lan_startup_uses_the_effective_video_budget() {
         let automatic = Bounds {

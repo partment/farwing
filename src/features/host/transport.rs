@@ -312,7 +312,7 @@ struct Network {
     queued: AtomicU64,
     network: AtomicBool,
     egress: tokio::sync::Mutex<()>,
-    waiting: Mutex<BTreeMap<(u8, u64), (Instant, u64)>>,
+    waiting: Mutex<BTreeMap<(u8, u64), u64>>,
     next_ticket: AtomicU64,
     network_overhead: AtomicU64,
     srtp_overhead: AtomicU64,
@@ -333,7 +333,6 @@ struct Shared {
     wake: tokio::sync::Notify,
     tcc_id: AtomicU64,
     timing_ids: Mutex<[u8; 4]>,
-    queued_at: Mutex<Option<Instant>>,
     budget: Mutex<Budget>,
     fec: Mutex<Option<super::fec::Sender>>,
     fec_blocks: Mutex<VecDeque<(Bound, super::fec::Block, Packet, Instant, u64)>>,
@@ -444,7 +443,6 @@ impl Transport {
             wake: tokio::sync::Notify::new(),
             tcc_id: AtomicU64::new(0),
             timing_ids: Mutex::new([0; 4]),
-            queued_at: Mutex::new(None),
             budget: Mutex::new(Budget::default()),
             fec: Mutex::new(None),
             fec_blocks: Mutex::new(VecDeque::new()),
@@ -698,7 +696,7 @@ impl Transport {
                     controller.link_pressure(),
                     Duration::from_secs_f64(
                         self.0.queued.load(Ordering::Relaxed) as f64 * 8.0
-                            / f64::from(controller.pacing.max(1)),
+                            / (controller.pacing_limits().0 * 8.0),
                     ),
                 );
             }
@@ -731,7 +729,7 @@ impl Transport {
                 tracing::info!(
                     feedbacks = controller.feedback_count,
                     target_bps = controller.target,
-                    pacing_bps = controller.pacing,
+                    pacing_bps = (controller.pacing_limits().0 * 8.0) as u32,
                     short_term_bps = controller.send_budget(),
                     feedback_stalled = controller.feedback_stalled(),
                     burst_loss = controller.burst_loss(),
@@ -742,7 +740,7 @@ impl Transport {
                     link_pressure = controller.link_pressure(),
                     rtt_ms = controller.rtt.ms(),
                     bounded_target_bps = controller.estimates().1,
-                    burst_bytes = controller.burst_bytes(),
+                    burst_bytes = controller.pacing_limits().1 as usize,
                     queued_bytes = self.0.queued.load(Ordering::Relaxed),
                     media_packets = self.0.counts[0].load(Ordering::Relaxed),
                     rtx_packets = self.0.counts[1].load(Ordering::Relaxed),
@@ -796,7 +794,6 @@ impl Transport {
         if bytes != 0 {
             lock(&self.0.controller).video_queued();
         }
-        *lock(&self.0.queued_at) = Some(Instant::now());
         self.0.queued.fetch_add(bytes as u64, Ordering::Relaxed);
         QueuedFrame {
             transport: self.clone(),
@@ -856,13 +853,7 @@ impl Transport {
                 drop(egress);
                 continue;
             }
-            let (base_rate, burst) = {
-                let c = lock(&self.0.controller);
-                (
-                    f64::from(c.pacing.max(300_000)) / 8.0,
-                    c.burst_bytes() as f64,
-                )
-            };
+            let (rate, burst) = lock(&self.0.controller).pacing_limits();
             let mut pacer = self.0.pacer.lock().await;
             let now = Instant::now();
             pacer.debt =
@@ -872,20 +863,10 @@ impl Transport {
                 pacer.draining = false;
                 pacer.group = pacer.group.wrapping_add(1);
             }
-            // T381470: default DrainQueue is enabled. Screenshare gives a
-            // 6ms queue limit; drain using remaining time, with a 1ms floor.
-            let queued = self.0.queued.load(Ordering::Relaxed) as f64;
-            let oldest = lock(&self.0.waiting).values().map(|v| v.0).min();
-            let oldest = oldest.into_iter().chain(*lock(&self.0.queued_at)).min();
-            let age = oldest.map_or(0., |at| now.saturating_duration_since(at).as_secs_f64());
-            let required = queued / (0.006 - age).max(0.001);
-            let rate = base_rate
-                .max(required)
-                .max(if pacer.debt > 0.0 { pacer.rate } else { 0.0 });
             pacer.rate = rate;
             // T38197A: send a burst, then repay the full media debt. Idle
             // time cannot accumulate credit for a later oversized burst.
-            if !pacer.draining && pacer.debt < burst.min(rate * 0.040) {
+            if !pacer.draining && pacer.debt < burst {
                 pacer.debt += bytes;
                 let group = pacer.group;
                 drop(pacer);
@@ -961,7 +942,7 @@ impl Transport {
     }
     fn ticket(&self, priority: u8, extra: usize) -> Ticket {
         let key = (priority, self.0.next_ticket.fetch_add(1, Ordering::Relaxed));
-        lock(&self.0.waiting).insert(key, (Instant::now(), extra as u64));
+        lock(&self.0.waiting).insert(key, extra as u64);
         self.0.queued.fetch_add(extra as u64, Ordering::Relaxed);
         self.0.feedback_wake.notify_waiters();
         Ticket {
@@ -1632,7 +1613,7 @@ impl Ticket {
 }
 impl Drop for Ticket {
     fn drop(&mut self) {
-        if let Some((_, extra)) = lock(&self.transport.0.waiting).remove(&self.key) {
+        if let Some(extra) = lock(&self.transport.0.waiting).remove(&self.key) {
             self.transport.0.queued.fetch_sub(extra, Ordering::Relaxed);
         }
         self.transport.0.feedback_wake.notify_waiters();
@@ -1651,7 +1632,6 @@ impl QueuedFrame {
 }
 impl Drop for QueuedFrame {
     fn drop(&mut self) {
-        *lock(&self.transport.0.queued_at) = None;
         self.transport
             .0
             .queued
