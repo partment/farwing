@@ -145,7 +145,7 @@ impl Audio {
     fn quality_status(&self) -> Option<(u64, crate::media::audio::encoder::Quality, Config)> {
         let mut report = lock(&self.0.quality_report);
         let quality = self.quality();
-        let config = (*lock(&self.0.encoding))?.quality(quality);
+        let config = self.encoding()?;
         let values = (quality, config.bitrate);
         if report.1 != Some(values) {
             report.0 = report.0.wrapping_add(1);
@@ -410,7 +410,8 @@ impl Audio {
             self.0
                 .transport
                 .audio_budget(if stream.is_some() && wanted {
-                    self.encoding().map_or(0, |c| c.bitrate)
+                    let quality = self.quality();
+                    (*lock(&self.0.encoding)).map_or(0, |c| c.quality(quality).bitrate)
                 } else {
                     0
                 });
@@ -450,7 +451,9 @@ impl Source for Audio {
     }
     fn encoding(&self) -> Option<Config> {
         let config = *lock(&self.0.encoding);
-        config.map(|config| config.quality(self.quality()))
+        let mut config = config?.quality(self.quality());
+        config.bitrate = self.0.transport.audio_rate(config.bitrate);
+        Some(config)
     }
     fn frames(&self) -> &ArrayQueue<Frame> {
         &self.0.frames

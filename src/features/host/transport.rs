@@ -526,6 +526,16 @@ impl Transport {
             lock(&self.0.controller).configure(bounds, false);
         }
     }
+    pub(crate) fn audio_rate(&self, requested: u32) -> u32 {
+        let target = lock(&self.0.controller).send_budget();
+        let streams = lock(&self.0.allocations);
+        if !streams.contains_key(&usize::MAX) {
+            return requested;
+        }
+        let share =
+            super::allocation::share(&streams, usize::MAX, target, super::allocation::View::Media);
+        requested.min(share.max(6_000))
+    }
     pub(crate) fn configure(&self, bounds: super::parameters::Bounds) {
         let bounds = {
             let mut streams = lock(&self.0.allocations);

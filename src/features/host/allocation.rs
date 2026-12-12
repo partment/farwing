@@ -103,3 +103,30 @@ pub(super) fn share(
         .find(|(id, _, _)| *id == index)
         .map_or(0, |(_, rate, _)| rate)
 }
+
+#[test]
+fn audio_and_video_share_a_low_budget_then_recover_the_requested_quality() {
+    let mut streams = BTreeMap::new();
+    for (id, maximum) in [(0, 20_000_000), (usize::MAX, 256_000)] {
+        streams.insert(
+            id,
+            Bounds {
+                reservation: maximum.min(300_000),
+                maximum,
+                initial: maximum,
+                probe: 0,
+            },
+        );
+    }
+    for target in [300_000, 120_000, 3_000_000] {
+        let audio = share(&streams, usize::MAX, target, View::Media);
+        let video = share(&streams, 0, target, View::Media);
+        assert_eq!(audio + video, target);
+        if target == 300_000 {
+            assert_eq!(audio, 138_129);
+        }
+        if target == 3_000_000 {
+            assert_eq!(audio, 256_000);
+        }
+    }
+}
