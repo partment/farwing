@@ -396,6 +396,8 @@ impl Session {
                     == Some(1);
                 let drag_extension =
                     streamer.get("openuuyc_drag_drop").and_then(Value::as_u64) == Some(1);
+                let interleaved_fec =
+                    streamer.get("openuuyc_interleaved_fec").and_then(Value::as_u64) == Some(1);
                 let audio_only = streamer
                     .get("openuuyc_audio_only")
                     .and_then(Value::as_bool)
@@ -590,6 +592,7 @@ impl Session {
                             display_geometry,
                             diagnostics_extension,
                             drag_extension,
+                            interleaved_fec,
                             configuration_client.controlling_features(),
                             crate::protocol::peer_platform::PeerPlatform::from_connect_client_type(
                                 options.client_type,

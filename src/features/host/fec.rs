@@ -15,6 +15,7 @@ pub(crate) struct Sender {
     block: u16,
     frames: u32,
     keyframe: bool,
+    interleave: bool,
     tail: Option<(Instant, Packet)>,
 }
 pub(crate) struct Block {
@@ -24,6 +25,7 @@ pub(crate) struct Block {
     pub desired: usize,
     pub shard_size: usize,
     pub keyframe: bool,
+    lanes: usize,
 }
 impl Sender {
     pub fn new(info: &StreamInfo) -> Self {
@@ -50,6 +52,7 @@ impl Sender {
             block: rand::random(),
             frames: 0,
             keyframe: false,
+            interleave: false,
             tail: None,
         }
     }
@@ -66,6 +69,7 @@ impl Sender {
         loss: f64,
         rtt_ms: u64,
         fps: u32,
+        interleave: bool,
     ) -> Result<Option<Block>> {
         let raw = packet.marshal()?;
         ensure!(raw.len() + 2 <= 1500, "RSFEC source exceeds shard capacity");
@@ -75,6 +79,9 @@ impl Sender {
             packet.header.sequence_number.wrapping_sub(*base) as usize >= self.max_k
         }) {
             self.clear();
+        }
+        if self.sources.is_empty() {
+            self.interleave = interleave;
         }
         let mut shard = Vec::with_capacity(raw.len() + 2);
         shard.extend_from_slice(&(raw.len() as u16).to_be_bytes());
@@ -86,9 +93,14 @@ impl Sender {
             ((2.0 * rtt_ms as f64 * fps.max(1) as f64 / 1000.0).round() as u32).clamp(1, 6);
         let factor = (loss.clamp(0.0, 0.35) * 256.0) as usize;
         let min_group = if factor < 81 { 10 } else { 8 };
-        if self.sources.len() < self.max_k
+        // Keep the original RTP order. Across three independent ten-packet
+        // groups, a run of six missing packets costs two repairs per group.
+        let limit = if self.interleave { 30 } else { self.max_k };
+        if self.sources.len() < limit
             && !(packet.header.marker
-                && (self.keyframe || self.frames >= max_frames || self.sources.len() >= min_group))
+                && (self.keyframe
+                    || self.frames >= max_frames
+                    || (!self.interleave && self.sources.len() >= min_group)))
         {
             if packet.header.marker && self.tail.is_none() {
                 self.tail = Some((Instant::now(), packet.clone()));
@@ -126,15 +138,20 @@ impl Sender {
         let floor = ((k * 12 + 128) >> 8).max(1);
         let ceiling = ((k * 89 + 128) >> 8).max(1);
         desired = desired.clamp(floor, ceiling).min(k).min(256 - k);
+        let lanes = if self.interleave && k == 30 { 3 } else { 1 };
+        if lanes > 1 {
+            desired = desired.max(lanes * 2);
+        }
         let block = Block {
             id: self.block,
+            lanes,
             sources,
             protected_ssrc: packet.header.ssrc,
             desired,
             shard_size,
             keyframe: self.keyframe,
         };
-        self.block = self.block.wrapping_add(1);
+        self.block = self.block.wrapping_add(lanes as u16);
         self.frames = 0;
         self.keyframe = false;
         block
@@ -142,6 +159,27 @@ impl Sender {
 }
 impl Block {
     pub fn payloads(mut self, count: usize) -> Result<Vec<Vec<u8>>> {
+        if self.lanes == 1 || count < self.lanes * 2 {
+            return self.encode(count);
+        }
+        let mut groups = [Vec::new(), Vec::new(), Vec::new()];
+        for (i, source) in std::mem::take(&mut self.sources).into_iter().enumerate() {
+            groups[i % self.lanes].push(source);
+        }
+        let mut payloads = Vec::with_capacity(count);
+        for (i, sources) in groups.into_iter().enumerate() {
+            let n = count / self.lanes + usize::from(i < count % self.lanes);
+            let group = Self {
+                id: self.id.wrapping_add(i as u16),
+                sources,
+                lanes: 1,
+                ..self
+            };
+            payloads.extend(group.encode(n)?);
+        }
+        Ok(payloads)
+    }
+    fn encode(mut self, count: usize) -> Result<Vec<Vec<u8>>> {
         let k = self.sources.len();
         let count = count.min(self.desired).min(k).min(256 - k);
         if count == 0 {
@@ -217,7 +255,12 @@ mod tests {
     fn final_small_picture_gets_protection_without_another_frame() {
         let mut sender = Sender::new(&StreamInfo::default());
         let p = packet(3, true);
-        assert!(sender.push(&p, false, 0.08, 120, 60).unwrap().is_none());
+        assert!(
+            sender
+                .push(&p, false, 0.08, 120, 60, false)
+                .unwrap()
+                .is_none()
+        );
         let now = Instant::now();
         assert!(sender.flush_tail(now, 0.08, 120).is_none());
         let at = now + Duration::from_millis(40);
@@ -226,12 +269,42 @@ mod tests {
         assert!(sender.flush_tail(at, 0.08, 120).is_none());
         assert!(
             sender
-                .push(&packet(4, true), true, 0.08, 120, 60)
+                .push(&packet(4, true), true, 0.08, 120, 60, false)
                 .unwrap()
                 .is_some()
         );
-        sender.push(&packet(5, true), false, 0.08, 120, 60).unwrap();
+        sender
+            .push(&packet(5, true), false, 0.08, 120, 60, false)
+            .unwrap();
         sender.clear();
         assert!(sender.flush_tail(at, 0.08, 120).is_none());
+    }
+
+    #[test]
+    fn interleaved_repair_recovers_six_consecutive_losses_across_sequence_wrap() {
+        let mut sender = Sender::new(&StreamInfo::default());
+        let mut receiver = crate::transport::rsfec::RsFecReceiver::new(99, 48, []);
+        let mut missing = Vec::new();
+        let mut block = None;
+        for i in 0u16..30 {
+            let seq = 65522u16.wrapping_add(i);
+            let p = packet(seq, i == 29);
+            block = sender.push(&p, true, 0.05, 120, 60, true).unwrap();
+            let raw = p.marshal().unwrap();
+            if (12..18).contains(&i) {
+                missing.push(raw.to_vec());
+            } else {
+                receiver.remember_media(seq, &raw).unwrap();
+            }
+        }
+        let block = block.unwrap();
+        assert_eq!(block.lanes, 3);
+        let mut recovered = Vec::new();
+        for payload in block.payloads(6).unwrap() {
+            recovered.extend(receiver.receive_repair(&payload).unwrap().recovered_packets);
+        }
+        recovered.sort();
+        missing.sort();
+        assert_eq!(recovered, missing);
     }
 }

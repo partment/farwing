@@ -132,6 +132,7 @@ impl Peer {
         display_geometry: bool,
         diagnostics_extension: bool,
         drag_extension: bool,
+        interleaved_fec: bool,
         controlling_features: Option<crate::account::feature_ability::FeatureCatalog>,
         clipboard_platform: crate::protocol::peer_platform::PeerPlatform,
         clipboard_level: i32,
@@ -198,6 +199,7 @@ impl Peer {
             cancel.clone(),
             initial_bounds,
             network,
+            interleaved_fec,
         );
         let mut registry = webrtc::interceptor::registry::Registry::new();
         registry.add(Box::new(transport.clone()));

@@ -97,6 +97,7 @@ fn build_control_frames_with_id(
         // 这个扩展就会把同一条通道绑定到诊断下载，终端请求没人接。
         "openuuyc_diagnostics": if purpose == ControlPurpose::Terminal { 0 } else { 1 },
         "openuuyc_drag_drop": 1,
+        "openuuyc_interleaved_fec": 1,
         "device_capability": decoder_support
     });
     if let Some(limit) = public_bitrate_limit_mbps {

@@ -302,6 +302,7 @@ impl SendRate {
     }
 }
 struct Network {
+    interleaved_fec: bool,
     pacer: tokio::sync::Mutex<Pacer>,
     rtt_us: AtomicU64,
     closed: AtomicBool,
@@ -380,9 +381,11 @@ impl Transport {
         cancel: CancellationToken,
         bounds: super::parameters::Bounds,
         policy: super::network::Policy,
+        interleaved_fec: bool,
     ) -> Self {
         let rate = bounds.initial;
         let connection = Arc::new(Network {
+            interleaved_fec,
             pacer: tokio::sync::Mutex::new(Pacer {
                 at: Instant::now(),
                 debt: 0.0,
@@ -1132,9 +1135,15 @@ impl Transport {
             )
         };
         let Some(bound) = bound else { return };
-        let (loss, rtt, target) = {
+        let (loss, rtt, target, interleave) = {
             let c = lock(&self.0.controller);
-            (c.loss, c.rtt.ms().max(0) as u64, c.send_budget())
+            let target = c.send_budget();
+            let interleave = self.0.interleaved_fec
+                && c.burst_loss()
+                && target >= 10_000_000
+                && target == c.target
+                && !c.link_pressure();
+            (c.loss, c.rtt.ms().max(0) as u64, target, interleave)
         };
         let epoch = self.0.format_epoch.load(Ordering::Acquire);
         let result = {
@@ -1146,6 +1155,7 @@ impl Transport {
                 loss,
                 rtt,
                 self.0.fps.load(Ordering::Relaxed) as u32,
+                interleave,
             )
         };
         match result {
