@@ -215,6 +215,14 @@ fn current(e: &IMMDeviceEnumerator, flow: EDataFlow, role: ERole) -> Result<Opti
         Err(error) => Err(error.into()),
     }
 }
+/// 只在持有静音时监听播放设备变更。通知回调不操作设备。
+pub(crate) fn speaker_changes() -> Result<impl Fn() -> bool> {
+    let watch = super::defaults_watch::Watch::new(Rc::new(User::current()?))?;
+    Ok(move || {
+        let (overflow, changes) = watch.drain();
+        overflow || changes.iter().any(|c| c.flow == eRender.0 && c.role == eConsole.0)
+    })
+}
 /// 交互用户的默认播放设备和它现在是否静音；没有播放设备时为 None。
 pub(crate) fn default_speaker() -> Result<Option<(String, bool)>> {
     User::current()?.with(|e, _| {
@@ -236,6 +244,7 @@ pub(crate) fn set_speaker_mute(device: &str, mute: bool) -> Result<()> {
         let device = enumerator.GetDevice(PCWSTR(wide(device).as_ptr()))?;
         let volume: IAudioEndpointVolume = device.Activate(CLSCTX_ALL, None)?;
         volume.SetMute(mute, std::ptr::null())?;
+        ensure!(volume.GetMute()?.as_bool() == mute, "播放设备未切换静音状态");
     }
     Ok(())
 }

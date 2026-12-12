@@ -35,14 +35,27 @@ fn lock_screen() -> Result<()> {
     anyhow::bail!("此系统的被控端暂不支持远程结束后锁屏")
 }
 
+// 旧记录只有一台设备，未静音时为 null。
+fn restore_devices<'de, D: serde::Deserializer<'de>>(d: D) -> Result<BTreeSet<String>, D::Error> {
+    #[derive(serde::Deserialize)]
+    #[serde(untagged)]
+    enum Devices {
+        Legacy(Option<String>),
+        List(BTreeSet<String>),
+    }
+    Ok(match serde::Deserialize::deserialize(d)? {
+        Devices::Legacy(device) => device.into_iter().collect(),
+        Devices::List(devices) => devices,
+    })
+}
 #[derive(Default, serde::Serialize, serde::Deserialize)]
 struct Record {
     /// 记住静音的主控设备 ID。
     #[serde(default)]
     mute_controllers: BTreeSet<String>,
     /// 由我们静音、还没恢复的设备。
-    #[serde(default)]
-    restore: Option<String>,
+    #[serde(default, deserialize_with = "restore_devices")]
+    restore: BTreeSet<String>,
     #[serde(default)]
     private_screen: bool,
     #[serde(default)]
@@ -60,8 +73,9 @@ pub(crate) struct Settings {
 
 struct State {
     holders: usize,
-    /// 这一轮由我们静音的设备；本来就静音时为 None，结束时不动它。
-    muted: Option<String>,
+    #[cfg(windows)]
+    watcher: Option<std::sync::mpsc::Sender<()>>,
+    mute_failed: bool,
     /// 进行中的被控连接，不含远程协助。
     controlled: usize,
 }
@@ -69,7 +83,9 @@ struct State {
 // 计数、设备调用和记录文件的改写都在这把锁里，恢复和新的静音不会交错。
 static STATE: Mutex<State> = Mutex::new(State {
     holders: 0,
-    muted: None,
+    #[cfg(windows)]
+    watcher: None,
+    mute_failed: false,
     controlled: 0,
 });
 
@@ -79,12 +95,31 @@ pub(crate) struct Hold(());
 impl Hold {
     pub(crate) fn new() -> Result<Self> {
         let mut state = lock(&STATE);
+        #[cfg(windows)]
         if state.holders == 0 {
-            state.muted = mute()?;
-            tracing::info!(restore = state.muted.is_some(), "host speaker muted");
+            let (tx, rx) = std::sync::mpsc::channel();
+            std::thread::Builder::new()
+                .name("speaker-mute".into())
+                .spawn(move || follow_speaker(rx))?;
+            state.watcher = Some(tx);
         }
+        if let Err(error) = mute() {
+            state.mute_failed = true;
+            if state.holders == 0 {
+                #[cfg(windows)]
+                state.watcher.take();
+                if let Err(error) = restore() {
+                    tracing::warn!(%error, "host speaker rollback incomplete");
+                }
+            }
+            return Err(error);
+        }
+        state.mute_failed = false;
         state.holders += 1;
         Ok(Self(()))
+    }
+    pub(crate) fn active(&self) -> bool {
+        !lock(&STATE).mute_failed
     }
 }
 
@@ -92,14 +127,12 @@ impl Drop for Hold {
     fn drop(&mut self) {
         let mut state = lock(&STATE);
         state.holders -= 1;
-        if state.holders == 0
-            && let Some(device) = state.muted.take()
-        {
-            match restore(&device) {
-                Ok(()) => tracing::info!("host speaker mute restored"),
-                Err(error) => {
-                    tracing::warn!(%error, "host speaker mute not restored; retried on next start")
-                }
+        if state.holders == 0 {
+            #[cfg(windows)]
+            state.watcher.take();
+            state.mute_failed = false;
+            if let Err(error) = restore() {
+                tracing::warn!(%error, "host speaker mute not restored; retried on next start");
             }
         }
     }
@@ -142,7 +175,7 @@ pub(crate) fn settings(controller: &str) -> Settings {
         keep_mute: !controller.is_empty() && record.mute_controllers.contains(controller),
         private_screen: record.private_screen,
         auto_lock: record.auto_lock,
-        failed: false,
+        failed: !record.restore.is_empty() && lock(&STATE).holders == 0,
     }
 }
 
@@ -174,41 +207,70 @@ pub(crate) fn remember_auto_lock(enable: bool) -> Result<()> {
 /// 启动时补恢复上次没来得及恢复的静音。
 pub(crate) fn recover() -> Result<()> {
     let state = lock(&STATE);
-    if state.holders == 0
-        && let Some(device) = load()?.restore
-    {
-        restore(&device)?;
+    if state.holders == 0 {
+        restore()?;
     }
     Ok(())
 }
 
-fn mute() -> Result<Option<String>> {
-    let leftover = load()?.restore;
-    let (device, muted) = default_speaker()?.context("没有可静音的播放设备")?;
-    // 上次意外退出时留下的静音：同一台接着算我们的，别台先恢复。
-    if let Some(old) = &leftover
-        && *old != device
-        && let Err(error) = set_speaker_mute(old, false)
-    {
-        tracing::warn!(%error, "previous host speaker mute not restored");
-    }
-    if muted && leftover.as_ref() != Some(&device) {
-        if leftover.is_some() {
-            update(|record| record.restore = None)?;
+#[cfg(windows)]
+fn follow_speaker(stop: std::sync::mpsc::Receiver<()>) {
+    use std::sync::mpsc::{RecvTimeoutError, TryRecvError};
+    use std::time::{Duration, Instant};
+    let changed = crate::platform::windows::virtual_audio::speaker_changes()
+        .map_err(|error| tracing::warn!(%error, "speaker notifications unavailable"))
+        .ok();
+    let mut checked = None::<Instant>;
+    loop {
+        // 注册后立即核对一次，覆盖首次静音与注册之间的切换。定期补查漏掉的通知。
+        if checked.is_none_or(|last| last.elapsed() >= Duration::from_secs(3))
+            || changed.as_ref().is_some_and(|poll| poll())
+        {
+            let mut state = lock(&STATE);
+            if state.holders == 0 || matches!(stop.try_recv(), Err(TryRecvError::Disconnected)) {
+                return;
+            }
+            let result = mute();
+            if !state.mute_failed
+                && let Err(error) = &result
+            {
+                tracing::warn!(%error, "could not mute the current speaker");
+            }
+            state.mute_failed = result.is_err();
+            checked = Some(Instant::now());
         }
-        return Ok(None);
+        if !matches!(
+            stop.recv_timeout(Duration::from_millis(100)),
+            Err(RecvTimeoutError::Timeout)
+        ) {
+            return;
+        }
     }
-    update(|record| record.restore = Some(device.clone()))?;
-    if let Err(error) = set_speaker_mute(&device, true) {
-        let _ = update(|record| record.restore = None);
-        return Err(error);
-    }
-    Ok(Some(device))
 }
 
-fn restore(device: &str) -> Result<()> {
-    set_speaker_mute(device, false)?;
-    update(|record| record.restore = None)
+fn mute() -> Result<()> {
+    let (device, muted) = default_speaker()?.context("没有可静音的播放设备")?;
+    if muted {
+        return Ok(());
+    }
+    // 只登记我们要改动的设备。断开或切换时保留尚未恢复的其他设备。
+    update(|record| {
+        record.restore.insert(device.clone());
+    })?;
+    set_speaker_mute(&device, true)
+}
+
+fn restore() -> Result<()> {
+    let mut failure = None;
+    for device in load()?.restore {
+        match set_speaker_mute(&device, false) {
+            Ok(()) => update(|record| {
+                record.restore.remove(&device);
+            })?,
+            Err(error) => failure = Some(error),
+        }
+    }
+    failure.map_or(Ok(()), Err)
 }
 
 fn path() -> Result<PathBuf> {
@@ -243,5 +305,17 @@ fn update(change: impl FnOnce(&mut Record)) -> Result<()> {
     file.sync_all()?;
     drop(file);
     std::fs::rename(temporary, path)?;
+    Ok(())
+}
+
+#[test]
+fn speaker_recovery_accepts_old_records_and_retains_unavailable_endpoints() -> Result<()> {
+    let empty: Record = serde_json::from_str(r#"{"restore":null}"#)?;
+    assert!(empty.restore.is_empty());
+    let mut record: Record = serde_json::from_str(r#"{"restore":"headset"}"#)?;
+    record.restore.insert("speaker".into());
+    let mut recovered: Record = serde_json::from_slice(&serde_json::to_vec(&record)?)?;
+    assert!(recovered.restore.remove("speaker"));
+    assert_eq!(recovered.restore, BTreeSet::from(["headset".to_owned()]));
     Ok(())
 }

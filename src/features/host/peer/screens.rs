@@ -361,7 +361,7 @@ impl Screens {
     pub(crate) async fn set_mute(&mut self, enable: bool) -> Result<()> {
         ensure!(!self.lease.is_assistance(), "远程协助不开放被控端静音");
         let controller = self.lease.controller_id();
-        if enable && self.mute.is_none() {
+        if enable && self.mute.as_ref().is_none_or(|held| !held.active()) {
             let held = tokio::task::spawn_blocking(privacy::Hold::new).await??;
             tokio::task::spawn_blocking(move || privacy::remember_mute(&controller, true)).await??;
             self.mute = Some(held);
@@ -406,7 +406,7 @@ impl Screens {
         }
         let saved = privacy::settings(&self.lease.controller_id());
         let private_screen = self.privacy_enabled();
-        let keep_mute = self.mute.is_some();
+        let keep_mute = self.mute.as_ref().is_some_and(privacy::Hold::active);
         privacy::Settings {
             private_screen,
             keep_mute,

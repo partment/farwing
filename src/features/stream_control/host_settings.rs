@@ -25,6 +25,7 @@ pub(super) struct HostSettings {
     queried: bool,
     pending: Option<Change>,
     last_query: Option<Instant>,
+    failed: bool,
     pub(super) error: Option<String>,
     pub(super) mute: bool,
     pub(super) auto_lock: bool,
@@ -74,8 +75,11 @@ pub(super) fn metrics(state: &mut StreamControlState, bytes: &[u8]) -> Result<()
             settings.error = None;
         }
         if setting.privacy_failed {
-            settings.error = Some("被控端未能套用保存的隐私设置，请检查黑屏、静音和锁屏状态".into());
+            settings.error = Some("被控端未能套用或恢复隐私设置，请检查黑屏、静音和锁屏状态".into());
+        } else if settings.failed && settings.pending.is_none() {
+            settings.error = None;
         }
+        settings.failed = setting.privacy_failed;
         settings.queried = true;
         state.host_settings.mute = setting.keep_mute;
         state.host_settings.auto_lock = setting.auto_lock;
@@ -96,7 +100,15 @@ impl StreamControlHandle {
             settings.pending = None;
             settings.error = Some("未能确认隐私设置生效，请检查被控端后重试".into());
         }
-        if settings.pending.is_some() && settings.last_query.is_none_or(|t| t.elapsed() >= Duration::from_millis(750)) {
+        let interval = if settings.pending.is_some() {
+            Duration::from_millis(750)
+        } else if settings.mute || settings.failed {
+            // 播放设备切换时，静音可能暂时失效，也可能已自动恢复。
+            Duration::from_secs(3)
+        } else {
+            return;
+        };
+        if settings.last_query.is_none_or(|t| t.elapsed() >= interval) {
             settings.queried = false;
             self.query_host_settings(state);
         }
@@ -233,6 +245,8 @@ mod tests {
             auto_lock: bool,
             #[prost(bool, tag = "4")]
             private_screen: bool,
+            #[prost(bool, tag = "100")]
+            privacy_failed: bool,
         }
         #[derive(Clone, PartialEq, prost::Message)]
         struct Metrics {
@@ -247,6 +261,7 @@ mod tests {
                 keep_mute: true,
                 auto_lock: true,
                 private_screen: true,
+                privacy_failed: false,
             }),
         };
         lock(&handle.shared).peer_simple_action = AUTO_LOCK;
@@ -259,6 +274,19 @@ mod tests {
         assert_eq!(snapshot.host_auto_lock, Some(true));
         assert!(snapshot.privacy.enabled);
 
+        let mut reply = reply;
+        let mut failed = reply.clone();
+        failed.setting.as_mut().unwrap().keep_mute = false;
+        failed.setting.as_mut().unwrap().privacy_failed = true;
+        metrics(&mut lock(&handle.shared), &failed.encode_to_vec())?;
+        assert_eq!(handle.snapshot().host_mute, Some(false));
+        assert!(handle.snapshot().host_setting_error.is_some());
+        lock(&handle.shared).host_settings.last_query = Some(Instant::now() - Duration::from_secs(4));
+        handle.poll_timeouts();
+        outgoing.try_recv()?;
+        metrics(&mut lock(&handle.shared), &reply.encode_to_vec())?;
+        assert_eq!(handle.snapshot().host_mute, Some(true));
+        assert!(handle.snapshot().host_setting_error.is_none());
         handle.set_host_mute(false)?;
         let action = sent_action(&mut outgoing)?;
         assert_eq!(action.action, ACTION_MUTE_RESTORE);
@@ -266,7 +294,6 @@ mod tests {
         assert_eq!(handle.snapshot().host_mute, Some(true));
         handle.poll_timeouts();
         outgoing.try_recv()?;
-        let mut reply = reply;
         reply.setting.as_mut().unwrap().keep_mute = false;
         metrics(&mut lock(&handle.shared), &reply.encode_to_vec())?;
         assert!(!handle.snapshot().host_setting_pending);
