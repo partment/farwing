@@ -123,6 +123,30 @@ mod tests {
     }
 
     #[test]
+    fn steady_routes_tolerate_jitter_and_scattered_or_clustered_loss() {
+        for target in [2_000_000, 8_000_000, 20_000_000] {
+            let interval = 8_000_000_000 / i64::from(target);
+            for rtt in [5_000, 80_000, 300_000] {
+                let mut d = Delivery::default();
+                for seq in 0..1200 {
+                    let sent = seq * interval;
+                    let arrival = sent + rtt / 2 + seq % 7 * 750;
+                    let lost = seq % 20 == 0 || (553..559).contains(&seq);
+                    d.observe(
+                        seq,
+                        sent,
+                        (!lost).then_some(arrival),
+                        1000,
+                        sent + rtt,
+                        target,
+                    );
+                    assert_eq!(d.rate(target), target, "seq={seq}, rtt={rtt}");
+                }
+                assert_eq!(d.longest_run, 6);
+            }
+        }
+    }
+    #[test]
     fn replay_stable_rtt_capacity_step_and_recovery() {
         let mut d = Delivery::default();
         let target = 8_000_000;

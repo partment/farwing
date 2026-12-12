@@ -281,30 +281,36 @@ mod tests {
     }
 
     #[test]
-    fn interleaved_repair_recovers_six_consecutive_losses_across_sequence_wrap() {
-        let mut sender = Sender::new(&StreamInfo::default());
-        let mut receiver = crate::transport::rsfec::RsFecReceiver::new(99, 48, []);
-        let mut missing = Vec::new();
-        let mut block = None;
-        for i in 0u16..30 {
-            let seq = 65522u16.wrapping_add(i);
-            let p = packet(seq, i == 29);
-            block = sender.push(&p, true, 0.05, 120, 60, true).unwrap();
-            let raw = p.marshal().unwrap();
-            if (12..18).contains(&i) {
-                missing.push(raw.to_vec());
-            } else {
-                receiver.remember_media(seq, &raw).unwrap();
+    fn every_burst_offset_recovers_across_wrap_with_and_without_interleaving() {
+        // Six repairs enable three lanes. With fewer, the sender falls back
+        // to one block and can still cover a burst up to its repair count.
+        for count in 1..=6 {
+            for start in 0..=30 - count {
+                let mut sender = Sender::new(&StreamInfo::default());
+                let mut receiver = crate::transport::rsfec::RsFecReceiver::new(99, 48, []);
+                let mut missing = Vec::new();
+                let mut block = None;
+                for i in 0u16..30 {
+                    let seq = 65522u16.wrapping_add(i);
+                    let p = packet(seq, i == 29);
+                    block = sender.push(&p, true, 0.05, 120, 60, true).unwrap();
+                    let raw = p.marshal().unwrap();
+                    if (start..start + count).contains(&usize::from(i)) {
+                        missing.push(raw.to_vec());
+                    } else {
+                        receiver.remember_media(seq, &raw).unwrap();
+                    }
+                }
+                let block = block.unwrap();
+                assert_eq!(block.lanes, 3);
+                let mut recovered = Vec::new();
+                for payload in block.payloads(count).unwrap().into_iter().rev() {
+                    recovered.extend(receiver.receive_repair(&payload).unwrap().recovered_packets);
+                }
+                recovered.sort();
+                missing.sort();
+                assert_eq!(recovered, missing, "start={start}, repairs={count}");
             }
         }
-        let block = block.unwrap();
-        assert_eq!(block.lanes, 3);
-        let mut recovered = Vec::new();
-        for payload in block.payloads(6).unwrap() {
-            recovered.extend(receiver.receive_repair(&payload).unwrap().recovered_packets);
-        }
-        recovered.sort();
-        missing.sort();
-        assert_eq!(recovered, missing);
     }
 }

@@ -494,6 +494,18 @@ impl Budget {
 }
 
 #[test]
+fn repairs_only_use_available_headroom_up_to_the_video_ceiling() {
+    let mut b = Budget::default();
+    b.record(Kind::Media, 8000);
+    b.record(Kind::Fec, 1000);
+    b.record(Kind::Rtx, 1000);
+    assert_eq!(b.media_rate(4_000_000, 0), 3_200_000);
+    assert_eq!(b.media_rate(4_000_000, 500_000), 3_600_000);
+    assert_eq!(b.media_rate(4_000_000, 1_000_000), 4_000_000);
+    b.record(Kind::Media, 10_000);
+    assert_eq!(b.media_rate(4_000_000, 1_000_000), 4_000_000);
+}
+#[test]
 fn a_burst_cannot_borrow_two_repairs_for_every_missing_packet() {
     let mut budget = Budget {
         network: true,

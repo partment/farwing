@@ -666,6 +666,53 @@ mod tests {
     use crate::features::host::{allocation, parameters::Bounds};
 
     #[test]
+    fn random_loss_needs_fresh_feedback_and_stops_during_bursts() {
+        let mut c = Controller::new(Bounds {
+            reservation: 300_000,
+            maximum: 4_000_000,
+            initial: 800_000,
+            probe: 8_000_000,
+        });
+        c.origin -= std::time::Duration::from_secs(2);
+        let now = c.now().us();
+        let end = now / 100_000;
+        // One loss in each 100 ms bucket, independent of traffic volume.
+        for group in end - 20..=end {
+            let packets: Vec<_> = (0..if group % 2 == 0 { 12 } else { 24 })
+                .map(|i| {
+                    let sent = Timestamp::from_micros(group * 100_000 + i * 1000);
+                    PacketResult {
+                        sent_packet: SentPacket {
+                            send_time: sent,
+                            sequence_number: group * 24 + i,
+                            ..Default::default()
+                        },
+                        receive_time: if i == 0 {
+                            Timestamp::plus_infinity()
+                        } else {
+                            sent + TimeDelta::from_millis(10)
+                        },
+                        ..Default::default()
+                    }
+                })
+                .collect();
+            c.pressure.update(&packets);
+        }
+        assert!(c.random_loss());
+        c.flight = 16_000;
+        c.delivery.last_feedback = Some(now - 500_000);
+        assert!(!c.random_loss());
+        c.delivery.last_feedback = Some(now);
+        assert!(c.random_loss());
+        for seq in 0..3 {
+            c.delivery.observe(seq, now, None, 1000, now, c.target);
+        }
+        assert!(!c.random_loss());
+        c.delivery = delivery::Delivery::default();
+        c.origin -= std::time::Duration::from_secs(2);
+        assert!(!c.random_loss());
+    }
+    #[test]
     fn pacing_limits_keyframes_even_when_the_sender_queue_is_large() {
         let mut c = Controller::new(Bounds {
             reservation: 300_000,
