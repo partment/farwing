@@ -111,6 +111,8 @@ pub(crate) struct ActiveEncoding {
     pub size: (u32, u32),
     pub fps: u32,
     pub target_bps: u32,
+    #[serde(default)]
+    pub bitrate_override_bps: Option<u32>,
     /// 编码走的是哪条路。同一个后端里还有零拷贝与走系统内存之分，
     /// `backend` 说不出来这些。
     #[serde(default)]

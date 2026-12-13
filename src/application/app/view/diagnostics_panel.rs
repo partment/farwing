@@ -860,6 +860,9 @@ impl DeviceCenterApp {
                         active.size.0, active.size.1, active.fps
                     ),
                 );
+                if let Some(ceiling) = active.bitrate_override_bps {
+                    diagnostics_row(ui, "本机码率上限", &format!("{} Mbps", ceiling / 1_000_000));
+                }
                 diagnostics_row(
                     ui,
                     "目标码率",

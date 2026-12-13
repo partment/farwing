@@ -90,6 +90,21 @@ fn standard(format: Format, quality: i32, source: (u32, u32), fps: u32) -> Bound
     Bounds::video(rate)
 }
 
+impl super::VideoConfig {
+    /// Keep the negotiated dimensions, frame rate and automatic quality decisions.
+    /// Only the bandwidth ceiling belongs to the local override.
+    pub(super) fn bitrate_bounds(&self, size: (u32, u32), initial_auto: bool) -> Bounds {
+        if let Some(bps) = self.bitrate_override_bps {
+            return Bounds::video(bps);
+        }
+        if self.quality == 5 {
+            automatic(self.format, self.auto_quality, size, self.fps, initial_auto)
+        } else {
+            fixed(self.format, self.quality, self.bitrate, size, self.fps)
+        }
+    }
+}
+
 pub(crate) fn fixed(
     format: Format,
     quality: i32,
@@ -103,13 +118,7 @@ pub(crate) fn fixed(
     Bounds::video(custom.clamp(1_000_000, 500_000_000))
 }
 
-pub(crate) fn automatic(
-    format: Format,
-    quality: i32,
-    source: (u32, u32),
-    fps: u32,
-    initial: bool,
-) -> Bounds {
+fn automatic(format: Format, quality: i32, source: (u32, u32), fps: u32, initial: bool) -> Bounds {
     let mut result = standard(format, quality, source, fps);
     result.probe = if quality >= 4 {
         result.maximum
@@ -124,6 +133,60 @@ pub(crate) fn automatic(
         }
     };
     result
+}
+
+#[test]
+fn local_ceiling_survives_quality_changes_and_limits_probes() {
+    let size = (1920, 1080);
+    let mut config = super::VideoConfig {
+        fps: 60,
+        bitrate_override_bps: Some(50_000_000),
+        ..Default::default()
+    };
+    for (quality, normal) in [
+        (6, 8_000_000),
+        (2, 8_000_000),
+        (5, 8_000_000),
+        (4, 20_000_000),
+    ] {
+        config.quality = quality;
+        let original = super::VideoConfig {
+            bitrate_override_bps: None,
+            ..config
+        };
+        assert_eq!(original.bitrate_bounds(size, true).maximum, normal);
+        for initial in [true, false] {
+            let bounds = config.bitrate_bounds(size, initial);
+            assert_eq!(bounds.maximum, 50_000_000);
+            assert_eq!(bounds.network_maximum(), 50_000_000);
+        }
+    }
+    config.quality = 5;
+    config.bitrate_override_bps = Some(2_000_000);
+    assert_eq!(
+        config.bitrate_bounds(size, true).network_maximum(),
+        2_000_000
+    );
+}
+
+#[test]
+fn official_bitrate_can_exceed_the_request_and_still_back_off_on_route_change() {
+    use crate::features::stream_control::publisher::{CaptureParams, config};
+    let mut video = config(Some(&CaptureParams {
+        quality: 6,
+        bitrate: 8_000_000,
+        ..Default::default()
+    }));
+    video.bitrate_override_bps = Some(50_000_000);
+    let mut controller =
+        super::congestion::Controller::new(video.bitrate_bounds((1920, 1080), true));
+    controller.route_changed(true);
+    controller.network(true);
+    controller.tick(0);
+    assert!(controller.send_budget() > video.bitrate);
+    assert!(controller.send_budget() <= 50_000_000);
+    controller.route_changed(false);
+    assert!(controller.send_budget() <= STARTUP_CEILING);
 }
 
 // Admit fewer pictures before encoding. Changing the configured framerate here

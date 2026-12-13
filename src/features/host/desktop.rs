@@ -237,6 +237,7 @@ impl Prepared {
             screen.render_adapter.unwrap_or(screen.adapter),
         )?);
         let mut config = publisher::config(options.params.as_ref());
+        config.bitrate_override_bps = settings.official_bitrate_mbps.map(|mbps| mbps * 1_000_000);
         let chroma = options
             .params
             .as_ref()
@@ -251,6 +252,7 @@ impl Prepared {
         )?;
         tracing::info!(
             parameters = ?options.params,
+            bitrate_override_bps = config.bitrate_override_bps,
             requested_fps = config.requested_fps,
             fps_limit = config.fps_limit,
             maximum_fps = config.maximum_fps,

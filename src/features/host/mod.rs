@@ -65,6 +65,8 @@ pub(crate) struct VideoConfig {
     pub requested_fps: u32,
     pub fps_limit: u32,
     pub bitrate: u32,
+    /// Local ceiling, independent of the controller's mutable capture settings.
+    pub bitrate_override_bps: Option<u32>,
     pub quality: i32,
     pub auto_quality: i32,
     pub revision: u64,
@@ -88,6 +90,7 @@ impl Default for VideoConfig {
             requested_fps: 30,
             fps_limit: 144,
             bitrate: 8_000_000,
+            bitrate_override_bps: None,
             quality: 2,
             auto_quality: 2,
             revision: 0,

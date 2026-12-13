@@ -35,6 +35,9 @@ pub(crate) struct EncodingSettings {
     /// Process-wide host GPU High instead of the default Realtime policy.
     #[serde(default)]
     pub gpu_compatibility: bool,
+    /// Per-screen ceiling for controllers without OpenUUYC extensions.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub official_bitrate_mbps: Option<u32>,
 }
 impl EncodingSettings {
     pub fn accepts(self, capability: &Capability) -> bool {
@@ -51,6 +54,13 @@ impl EncodingSettings {
         }
     }
     pub fn validate(self) -> anyhow::Result<()> {
+        if let Some(mbps) = self.official_bitrate_mbps {
+            let max = crate::features::stream_control::MAX_CUSTOM_BITRATE_MBPS;
+            anyhow::ensure!(
+                (1..=max).contains(&mbps),
+                "视频码率上限应为 1 到 {max} Mbps"
+            );
+        }
         anyhow::ensure!(
             !self.preferred_codec.restricted(),
             "格式首选不能包含强制限制"
@@ -74,5 +84,25 @@ impl EncodingSettings {
             "当前屏幕没有符合本机编码设置的可用编码器"
         );
         Ok(selected)
+    }
+}
+
+#[test]
+fn official_bitrate_is_opt_in_and_validated() {
+    let mut settings: EncodingSettings =
+        serde_json::from_str(r#"{"mode":"Automatic","codec":"Automatic"}"#).unwrap();
+    assert_eq!(settings.official_bitrate_mbps, None);
+    for mbps in [1, 20, 37, 50, 100, 500] {
+        settings.official_bitrate_mbps = Some(mbps);
+        settings.validate().unwrap();
+        let encoded = serde_json::to_vec(&settings).unwrap();
+        assert_eq!(
+            serde_json::from_slice::<EncodingSettings>(&encoded).unwrap(),
+            settings
+        );
+    }
+    for mbps in [0, 501, u32::MAX] {
+        settings.official_bitrate_mbps = Some(mbps);
+        assert!(settings.validate().is_err());
     }
 }

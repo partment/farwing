@@ -509,6 +509,47 @@ impl DeviceCenterApp {
             };
             form_row(
                 ui,
+                "官方主控码率上限",
+                "每屏单独计算，实际码率随网络和画面变化。重连后生效",
+                |ui| {
+                    let limit = crate::features::stream_control::MAX_CUSTOM_BITRATE_MBPS;
+                    let bitrate = &mut selected.official_bitrate_mbps;
+                    let input = bitrate.as_mut().map(|mbps| {
+                        crate::ui::controls::number_input(
+                            ui,
+                            vec2(108., crate::ui::theme::CONTROL_HEIGHT),
+                            egui::DragValue::new(mbps)
+                                .range(1..=limit)
+                                .update_while_editing(false)
+                                .suffix(" Mbps"),
+                        )
+                        .on_hover_text(format!("点击输入或拖动调整，范围 1 到 {limit} Mbps"))
+                    });
+                    egui::ComboBox::from_id_salt("host-official-bitrate")
+                        .width(if bitrate.is_some() { 120. } else { 238. })
+                        .selected_text(if bitrate.is_some() {
+                            "指定上限"
+                        } else {
+                            "跟随主控"
+                        })
+                        .show_ui(ui, |ui| {
+                            ui.selectable_value(bitrate, None, "跟随主控");
+                            for mbps in [20, 50, 100] {
+                                ui.selectable_value(bitrate, Some(mbps), format!("{mbps} Mbps"));
+                            }
+                            let custom = bitrate.is_some_and(|m| !matches!(m, 20 | 50 | 100));
+                            if ui.selectable_label(custom, "自定义…").clicked() {
+                                if let Some(input) = input {
+                                    input.request_focus();
+                                } else {
+                                    *bitrate = Some(30);
+                                }
+                            }
+                        });
+                },
+            );
+            form_row(
+                ui,
                 "编码格式",
                 if selected.codec == EncoderCodec::Automatic {
                     "主控未指定时使用；重连后生效"

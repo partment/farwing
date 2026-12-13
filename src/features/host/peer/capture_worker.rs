@@ -231,29 +231,16 @@ pub(super) fn capture_loop(
             {
                 initial_auto = false;
             }
-            wanted.quality = auto.quality();
+            wanted.auto_quality = auto.quality();
         } else if wanted.quality != 6 {
             // The fallback encoder's real size limit also limits the fixed
             // quality budget and QoS label, not only the GPU texture size.
             wanted.quality = wanted.quality.min(maximum_quality);
         }
-        let bounds = if automatic.is_some() {
-            crate::features::host::parameters::automatic(
-                wanted.format,
-                wanted.quality,
-                budget_size,
-                wanted.fps,
-                initial_auto,
-            )
-        } else {
-            crate::features::host::parameters::fixed(
-                wanted.format,
-                wanted.quality,
-                wanted.bitrate,
-                budget_size,
-                wanted.fps,
-            )
-        };
+        let bounds = wanted.bitrate_bounds(budget_size, initial_auto);
+        if automatic.is_some() {
+            wanted.quality = wanted.auto_quality;
+        }
         let quality_target = crate::features::host::format::QualityTarget {
             bitrate: bounds.maximum,
             fps: wanted.fps,
@@ -572,6 +559,7 @@ pub(super) fn capture_loop(
                             size,
                             fps: wanted.fps,
                             target_bps: peak,
+                            bitrate_override_bps: wanted.bitrate_override_bps,
                             path: active.path().to_owned(),
                         };
                         if last_diagnostics.as_ref() != Some(&diagnostics) {
@@ -1052,6 +1040,7 @@ pub(super) fn capture_loop(
                 size,
                 fps: wanted.fps,
                 target_bps: peak,
+                bitrate_override_bps: wanted.bitrate_override_bps,
                 path: active_encoder.path().to_owned(),
             };
             if last_diagnostics.as_ref() != Some(&diagnostics) {

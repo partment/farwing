@@ -5,6 +5,21 @@ use crate::features::host::peer::Peer;
 use prost::Message as _;
 use std::sync::Arc;
 
+fn controller_encoding(
+    mut settings: crate::features::host::EncodingSettings,
+    streamer: &Value,
+) -> crate::features::host::EncodingSettings {
+    // Older OpenUUYC versions can advertise extensions without LAN media support.
+    if [streamer, &streamer["device_capability"]]
+        .into_iter()
+        .filter_map(Value::as_object)
+        .any(|fields| fields.keys().any(|key| key.starts_with("openuuyc_")))
+    {
+        settings.official_bitrate_mbps = None;
+    }
+    settings
+}
+
 pub(crate) enum Event {
     Change,
     Candidate(i32, RTCIceCandidateInit),
@@ -376,6 +391,7 @@ impl Session {
                         .or_else(|| data_only.then(|| serde_json::json!({})))
                         .context("缺少主控解码能力")?,
                 )?;
+                let encoding_settings = controller_encoding(encoding_settings, &streamer);
                 let public_bitrate_limit_mbps = streamer
                     .get("openuuyc_public_bitrate_limit_mbps")
                     .and_then(Value::as_u64)
@@ -796,6 +812,26 @@ impl Channel {
             .await?;
         self.active_displays = Some(displays);
         Ok(())
+    }
+}
+
+#[test]
+fn official_bitrate_excludes_openuuyc_controllers() {
+    let settings = crate::features::host::EncodingSettings {
+        official_bitrate_mbps: Some(50),
+        ..Default::default()
+    };
+    let official = serde_json::json!({"device_capability": {"video_codec_capability": []}});
+    assert_eq!(controller_encoding(settings, &official), settings);
+    for peer in [
+        serde_json::json!({"device_capability": {"openuuyc_lan_media": true}}),
+        serde_json::json!({"openuuyc_audio_control": 1}),
+        serde_json::json!({"openuuyc_public_bitrate_limit_mbps": 4}),
+    ] {
+        assert_eq!(
+            controller_encoding(settings, &peer).official_bitrate_mbps,
+            None
+        );
     }
 }
 

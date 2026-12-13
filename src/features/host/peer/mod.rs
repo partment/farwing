@@ -162,39 +162,19 @@ impl Peer {
         let audio_only = deferred.is_some() && !data_only;
         let handle = owner.with_cancellation(cancel.clone());
         tracing::info!(?network, "host network switch policy");
-        let initial_quality = if initial.quality == 5 {
-            initial.auto_quality
+        let initial_bounds = if let Some(screen) = &screen {
+            let mut startup = initial;
+            startup.fps = startup.fps.min(screen.fps).max(1);
+            let size =
+                crate::media::geometry::fit_size(screen.width, screen.height, startup.maximum);
+            startup.bitrate_bounds(size, true)
         } else {
-            initial.quality
-        };
-        let initial_fps = initial
-            .fps
-            .min(screen.as_ref().map_or(144, |s| s.fps))
-            .max(1);
-        let size = screen.as_ref().map_or((0, 0), |s| (s.width, s.height));
-        let initial_bounds = if screen.is_none() {
             super::parameters::Bounds {
                 reservation: 0,
                 maximum: 0,
                 initial: 0,
                 probe: 0,
             }
-        } else if initial.quality == 5 {
-            super::parameters::automatic(
-                initial.format,
-                initial_quality,
-                crate::media::geometry::fit_size(size.0, size.1, initial.maximum),
-                initial_fps,
-                true,
-            )
-        } else {
-            super::parameters::fixed(
-                initial.format,
-                initial_quality,
-                initial.bitrate,
-                crate::media::geometry::fit_size(size.0, size.1, initial.maximum),
-                initial_fps,
-            )
         };
         let transport = super::transport::Transport::new(
             handle.clone(),
