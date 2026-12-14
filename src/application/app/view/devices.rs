@@ -19,8 +19,8 @@ enum Sort {
 impl Sort {
     fn label(self) -> &'static str {
         match self {
-            Self::Status => "在线优先",
-            Self::Name => "名称排序",
+            Self::Status => "上線優先",
+            Self::Name => "名稱排序",
         }
     }
 }
@@ -35,6 +35,33 @@ pub(super) struct ListUi {
 }
 
 impl ListUi {
+    fn search_bar(&mut self, ui: &mut egui::Ui, index: usize) {
+        // Let the buttons take their actual widths before sizing the search field.
+        ui.allocate_ui_with_layout(
+            vec2(ui.available_width(), theme::CONTROL_HEIGHT),
+            egui::Layout::right_to_left(Align::Center),
+            |ui| {
+                egui::ComboBox::from_id_salt(("device-sort", index))
+                    .width(108.0)
+                    .selected_text(self.sort.label())
+                    .show_ui(ui, |ui| {
+                        for sort in [Sort::Status, Sort::Name] {
+                            ui.selectable_value(&mut self.sort, sort, sort.label());
+                        }
+                    });
+                if ui
+                    .add_enabled(!self.search.is_empty(), egui::Button::new("清除"))
+                    .clicked()
+                {
+                    self.search.clear();
+                }
+                ui.add_sized(
+                    ui.available_size(),
+                    singleline_input(&mut self.search).hint_text("搜尋裝置名稱、ID、系統或版本"),
+                );
+            },
+        );
+    }
     pub(super) fn clear_tags(&mut self) {
         self.tags.clear();
     }
@@ -359,28 +386,7 @@ impl DeviceCenterApp {
             });
         });
         ui.add_space(20.0);
-        let state = &mut self.center_ui.device_lists[index];
-        ui.horizontal(|ui| {
-            let width = (ui.available_width() - 182.0).max(140.0);
-            ui.add_sized(
-                [width, 36.0],
-                singleline_input(&mut state.search).hint_text("搜索设备名称、ID、系统或版本"),
-            );
-            if ui
-                .add_enabled(!state.search.is_empty(), egui::Button::new("清除"))
-                .clicked()
-            {
-                state.search.clear();
-            }
-            egui::ComboBox::from_id_salt(("device-sort", index))
-                .width(108.0)
-                .selected_text(state.sort.label())
-                .show_ui(ui, |ui| {
-                    for sort in [Sort::Status, Sort::Name] {
-                        ui.selectable_value(&mut state.sort, sort, sort.label());
-                    }
-                });
-        });
+        self.center_ui.device_lists[index].search_bar(ui, index);
         ui.add_space(8.0);
         // 状态和标签同一行；标签多的账号这里会自然折到第二行。
         let active_tags = self.center_ui.device_lists[index].tags.clone();
@@ -811,4 +817,35 @@ fn row(
     }
     // 刚点开或点掉别的弹窗时不把行点击当成进入详情页，避免误触。
     action.or_else(|| (!popup_open_before && response.clicked()).then_some(Action::Details))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn device_search_keeps_the_list_inside_the_page() {
+        let ctx = egui::Context::default();
+        configure_visuals(&ctx);
+        crate::ui::fonts::install(&ctx);
+        let mut state = ListUi::default();
+        for width in [1024., 1157., 1180., 1440.] {
+            for sort in [Sort::Status, Sort::Name] {
+                state.sort = sort;
+                let mut output = ctx.run_ui(egui::RawInput::default(), |ui| {
+                    // Match the device page after the sidebar and both 28-point margins.
+                    ui.set_width(width - theme::SIDEBAR_WIDTH - 56.);
+                    let page = ui.available_rect_before_wrap().x_range();
+                    state.search_bar(ui, 0);
+                    assert_eq!(ui.available_rect_before_wrap().x_range(), page);
+
+                    // Wider labels or controls must shrink the input, not widen the list.
+                    ui.spacing_mut().button_padding.x += 12.;
+                    state.search_bar(ui, 1);
+                    assert_eq!(ui.available_rect_before_wrap().x_range(), page);
+                });
+                output.textures_delta.clear();
+            }
+        }
+    }
 }
