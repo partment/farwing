@@ -45,6 +45,8 @@ async fn mac_a_reaches_transport_as_zero_and_releases() {
         submitted(&input).await,
         json!({"action":"kbd_press","key":0})
     );
+    let state = serde_json::from_slice::<Value>(&input.held_input(1)).unwrap();
+    assert_eq!(state["openuuyc_held"]["keys"], json!([65]));
     assert!(input.key(OWNER, 0x41, false, None));
     assert_eq!(
         submitted(&input).await,

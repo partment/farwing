@@ -11,7 +11,7 @@ use tokio::time::Instant;
 use crate::account::api::{LoginByQrRequest, LoginQrStatusRequest, NrdApi};
 use crate::account::auth::{KeyringSessionStore, LoginSession, SessionStore};
 use crate::account::session_restore::{self, RestoreTrigger};
-use crate::session::device_session::{DeviceHandle, DeviceRuntime};
+use crate::session::device_session::{DeviceHandle, DeviceRuntime, VerifiedLogin};
 
 const QR_TIMEOUT: Duration = Duration::from_secs(5 * 60);
 const STATUS_PENDING: i32 = 1;
@@ -56,7 +56,7 @@ pub async fn interactive_login() -> Result<LoginOutcome> {
             println!("正在初始化本機裝置身分…");
         }
         LoginProgress::DeviceRegistered => {
-            println!("本機裝置已註冊，並儲存到系統認證資料儲存。");
+            println!("已取得本機裝置的註冊資訊。");
         }
         LoginProgress::QrReady(content) => {
             if let Ok(code) = QrCode::with_error_correction_level(content.as_bytes(), EcLevel::L) {
@@ -79,9 +79,11 @@ where
     F: FnMut(LoginProgress),
 {
     let device = DeviceRuntime::start()?;
-    let result = prepare_login_with_progress(device.handle(), report)
-        .await
-        .and_then(PreparedLogin::commit);
+    let handle = device.handle();
+    let result = match prepare_login_with_progress(handle.clone(), report).await {
+        Ok(prepared) => prepared.commit(&handle).await,
+        Err(error) => Err(error),
+    };
     device.close().await;
     result
 }
@@ -89,8 +91,7 @@ where
 pub(crate) enum PreparedLogin {
     Restored,
     ConditionalNew {
-        session: LoginSession,
-        expected: Option<LoginSession>,
+        login: Box<VerifiedLogin>,
         permit: tokio::sync::OwnedMutexGuard<bool>,
     },
 }
@@ -111,17 +112,11 @@ impl LoginCommitGate {
 }
 
 impl PreparedLogin {
-    pub(crate) fn commit(self) -> Result<LoginOutcome> {
+    pub(crate) async fn commit(self, device: &DeviceHandle) -> Result<LoginOutcome> {
         match self {
             Self::Restored => Ok(LoginOutcome::Restored),
-            Self::ConditionalNew {
-                session,
-                expected,
-                mut permit,
-            } => {
-                if !KeyringSessionStore::new()?.save_if_matches(expected.as_ref(), &session)? {
-                    bail!("登入狀態已在其他處理程序中改變，請重新登入");
-                }
+            Self::ConditionalNew { login, mut permit } => {
+                device.commit_login(login).await?;
                 *permit = true;
                 Ok(LoginOutcome::New)
             }
@@ -149,11 +144,15 @@ where
 {
     let session_store = KeyringSessionStore::new()?;
     report(LoginProgress::RegisteringDevice);
-    let identity = device.ensure(true).await?;
-    let mut api = NrdApi::new(identity.client_identity()?)?;
+    let registration = device.registration(true).await?;
+    let mut api = NrdApi::new(registration.identity.client_identity()?)?;
     report(LoginProgress::DeviceRegistered);
 
-    if let Some(session) = session_store.load()? {
+    // 舊裝置的登入狀態只能用來比對寫入，不能帶到新 ID 上嘗試恢復。
+    let mut expected = session_store.load()?;
+    if registration.previous.is_none()
+        && let Some(session) = &expected
+    {
         report(LoginProgress::ValidatingSavedSession);
         api.set_user_id(Some(session.user_id()))?;
         api.set_bearer_token(Some(session.token()))?;
@@ -162,7 +161,8 @@ where
                 return Ok(PreparedLogin::Restored);
             }
             Err(failure) if failure.invalid_saved_credentials() => {
-                session_store.clear_if_matches(&session)?;
+                session_store.clear_if_matches(session)?;
+                expected = None;
                 api.set_user_id(None)?;
                 api.set_bearer_token(None)?;
             }
@@ -222,8 +222,10 @@ where
     // 3B7170's QR exchange owner forces device initialization after phone
     // confirmation as well; a QR token is not itself a registered identity.
     let permit = gate.enter().await?;
-    api.set_identity(device.ensure(true).await?.client_identity()?);
-    let expected = session_store.load()?;
+    anyhow::ensure!(
+        device.registration(true).await? == registration,
+        "掃碼期間裝置註冊已變更，請重新掃碼"
+    );
     let login = api
         .login_by_qr(&LoginByQrRequest {
             qrcode_jump_url: qr.qrcode_jump_url,
@@ -233,8 +235,11 @@ where
         .into_data()?;
     let session = LoginSession::new(login.token, login.user_id, login.nickname)?;
     Ok(PreparedLogin::ConditionalNew {
-        session,
-        expected,
+        login: Box::new(VerifiedLogin {
+            registration,
+            session,
+            expected,
+        }),
         permit,
     })
 }

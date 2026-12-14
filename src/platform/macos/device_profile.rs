@@ -10,6 +10,7 @@ use std::{
 
 unsafe extern "C" {
     fn fw_computer_name(name: *mut u8, capacity: usize) -> bool;
+    fn fw_primary_dpi(width: u32, height: u32) -> u32;
     fn fw_wallpaper_path(path: *mut u8, capacity: usize) -> bool;
     fn fw_wallpaper_pixels(
         bytes: *const u8,
@@ -32,6 +33,16 @@ pub(crate) struct Hardware {
     pub mac: String,
     pub memory: i64,
     pub screen: String,
+    #[serde(default)]
+    pub system_version: String,
+    #[serde(default)]
+    pub model: String,
+    #[serde(default)]
+    pub model_number: String,
+    #[serde(default)]
+    pub memory_description: String,
+    #[serde(default)]
+    pub dpi: u32,
     pub errors: Vec<String>,
 }
 
@@ -83,24 +94,73 @@ fn installation_id() -> Result<uuid::Uuid> {
     }
     uuid::Uuid::parse_str(&id).context("安裝識別碼格式錯誤")
 }
+
+// 只保留回報需要的機型與容量，不保留硬體報告、序號或硬體 UUID。
+#[derive(Default, Deserialize)]
+#[serde(default)]
+struct Model {
+    machine_name: String,
+    model_number: String,
+    physical_memory: String,
+}
+
+fn model() -> &'static Model {
+    #[derive(Deserialize)]
+    struct Profile {
+        #[serde(rename = "SPHardwareDataType")]
+        hardware: Vec<Model>,
+    }
+
+    static MODEL: std::sync::OnceLock<Model> = std::sync::OnceLock::new();
+    MODEL.get_or_init(|| {
+        std::process::Command::new("/usr/sbin/system_profiler")
+            .args(["SPHardwareDataType", "-json"])
+            .output()
+            .ok()
+            .filter(|r| r.status.success())
+            .and_then(|r| serde_json::from_slice::<Profile>(&r.stdout).ok())
+            .and_then(|p| p.hardware.into_iter().next())
+            .unwrap_or_default()
+    })
+}
+
 impl Hardware {
     pub fn read() -> Result<Self> {
-        let id = installation_id()?;
+        Self::from_installation(installation_id()?)
+    }
+
+    fn from_installation(id: uuid::Uuid) -> Result<Self> {
         let cpu = sysctl("machdep.cpu.brand_string");
+        let system_version = sysctl("kern.osproductversion");
+        let model = model();
+        let memory = sysctl("hw.memsize").parse::<i64>().unwrap_or(0) / (1024 * 1024);
+        let (screen, dpi) = super::display::detect_local_display()
+            .map(|d| {
+                let dpi = unsafe { fw_primary_dpi(d.width, d.height) };
+                (format!("{}x{}", d.width, d.height), dpi)
+            })
+            .unwrap_or_default();
         Ok(Self {
             name: computer_name()?,
             system_uuid: uuid::Uuid::new_v5(&SYSTEM_NAMESPACE, id.as_bytes())
                 .to_string()
                 .to_uppercase(),
             machine_guid: id.to_string(),
-            os: format!("macOS {}", sysctl("kern.osproductversion")),
+            os: format!("macOS {system_version}"),
+            system_version,
+            model: model.machine_name.clone(),
+            model_number: model.model_number.clone(),
             base_board: sysctl("hw.model"),
             video: vec![cpu.clone()],
             cpu,
-            memory: sysctl("hw.memsize").parse::<i64>().unwrap_or(0) / (1024 * 1024),
-            screen: super::display::detect_local_display()
-                .map(|d| format!("{}x{}", d.width, d.height))
-                .unwrap_or_default(),
+            memory,
+            memory_description: if model.physical_memory.is_empty() {
+                format!("{memory} MiB")
+            } else {
+                model.physical_memory.clone()
+            },
+            screen,
+            dpi,
             ..Default::default()
         })
     }
@@ -183,6 +243,17 @@ fn render_card(bytes: &[u8], logo: bool) -> Result<Vec<u8>> {
 mod tests {
     use super::*;
 
+    #[test]
+    #[ignore = "需要有實體螢幕的 Mac，僅查詢本機硬體，不連線或存取已儲存的身分"]
+    fn mac_registration_reads_model_memory_and_display() -> Result<()> {
+        let hw = Hardware::from_installation(uuid::Uuid::new_v4())?;
+        assert!(!hw.system_version.is_empty());
+        assert_eq!(hw.os, format!("macOS {}", hw.system_version));
+        assert!(!hw.base_board.is_empty() && !hw.model.is_empty());
+        assert!(hw.memory > 0 && !hw.memory_description.is_empty());
+        assert!(hw.screen.contains('x') && hw.dpi > 0);
+        Ok(())
+    }
     #[test]
     fn registration_uses_the_display_name() {
         let output = std::process::Command::new("/usr/sbin/scutil")

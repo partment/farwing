@@ -16,6 +16,13 @@ impl KeyboardKey {
         }
     }
 
+    /// 被控端的按鍵狀態與 OpenUUYC 的按住狀態同步共用 VK。Mac 鍵碼 0 也有效。
+    pub(crate) fn windows_vk(self) -> Option<u16> {
+        match self {
+            Self::Windows(vk) => Some(vk),
+            Self::Mac(code) => (1..=254).find(|&vk| mac_key_code(vk) == Some(code)),
+        }
+    }
     pub(crate) fn is_modifier(self) -> bool {
         match self {
             Self::Windows(key) => matches!(key, 16..=18 | 91..=92 | 160..=165),

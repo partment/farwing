@@ -11,6 +11,7 @@ use std::{
 };
 
 use crate::account::nrd_http::RetryPolicy;
+use crate::protocol::peer_platform::LOCAL_ACCOUNT_PLATFORM;
 use anyhow::{Context, Result, bail};
 use hmac::{Hmac, Mac};
 use reqwest::{
@@ -165,6 +166,15 @@ pub const DEVICE_WINDOWS_INIT: Contract = Contract {
     identity: IdentityScope::Platform,
     timeout: REQUEST_TIMEOUT,
     json_content_type: true,
+};
+
+pub const DEVICE_INIT: Contract = Contract {
+    path: if cfg!(target_os = "macos") {
+        "/api/v1/device/macos/init"
+    } else {
+        DEVICE_WINDOWS_INIT.path
+    },
+    ..DEVICE_WINDOWS_INIT
 };
 
 pub const DEVICE_LIST: Contract = Contract {
@@ -440,25 +450,48 @@ impl fmt::Debug for LoginResponse {
 }
 
 #[derive(Clone, Serialize)]
-pub struct WindowsDeviceInitRequest {
+pub struct DeviceInitRequest {
     pub name: String,
     pub client_id: String,
     pub system_id: String,
+    #[cfg(not(target_os = "macos"))]
     pub machine_guid: String,
     pub os: String,
+    #[cfg(not(target_os = "macos"))]
     pub base_board: String,
     pub cpu: String,
     pub video: Vec<String>,
     pub mac: String,
+    #[cfg(not(target_os = "macos"))]
     pub memory: i64,
+    #[cfg(not(target_os = "macos"))]
     pub screen: String,
+    #[cfg(target_os = "macos")]
+    #[serde(flatten)]
+    pub macos: MacDeviceInfo,
     pub platform: i32,
     pub controllable: bool,
 }
 
-impl fmt::Debug for WindowsDeviceInitRequest {
+// macOS 的 DeviceInfo 使用文字容量和獨立的機型、系統版本與顯示器欄位。
+#[cfg(target_os = "macos")]
+#[derive(Clone, Serialize)]
+pub struct MacDeviceInfo {
+    pub system_name: &'static str,
+    pub system_version: String,
+    pub model_identifier: String,
+    pub model: String,
+    pub model_number: String,
+    pub memory: String,
+    pub resolution: String,
+    pub dpi: u32,
+}
+
+pub use DeviceInitRequest as WindowsDeviceInitRequest;
+
+impl fmt::Debug for DeviceInitRequest {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("WindowsDeviceInitRequest")
+        f.debug_struct("DeviceInitRequest")
             .field("name", &self.name)
             .field("identity", &"***REDACTED***")
             .field("hardware", &"***REDACTED***")
@@ -924,12 +957,23 @@ impl NrdApi {
         Ok(())
     }
 
+    pub async fn init_device(
+        &self,
+        request: &DeviceInitRequest,
+    ) -> Result<ApiEnvelope<DeviceInitResponse>> {
+        anyhow::ensure!(
+            request.platform == LOCAL_ACCOUNT_PLATFORM,
+            "裝置註冊平台與本機不符"
+        );
+        self.post_json(DEVICE_INIT, DEVICE_INIT.path, request).await
+    }
+
+    #[deprecated(note = "請改用依本機平台註冊的 init_device")]
     pub async fn init_windows_device(
         &self,
         request: &WindowsDeviceInitRequest,
     ) -> Result<ApiEnvelope<DeviceInitResponse>> {
-        self.post_json(DEVICE_WINDOWS_INIT, DEVICE_WINDOWS_INIT.path, request)
-            .await
+        self.init_device(request).await
     }
 
     pub async fn list_devices(&self) -> Result<ApiEnvelope<DeviceList>> {
@@ -1273,7 +1317,7 @@ impl NrdApi {
         scope: IdentityScope,
     ) -> Vec<(String, String)> {
         let mut pairs = vec![
-            ("X-Param-PLAT".into(), "1".into()),
+            ("X-Param-PLAT".into(), LOCAL_ACCOUNT_PLATFORM.to_string()),
             ("X-Param-VN".into(), version_name.into()),
             // VC is the last component of the version name sent in VN.
             (
@@ -1382,6 +1426,29 @@ mod tests {
         assert!(is_version_too_low(9999, "客户端版本过低"));
         assert!(!is_version_too_low(0, ""));
         assert!(!is_version_too_low(1120, "登入狀態失效"));
+    }
+
+    #[test]
+    fn registration_and_account_headers_use_the_local_platform() -> Result<()> {
+        let identity = ClientIdentity::new("client-1", "0123456789abcdef", "sys-1")?;
+        let api = NrdApi::new(identity)?;
+        let (expected, path) = if cfg!(target_os = "macos") {
+            ("4", "/api/v1/device/macos/init")
+        } else {
+            ("1", "/api/v1/device/windows/init")
+        };
+        assert_eq!(DEVICE_INIT.path, path);
+        assert_eq!(DEVICE_INIT.identity, IdentityScope::Platform);
+        for scope in [
+            IdentityScope::Platform,
+            IdentityScope::Device,
+            IdentityScope::AccountDevice,
+        ] {
+            let pairs = api.common_header_pairs(PROTOCOL_VERSION, 1_700_000_000, scope);
+            let headers: std::collections::HashMap<_, _> = pairs.into_iter().collect();
+            assert_eq!(headers["X-Param-PLAT"], expected);
+        }
+        Ok(())
     }
 
     #[test]

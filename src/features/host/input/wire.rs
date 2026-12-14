@@ -254,7 +254,7 @@ fn button(v: i32) -> Result<u8> {
 }
 
 /// None means an unknown JSON action; callers still consume the JSON envelope.
-pub(crate) fn json(bytes: &[u8]) -> Result<Option<Event>> {
+pub(crate) fn json(bytes: &[u8], target_platform: i32) -> Result<Option<Event>> {
     ensure!(bytes.len() <= MAX_MESSAGE, "輸入訊息過大");
     let v: Value = serde_json::from_slice(bytes).map_err(|_| anyhow::anyhow!("輸入JSON無效"))?;
     ensure!(v.is_object(), "輸入必須為物件");
@@ -269,9 +269,20 @@ pub(crate) fn json(bytes: &[u8]) -> Result<Option<Event>> {
     let Some(action) = v.get("action").and_then(Value::as_str) else {
         return Ok(None);
     };
+    // 主控依被控端的平台傳送鍵碼。只在解讀外部鍵盤事件時轉換一次。
+    let decode_key = |value: i32| {
+        if target_platform == 4 {
+            let code = u16::try_from(value)?;
+            crate::protocol::keyboard::KeyboardKey::Mac(code)
+                .windows_vk()
+                .ok_or_else(|| anyhow::anyhow!("無效的 Mac 鍵碼"))
+        } else {
+            key(value)
+        }
+    };
     Ok(Some(match action {
         "kbd_press" | "kbd_release" => {
-            let k = key(integer(&v, "key")?)?;
+            let k = decode_key(integer(&v, "key")?)?;
             let toggle_key = match k {
                 144 => Some("lockkeysstatus"),
                 20 | 145 => Some("status_key_value"),
@@ -358,7 +369,7 @@ pub(crate) fn json(bytes: &[u8]) -> Result<Option<Event>> {
             for item in entries {
                 let code = integer(&item, "input_code")?;
                 keys.push(match item.get("input_device").and_then(Value::as_str) {
-                    Some("keyboard") => KeyOrButton::Key(key(code)?),
+                    Some("keyboard") => KeyOrButton::Key(decode_key(code)?),
                     Some("mouse") => KeyOrButton::Button(button(code)?),
                     _ => bail!("組合鍵裝置無效"),
                 });
@@ -476,6 +487,30 @@ mod tests {
     use super::*;
 
     #[test]
+    fn mac_host_decodes_native_codes_once_including_zero() -> Result<()> {
+        use crate::protocol::keyboard::KeyboardKey;
+        for vk in 1..=254 {
+            let Some(mac) = KeyboardKey::from_windows_vk(4, vk) else {
+                continue;
+            };
+            for down in [true, false] {
+                let packet = serde_json::to_vec(&mac.encode(down, None, false))?;
+                let Some(Event::Key {
+                    key, down: pressed, ..
+                }) = json(&packet, 4)?
+                else {
+                    panic!("缺少按鍵事件");
+                };
+                assert_eq!(pressed, down);
+                assert_eq!(KeyboardKey::from_windows_vk(4, key), Some(mac));
+            }
+        }
+        assert!(json(br#"{"action":"kbd_press","key":0}"#, 1).is_err());
+        assert!(json(br#"{"action":"kbd_press","key":65536}"#, 4).is_err());
+        Ok(())
+    }
+
+    #[test]
     fn held_state_only_restores_parked_modifiers_and_releases_stale_keys() {
         let state = HeldInput {
             serial: 1,
@@ -487,8 +522,11 @@ mod tests {
             [(16, true), (90, false)]
         );
         assert!(
-            json(br#"{"heartbeat":1,"openuuyc_held":{"keys":[255],"buttons":0,"serial":1}}"#)
-                .is_err()
+            json(
+                br#"{"heartbeat":1,"openuuyc_held":{"keys":[255],"buttons":0,"serial":1}}"#,
+                1,
+            )
+            .is_err()
         );
     }
     #[test]

@@ -58,12 +58,14 @@ struct RestoreState {
 #[derive(Clone)]
 enum RestoreFailure {
     Api(ApiFailure),
+    RegistrationChanged,
     Local(String),
 }
 impl RestoreFailure {
     fn error(&self) -> anyhow::Error {
         match self {
             Self::Api(error) => error.clone().into(),
+            Self::RegistrationChanged => crate::account::auth::RegistrationChanged.into(),
             Self::Local(message) => anyhow::anyhow!("本機初始化失敗：{message}"),
         }
     }
@@ -211,6 +213,9 @@ impl AuthenticatedClient {
             Err(error) => {
                 let failure = match error.downcast::<ApiFailure>() {
                     Ok(error) => RestoreFailure::Api(error),
+                    Err(error) if error.is::<crate::account::auth::RegistrationChanged>() => {
+                        RestoreFailure::RegistrationChanged
+                    }
                     Err(error) => RestoreFailure::Local(format!("{error:#}")),
                 };
                 let error = failure.error();

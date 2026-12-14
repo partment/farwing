@@ -493,10 +493,7 @@ impl RemoteInput {
         let keys: Vec<_> = s
             .remote_keys
             .keys()
-            .filter_map(|key| match key {
-                KeyboardKey::Windows(k) => Some(*k),
-                KeyboardKey::Mac(_) => None,
-            })
+            .filter_map(|key| key.windows_vk())
             .collect();
         let buttons = s
             .remote_held
@@ -2505,7 +2502,7 @@ mod caps_lock_tests {
             // The actual receive-side parser recognizes an explicit assignment,
             // not a blind Caps Lock toggle or an extra ordinary key release.
             assert!(
-                matches!(wire::json(&encoded).unwrap(), Some(wire::Event::Key {
+                matches!(wire::json(&encoded, 1).unwrap(), Some(wire::Event::Key {
                 key: 20, down: false, toggle: Some(wanted), ..
             }) if wanted == caps)
             );

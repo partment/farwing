@@ -202,7 +202,9 @@ async fn wait_for_file(mac: &Clipboard, name: &str, since: Instant) -> Vec<PathB
 async fn host_answers_windows_probe(path: &Path) {
     let host = Clipboard::new();
     host.host_role();
+    host.platform(1);
     let client = Clipboard::new();
+    client.platform(4);
     // Only the Mac side observes the named pasteboard. The other side speaks RPC.
     client.0.active.store(true, Ordering::Release);
     let (to_client, to_host) = (client.clone(), host.clone());
@@ -252,7 +254,7 @@ async fn host_answers_windows_probe(path: &Path) {
     let format = list
         .formats
         .iter()
-        .find(|f| f.name == "FileGroupDescriptorW")
+        .find(|f| f.name == "public.file-url")
         .unwrap();
     let blob = client.0.data(client.epoch(), format).unwrap();
     assert_eq!(blob.len(), 596);
@@ -315,6 +317,8 @@ async fn finder_copies_round_trip_without_echo_or_stale_files() {
     assert_eq!(file_urls().unwrap(), [a.clone()]);
     let mac = Clipboard::new();
     let (peer, mut offers) = Clipboard::isolated_files(Arc::new(|| true));
+    mac.platform(1);
+    peer.platform(4);
     let (to_mac, to_peer) = (mac.clone(), peer.clone());
     let sender = tokio::spawn(mac.sender(move |_, packet| {
         let to_peer = to_peer.clone();

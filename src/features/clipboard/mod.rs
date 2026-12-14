@@ -420,7 +420,13 @@ impl Clipboard {
         }
     }
     pub fn platform(&self, platform: i32) {
-        self.0.platform.store(platform, Ordering::Release);
+        // Windows 與 Mac 連線時，兩端都使用 Mac 的剪貼簿格式名稱。
+        let format_platform = if cfg!(target_os = "macos") && platform == 1 {
+            4
+        } else {
+            platform
+        };
+        self.0.platform.store(format_platform, Ordering::Release);
     }
     pub fn policy(&self, ready: bool, files: bool) {
         let files = files && self.0.files.load(Ordering::Acquire);
@@ -1139,6 +1145,23 @@ fn unavailable(req: Request) -> Option<Envelope> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn mac_and_windows_agree_on_text_format_in_both_directions() -> Result<()> {
+        let mac = Clipboard::new();
+        mac.platform(1);
+        let local = mac.0.platform.load(Ordering::Acquire);
+        let text = formats::unicode("測試\r\n文字");
+        for (from, to) in [(local, 4), (4, local)] {
+            let sent = formats::outgoing(&[(13, String::new())], from, false);
+            let wire = formats::convert(text.clone(), &sent[0], from, true)?;
+            let received = formats::incoming(sent[0].wire.clone(), to, false).unwrap();
+            assert_eq!(received.local, 13);
+            assert_eq!(formats::convert(wire, &received, to, false)?, text);
+        }
+        Ok(())
+    }
 
     #[test]
     fn stalled_request_releases_its_pending_slot() {

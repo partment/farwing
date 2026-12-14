@@ -104,7 +104,11 @@ pub(crate) struct CodeOutcome {
 }
 
 pub(crate) async fn request_code(device: DeviceHandle, phone: PhoneNumber) -> CodeOutcome {
-    let prepared = async { NrdApi::new(device.ensure(false).await?.client_identity()?) }.await;
+    let prepared = async {
+        let registration = device.registration(false).await?;
+        NrdApi::new(registration.identity.client_identity()?)
+    }
+    .await;
     match prepared {
         Ok(api) => CodeOutcome {
             dispatched: true,
@@ -128,18 +132,15 @@ pub(crate) async fn prepare_login(
     let store = KeyringSessionStore::new()?;
     progress(LoginProgress::RegisteringDevice);
     let permit = gate.enter().await?;
-    // Server_HandleManualLogin_Sms forces initialization; ensure handles its
-    // intermediate UUID-reset outcome rather than treating it as completion.
-    let identity = device.ensure(true).await?;
-    // Initialization may retire the previous account on UUID reset.
-    // Guard subsequent changes, not that completed initialization transition.
+    let registration = device.registration(true).await?;
     let expected = store.load()?;
-    let api = NrdApi::new(identity.client_identity()?)?;
+    let api = NrdApi::new(registration.identity.client_identity()?)?;
     progress(LoginProgress::SubmittingSms);
     let response = api
         .login_by_mobile(&phone.country, &phone.mobile, &code)
         .await?;
     if response.code == 1120
+        && registration.previous.is_none()
         && let Some(previous) = &expected
     {
         store.clear_if_matches(previous)?;
@@ -147,8 +148,11 @@ pub(crate) async fn prepare_login(
     let login = response.into_data()?;
     let session = LoginSession::new(login.token, login.user_id, login.nickname)?;
     Ok(PreparedLogin::ConditionalNew {
-        session,
-        expected,
+        login: Box::new(super::VerifiedLogin {
+            registration,
+            session,
+            expected,
+        }),
         permit,
     })
 }

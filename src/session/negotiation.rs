@@ -246,7 +246,11 @@ fn encode_connect_options(
             push_bytes_field(&mut options, 6, &mode);
         }
     }
-    push_varint_field(&mut options, 8, 3); // desktop controller ABI value
+    push_varint_field(
+        &mut options,
+        8,
+        crate::protocol::peer_platform::LOCAL_CLIENT_TYPE as u64,
+    );
     // ConnectOptions.device_id identifies the controller. The controlled host
     // uses it as the key for per-controller display-layout state. Sending the
     // target's own ID here selects the wrong state and can reapply a stale
@@ -299,6 +303,38 @@ mod tests {
     use crate::features::stream_control::{LoadedStreamControl, StreamControlPreferences, StreamQuality, publisher::ConnectOptions};
     use crate::media::{ConnectionMediaOptions, LocalDisplayInfo};
     use prost::Message;
+
+    #[test]
+    fn every_connection_reports_the_local_controller_type() -> Result<()> {
+        use crate::protocol::peer_platform::{LOCAL_ACCOUNT_PLATFORM, PeerPlatform};
+
+        let profile = ConnectionMediaOptions::default().resolve(LocalDisplayInfo::FALLBACK)?;
+        for purpose in [
+            ControlPurpose::Viewing,
+            ControlPurpose::Audio,
+            ControlPurpose::PortMapping,
+            ControlPurpose::FileTransfer,
+            ControlPurpose::Terminal,
+        ] {
+            let bytes = encode_connect_options(
+                "0123456789abcdef",
+                &[],
+                profile,
+                ControlConnectType::Normal,
+                None,
+                purpose,
+                None,
+            )?;
+            let options = ConnectOptions::decode(bytes.as_slice())?;
+            assert_eq!(
+                options.client_type,
+                if cfg!(target_os = "macos") { 4 } else { 3 }
+            );
+            let peer = PeerPlatform::from_connect_client_type(options.client_type);
+            assert_eq!(peer.account_code(), Some(LOCAL_ACCOUNT_PLATFORM));
+        }
+        Ok(())
+    }
 
     #[test]
     fn assistance_and_saved_quality_reach_the_host_together() -> Result<()> {

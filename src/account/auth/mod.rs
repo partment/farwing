@@ -75,7 +75,7 @@ pub(crate) fn restore_portable() -> Result<()> {
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-use crate::account::api::{ClientIdentity, WindowsDeviceInitRequest};
+use crate::account::api::{ClientIdentity, DeviceInitRequest};
 
 mod assist;
 pub(crate) use assist::AssistCodeStore;
@@ -171,6 +171,36 @@ pub struct NativeIdentity {
     controllable: bool,
 }
 
+#[derive(Debug, thiserror::Error)]
+#[error("裝置註冊已變更，請重新掃碼或使用簡訊登入")]
+pub(crate) struct RegistrationChanged;
+
+/// 伺服器可能在舊裝置被移除後重新分配 ID。只有本人重新登入才可採用新 ID。
+#[derive(Clone, PartialEq)]
+pub(crate) struct Registration {
+    pub identity: NativeIdentity,
+    pub previous: Option<NativeIdentity>,
+}
+
+impl Registration {
+    pub fn current(identity: NativeIdentity) -> Self {
+        Self {
+            identity,
+            previous: None,
+        }
+    }
+
+    pub fn original(&self) -> &NativeIdentity {
+        self.previous.as_ref().unwrap_or(&self.identity)
+    }
+    pub fn into_current(self) -> Result<NativeIdentity> {
+        if self.previous.is_some() {
+            return Err(RegistrationChanged.into());
+        }
+        Ok(self.identity)
+    }
+}
+
 impl NativeIdentity {
     pub fn generate() -> Result<Self> {
         let hardware = crate::platform::device_profile::Hardware::read()?;
@@ -188,6 +218,28 @@ impl NativeIdentity {
     pub fn client_identity(&self) -> Result<ClientIdentity> {
         self.validate_schema()?;
         ClientIdentity::new(&self.client_id, &self.device_id, &self.system_id)
+    }
+
+    pub(crate) fn registration_response(&self, sent: &Self, id: &str) -> Result<Registration> {
+        // 名稱和允許被控的設定可以在請求途中改變，安裝與裝置身分則必須完全相同。
+        anyhow::ensure!(
+            self.client_id == sent.client_id
+                && self.system_id == sent.system_id
+                && self.machine_guid == sent.machine_guid
+                && self.device_id == sent.device_id,
+            "註冊請求所屬身分已改變，未套用舊回應"
+        );
+        let mut identity = self.clone();
+        identity.complete_registration(id)?;
+        let changed = !self.device_id.is_empty() && self.device_id != id;
+        anyhow::ensure!(
+            !changed || cfg!(target_os = "macos"),
+            "裝置資料回報返回了不同的註冊身分，未覆蓋現有裝置"
+        );
+        Ok(Registration {
+            identity,
+            previous: changed.then(|| self.clone()),
+        })
     }
 
     pub(crate) fn set_controllable(&mut self, value: bool) {
@@ -208,7 +260,7 @@ impl NativeIdentity {
     pub(crate) fn device_init_request(
         &self,
         hardware: &crate::platform::device_profile::Hardware,
-    ) -> Result<WindowsDeviceInitRequest> {
+    ) -> Result<DeviceInitRequest> {
         self.validate_schema()?;
         anyhow::ensure!(
             self.system_id.eq_ignore_ascii_case(&hardware.system_uuid)
@@ -217,19 +269,34 @@ impl NativeIdentity {
                     .eq_ignore_ascii_case(&hardware.machine_guid),
             "本機身分與註冊記錄不一致，需要明確重新註冊，未覆蓋原身分或登入資訊"
         );
-        Ok(WindowsDeviceInitRequest {
+        Ok(DeviceInitRequest {
             name: self.name.clone().unwrap_or_else(|| hardware.name.clone()),
             client_id: self.client_id.clone(),
             system_id: self.system_id.clone(),
+            #[cfg(not(target_os = "macos"))]
             machine_guid: self.machine_guid.clone(),
             os: hardware.os.clone(),
+            #[cfg(not(target_os = "macos"))]
             base_board: hardware.base_board.clone(),
             cpu: hardware.cpu.clone(),
             video: hardware.video.clone(),
             mac: hardware.mac.clone(),
+            #[cfg(not(target_os = "macos"))]
             memory: hardware.memory,
+            #[cfg(not(target_os = "macos"))]
             screen: hardware.screen.clone(),
-            platform: 1,
+            #[cfg(target_os = "macos")]
+            macos: crate::account::api::MacDeviceInfo {
+                system_name: "macOS",
+                system_version: hardware.system_version.clone(),
+                model_identifier: hardware.base_board.clone(),
+                model: hardware.model.clone(),
+                model_number: hardware.model_number.clone(),
+                memory: hardware.memory_description.clone(),
+                resolution: hardware.screen.clone(),
+                dpi: hardware.dpi,
+            },
+            platform: crate::protocol::peer_platform::LOCAL_ACCOUNT_PLATFORM,
             controllable: self.controllable,
         })
     }
@@ -270,6 +337,150 @@ impl NativeIdentity {
         }
         Ok(())
     }
+}
+
+#[cfg(test)]
+fn test_identity() -> NativeIdentity {
+    NativeIdentity {
+        schema: IDENTITY_SCHEMA,
+        client_id: Uuid::new_v4().to_string(),
+        device_id: String::new(),
+        system_id: Uuid::new_v4().to_string(),
+        machine_guid: Uuid::new_v4().to_string(),
+        name: Some("測試裝置".into()),
+        controllable: true,
+    }
+}
+
+#[cfg(all(test, target_os = "macos"))]
+#[test]
+fn changed_registration_requires_verified_login_and_unchanged_records() -> Result<()> {
+    let initial = test_identity();
+    let old = initial
+        .registration_response(&initial, "aaaaaaaaaaaaaaaa")?
+        .into_current()?;
+    let unchanged = old.registration_response(&old, "aaaaaaaaaaaaaaaa")?;
+    assert_eq!(unchanged.into_current()?, old);
+    let pending = old.registration_response(&old, "bbbbbbbbbbbbbbbb")?;
+    assert!(
+        pending
+            .clone()
+            .into_current()
+            .unwrap_err()
+            .is::<RegistrationChanged>()
+    );
+    assert_eq!(pending.previous.as_ref(), Some(&old));
+    assert_eq!(pending.identity.device_id, "bbbbbbbbbbbbbbbb");
+    assert_eq!(pending.identity.client_id, old.client_id);
+    assert!(pending.identity.same_registration_settings(&old));
+    assert!(
+        old.registration_response(&initial, "bbbbbbbbbbbbbbbb")
+            .is_err()
+    );
+    assert!(old.registration_response(&old, "invalid").is_err());
+
+    let identities = KeyringIdentityStore {
+        entry: SecretEntry::mock(),
+    };
+    let sessions = KeyringSessionStore {
+        entry: SecretEntry::mock(),
+    };
+    let before = LoginSession::new("fixture-a", "test-account", "")?;
+    let after = LoginSession::new("fixture-b", "test-account", "")?;
+    identities.save(&old)?;
+    sessions.save(&before)?;
+    // 取得候選 ID 後取消或驗證失敗，不會變更任一筆記錄。
+    drop(old.registration_response(&old, "bbbbbbbbbbbbbbbb")?);
+    assert_eq!(identities.load_existing()?.as_ref(), Some(&old));
+    assert_eq!(sessions.load()?.unwrap().generation(), before.generation());
+    assert!(!sessions.save_if_matches(None, &after, &pending, &identities)?);
+    let mut changed = old.clone();
+    changed.set_device_name("另一個程序".into());
+    identities.save(&changed)?;
+    assert!(!sessions.save_if_matches(Some(&before), &after, &pending, &identities)?);
+    assert_eq!(identities.load_existing()?, Some(changed));
+    assert_eq!(sessions.load()?.unwrap().generation(), before.generation());
+
+    identities.save(&old)?;
+    let failed = identities.commit_registration(&pending, || {
+        assert_eq!(
+            identities.load_existing_unlocked()?.as_ref(),
+            Some(&pending.identity)
+        );
+        bail!("模擬鑰匙圈拒絕寫入登入資料")
+    });
+    assert!(failed.is_err());
+    assert_eq!(identities.load_existing()?.as_ref(), Some(&old));
+    assert_eq!(sessions.load()?.unwrap().generation(), before.generation());
+    assert!(sessions.save_if_matches(Some(&before), &after, &pending, &identities)?);
+    assert_eq!(identities.load_existing()?, Some(pending.identity));
+    assert_eq!(sessions.load()?.unwrap().generation(), after.generation());
+    Ok(())
+}
+
+#[cfg(test)]
+#[test]
+fn registration_preserves_local_os_and_existing_identity() -> Result<()> {
+    let mut id = test_identity();
+    let (os, platform) = if cfg!(target_os = "macos") {
+        ("macOS 26.1", 4)
+    } else {
+        ("test OS", 1)
+    };
+    let hardware = crate::platform::device_profile::Hardware {
+        system_uuid: id.system_id.clone(),
+        machine_guid: id.machine_guid.clone(),
+        os: os.into(),
+        cpu: "Apple M2".into(),
+        video: vec!["Apple M2".into()],
+        memory: 16384,
+        base_board: "Mac14,3".into(),
+        screen: "3840x2160".into(),
+        #[cfg(target_os = "macos")]
+        system_version: "26.1".into(),
+        #[cfg(target_os = "macos")]
+        model: "Mac mini".into(),
+        #[cfg(target_os = "macos")]
+        model_number: "TEST/A".into(),
+        #[cfg(target_os = "macos")]
+        memory_description: "16 GB".into(),
+        #[cfg(target_os = "macos")]
+        dpi: 163,
+        ..Default::default()
+    };
+    let body = serde_json::to_value(id.device_init_request(&hardware)?)?;
+    assert_eq!(body["platform"], platform);
+    assert_eq!(body["os"], hardware.os);
+    assert_eq!(body["client_id"], id.client_id);
+    assert_eq!(body["system_id"], id.system_id);
+    assert_eq!(body["name"], "測試裝置");
+    assert_eq!(body["controllable"], true);
+    #[cfg(target_os = "macos")]
+    {
+        assert_eq!(body["system_name"], "macOS");
+        assert_eq!(body["system_version"], "26.1");
+        assert_eq!(body["model_identifier"], "Mac14,3");
+        assert_eq!(body["model"], "Mac mini");
+        assert_eq!(body["model_number"], "TEST/A");
+        assert_eq!(body["memory"], "16 GB");
+        assert_eq!(body["resolution"], "3840x2160");
+        assert_eq!(body["dpi"], 163);
+        assert_eq!(body["video"], serde_json::json!(["Apple M2"]));
+        for name in ["machine_guid", "base_board", "screen", "macos"] {
+            assert!(body.get(name).is_none());
+        }
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        assert_eq!(body["memory"], 16384);
+        assert_eq!(body["screen"], "3840x2160");
+        assert_eq!(body["base_board"], "Mac14,3");
+        assert_eq!(body["machine_guid"], id.machine_guid);
+    }
+    id.complete_registration("0123456789abcdef")?;
+    let refreshed = serde_json::to_value(id.device_init_request(&hardware)?)?;
+    assert_eq!(refreshed, body);
+    Ok(())
 }
 
 fn short_device_name(identity: &str) -> String {
@@ -318,6 +529,10 @@ impl KeyringIdentityStore {
     /// Verification must never create a replacement identity as a side effect.
     pub(crate) fn load_existing(&self) -> Result<Option<NativeIdentity>> {
         let _lock = credential_store_lock("identity.lock")?;
+        self.load_existing_unlocked()
+    }
+
+    fn load_existing_unlocked(&self) -> Result<Option<NativeIdentity>> {
         match self.entry.get_secret() {
             Ok(bytes) => {
                 let identity: NativeIdentity =
@@ -331,23 +546,36 @@ impl KeyringIdentityStore {
     }
 
     fn load_or_create_unlocked(&self) -> Result<NativeIdentity> {
-        match self.entry.get_secret() {
-            Ok(bytes) => {
-                let identity: NativeIdentity = serde_json::from_slice(&bytes)
-                    .context("saved native identity has an invalid shape")?;
-                identity.validate_schema()?;
-
-                Ok(identity)
-            }
-            Err(KeyringError::NoEntry) => {
-                let identity = NativeIdentity::generate()?;
-                self.save_unlocked(&identity)?;
-                Ok(identity)
-            }
-            Err(error) => Err(error).context("failed to read native identity"),
+        if let Some(identity) = self.load_existing_unlocked()? {
+            return Ok(identity);
         }
+        let identity = NativeIdentity::generate()?;
+        self.save_unlocked(&identity)?;
+        Ok(identity)
     }
 
+    // 登入時先鎖定工作階段，再鎖定裝置。兩個鎖都只在本機讀寫期間持有。
+    fn commit_registration(
+        &self,
+        registration: &Registration,
+        save_session: impl FnOnce() -> Result<()>,
+    ) -> Result<bool> {
+        let _lock = credential_store_lock("identity.lock")?;
+        if self.load_existing_unlocked()?.as_ref() != Some(registration.original()) {
+            return Ok(false);
+        }
+        if let Some(previous) = &registration.previous {
+            self.save_unlocked(&registration.identity)?;
+            if let Err(error) = save_session() {
+                self.save_unlocked(previous)
+                    .context("無法還原登入前的裝置身分")?;
+                return Err(error);
+            }
+        } else {
+            save_session()?;
+        }
+        Ok(true)
+    }
     pub fn save(&self, identity: &NativeIdentity) -> Result<()> {
         let _lock = credential_store_lock("identity.lock")?;
         self.save_unlocked(identity)
@@ -401,6 +629,8 @@ impl KeyringSessionStore {
         &self,
         expected: Option<&LoginSession>,
         next: &LoginSession,
+        registration: &Registration,
+        identities: &KeyringIdentityStore,
     ) -> Result<bool> {
         let _lock = session_store_lock()?;
         let current = self.load_unlocked()?;
@@ -414,8 +644,8 @@ impl KeyringSessionStore {
         if !matches {
             return Ok(false);
         }
-        self.save_session_unlocked(next)?;
-        Ok(true)
+        next.validate_schema()?;
+        identities.commit_registration(registration, || self.save_session_unlocked(next))
     }
 
     fn save_session_unlocked(&self, session: &LoginSession) -> Result<()> {

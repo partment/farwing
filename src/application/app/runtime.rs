@@ -737,7 +737,7 @@ pub(super) async fn gui_worker_loop(
             let result = match login.task.await {
                 Ok(Ok(prepared)) => {
                     guest.close().await;
-                    prepared.commit().map(|_| ())
+                    prepared.commit(&device_runtime.handle()).await.map(|_| ())
                 }
                 Ok(Err(error)) => Err(error),
                 Err(error) => Err(error.into()),
@@ -1026,10 +1026,15 @@ pub(super) async fn gui_worker_loop(
             {
                 if active_client.restoration_failed().await {
                     allow_load = false;
-                    tracing::warn!(%error, "saved account restoration failed");
-                    let _ = events.send(GuiEvent::SessionUnavailable(format!(
-                        "登入恢復未完成，認證資料已保留，可按一下登入再試一次：{error:#}"
-                    )));
+                    if error.is::<crate::account::auth::RegistrationChanged>() {
+                        // 舊登入不能用於新裝置，直接顯示一般登入頁。
+                        let _ = events.send(GuiEvent::SignedOut);
+                    } else {
+                        tracing::warn!(%error, "saved account restoration failed");
+                        let _ = events.send(GuiEvent::SessionUnavailable(format!(
+                            "登入恢復未完成，認證資料已保留，可按一下登入再試一次：{error:#}"
+                        )));
+                    }
                     device_sync.reset().await;
                     client = None;
                     stop_active_signal(&mut host_signal).await;

@@ -91,7 +91,7 @@ impl NrdApi {
             .context("會員權益回應缺少有效伺服器時間")?;
         let table: Table = serde_json::from_value(envelope.data.context("會員權益回應缺少 data")?)?;
         ensure!(
-            table.user_id == user && table.platform == 1,
+            table.user_id == user && table.platform == LOCAL_ACCOUNT_PLATFORM,
             "會員權益回應帳號或平台不相符"
         );
         ensure!(table.expired_at > server_time, "會員權益表已過期");

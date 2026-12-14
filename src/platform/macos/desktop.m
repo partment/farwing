@@ -185,6 +185,12 @@ void fw_release_test_pasteboard(const char *name) {
     }
 }
 
+uint32_t fw_primary_dpi(uint32_t width, uint32_t height) {
+    CGSize mm = CGDisplayScreenSize(CGMainDisplayID());
+    if (mm.width <= 0 || mm.height <= 0)
+        return 0;
+    return (uint32_t)round(25.4 * hypot(width, height) / hypot(mm.width, mm.height));
+}
 bool fw_computer_name(char *name, size_t capacity) {
     @autoreleasepool {
         NSString *value = CFBridgingRelease(SCDynamicStoreCopyComputerName(NULL, NULL));

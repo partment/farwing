@@ -9,7 +9,9 @@ use tokio::{
 use tokio_util::sync::CancellationToken;
 
 use crate::account::api::{ApiFailure, DeviceInitResponse, NrdApi};
-use crate::account::auth::{KeyringIdentityStore, NativeIdentity};
+use crate::account::auth::{
+    KeyringIdentityStore, KeyringSessionStore, LoginSession, NativeIdentity, Registration,
+};
 
 #[derive(Clone)]
 pub(crate) struct DeviceHandle {
@@ -25,12 +27,19 @@ pub(crate) struct DeviceRuntime {
 
 enum Command {
     Ensure { force: bool, result: Completion },
+    CommitLogin(Box<VerifiedLogin>, tokio::sync::oneshot::Sender<Result<()>>),
     StartupRetry(tokio::sync::oneshot::Sender<std::time::Duration>),
     Controllable(bool, tokio::sync::oneshot::Sender<Result<()>>),
     Name(String, String, tokio::sync::oneshot::Sender<Result<()>>),
 }
 
-type Completion = tokio::sync::oneshot::Sender<Result<NativeIdentity>>;
+pub(crate) struct VerifiedLogin {
+    pub registration: Registration,
+    pub session: LoginSession,
+    pub expected: Option<LoginSession>,
+}
+
+type Completion = tokio::sync::oneshot::Sender<Result<Registration>>;
 
 // Registration's network failures use the existing retryable -1 outcome.
 // Preserve this classification before fan-out and resident IPC erase the
@@ -126,6 +135,20 @@ impl DeviceHandle {
     }
 
     pub(crate) async fn ensure(&self, force: bool) -> Result<NativeIdentity> {
+        self.registration(force).await?.into_current()
+    }
+
+    pub(crate) async fn commit_login(&self, login: Box<VerifiedLogin>) -> Result<()> {
+        let (reply, response) = tokio::sync::oneshot::channel();
+        self.commands
+            .send(Command::CommitLogin(login, reply))
+            .context("裝置初始化工作已停止")?;
+        response
+            .await
+            .context("儲存登入狀態前裝置初始化工作已停止")?
+    }
+
+    pub(crate) async fn registration(&self, force: bool) -> Result<Registration> {
         let (result, response) = tokio::sync::oneshot::channel();
         self.commands
             .send(Command::Ensure { force, result })
@@ -205,6 +228,11 @@ impl Initializer {
                         });
                         let _ = reply.send(result);
                     }
+                    Some(Command::CommitLogin(login, reply)) => {
+                        if !reply.is_closed() {
+                            let _ = reply.send(self.commit_login(*login));
+                        }
+                    }
                     Some(Command::Ensure { force, result }) => {
                         if crate::platform::host_service::resident::managed() {
                             use crate::platform::host_service::resident::{self, Request, Reply};
@@ -213,13 +241,13 @@ impl Initializer {
                                 Ok(_) => Err(anyhow::anyhow!("背景裝置回應無效")),
                                 Err(e) => Err(e),
                             };
-                            self.finish(result, value); continue;
+                            self.finish(result, value.map(Registration::current)); continue;
                         }
                         if let Err(error) = self.reload() { self.finish(result, Err(error)); continue; }
                         if !self.pending.is_empty() { self.waiters.push(result); continue; }
                         let today = chrono::Local::now().date_naive();
                         if !force && self.initialized && self.date == Some(today) {
-                            self.finish(result, Ok(self.identity.clone()));
+                            self.finish(result, Ok(Registration::current(self.identity.clone())));
                         } else {
                             // ensureInitialized resets immediate failures, but
                             // recursive initDevice calls below do not.
@@ -293,10 +321,8 @@ impl Initializer {
                                 s.reported_controllable = body.controllable;
                                 s.registration = "正在回報裝置資訊".into();
                             });
-                            let response = api
-                                .init_windows_device(&body)
-                                .await
-                                .map_err(registration_error)?;
+                            let response =
+                                api.init_device(&body).await.map_err(registration_error)?;
                             Ok((response.into_data()?, identity))
                         }
                         .await;
@@ -309,6 +335,28 @@ impl Initializer {
         }
     }
 
+    fn commit_login(&mut self, login: VerifiedLogin) -> Result<()> {
+        let registration = login.registration;
+        anyhow::ensure!(
+            registration.original() == &self.identity,
+            "登入期間裝置資訊已變更，請重新登入"
+        );
+        if !KeyringSessionStore::new()?.save_if_matches(
+            login.expected.as_ref(),
+            &login.session,
+            &registration,
+            &self.identities,
+        )? {
+            bail!("登入狀態或裝置已在其他程序中變更，請重新登入");
+        }
+        if registration.previous.is_some() {
+            self.identity = registration.identity;
+            self.published.send_replace(self.identity.clone());
+            self.initialized = false;
+        }
+        Ok(())
+    }
+
     fn received(
         &mut self,
         completion: Completion,
@@ -317,18 +365,17 @@ impl Initializer {
         match response {
             Ok((response, sent)) => {
                 let result = (|| -> Result<_> {
-                    let mut next = self.identity.clone();
-                    anyhow::ensure!(
-                        next.client_identity()?.client_id == sent.client_identity()?.client_id,
-                        "註冊請求所屬身分已改變，未套用舊回應"
-                    );
-                    let previous = next.client_identity()?.device_id;
-                    anyhow::ensure!(
-                        previous.is_empty() || previous == response.device_id,
-                        "裝置資料回報返回了不同的註冊身分，未覆蓋現有裝置"
-                    );
-                    next.complete_registration(response.validated_device_id()?)?;
-                    self.commit(next)?;
+                    let registration = self
+                        .identity
+                        .registration_response(&sent, response.validated_device_id()?)?;
+                    if registration.previous.is_some() {
+                        self.initialized = false;
+                        crate::account::reporting::update(|s| {
+                            s.registration = "裝置註冊已變更，等待重新登入".into();
+                        });
+                        return Ok(registration);
+                    }
+                    self.commit(registration.identity.clone())?;
                     self.initialized = true;
                     crate::account::reporting::update(|s| {
                         s.device_id = response.device_id.clone();
@@ -336,7 +383,7 @@ impl Initializer {
                         s.registered_at = Some(chrono::Utc::now().timestamp());
                     });
                     self.errors = 0; // 3CA3D0/3CA3C0.
-                    Ok(self.identity.clone())
+                    Ok(registration)
                 })();
                 if let Err(error) = &result {
                     crate::account::reporting::update(|s| {
@@ -375,7 +422,7 @@ impl Initializer {
         }
     }
 
-    fn finish(&mut self, completion: Completion, result: Result<NativeIdentity>) {
+    fn finish(&mut self, completion: Completion, result: Result<Registration>) {
         self.waiters.push(completion);
         for completion in self.waiters.drain(..) {
             let value = match &result {

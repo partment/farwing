@@ -353,7 +353,10 @@ impl Receiver {
         let parsed = if let Some(p) = position {
             Ok(Some(p.event()))
         } else if json {
-            wire::json(bytes)
+            wire::json(
+                bytes,
+                crate::protocol::peer_platform::LOCAL_ACCOUNT_PLATFORM,
+            )
         } else {
             if bytes.len() > wire::MAX_MESSAGE {
                 return Ok(false);

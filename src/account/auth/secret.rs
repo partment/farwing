@@ -10,6 +10,17 @@ fn failure(error: anyhow::Error) -> Error {
     Error::PlatformFailure(Box::new(std::io::Error::other(error.to_string())))
 }
 impl SecretEntry {
+    #[cfg(all(test, target_os = "macos"))]
+    pub(super) fn mock() -> Self {
+        use keyring_core::api::CredentialStoreApi;
+        let store = keyring_core::mock::Store::new().unwrap();
+        Self {
+            local: Entry {
+                inner: store.build("registration-test", "local", None).unwrap(),
+            },
+            key: String::new(),
+        }
+    }
     pub fn new(service: &str, account: &str) -> Result<Self, Error> {
         Ok(Self {
             local: Entry::new(service, account)?,

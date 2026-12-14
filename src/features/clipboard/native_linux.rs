@@ -1733,7 +1733,7 @@ fn serve(
                 // FileContents。这条要登记任务、还要复用已展开的清单，都得拿得到
                 // `&mut State`，所以从 `LocalSnapshot::data` 挪到了这里，见
                 // `descriptor_blob`。
-                if format.wire.name == "FileGroupDescriptorW" {
+                if format.local == descriptor_format() {
                     return descriptor_blob(state, session);
                 }
                 let data = state.local.data(&format).inspect_err(|error| {
