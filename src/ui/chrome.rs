@@ -339,6 +339,41 @@ pub(crate) fn handle_title_drag(window: &Window, response: &egui::Response) -> b
     }
 }
 
+#[cfg(target_os = "macos")]
+fn appkit_view(window: &Window) -> Option<std::ptr::NonNull<std::ffi::c_void>> {
+    use winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
+    match window.window_handle().ok()?.as_raw() {
+        RawWindowHandle::AppKit(handle) => Some(handle.ns_view),
+        _ => None,
+    }
+}
+
+#[cfg(target_os = "macos")]
+pub(crate) fn register_viewer(window: &Window) {
+    unsafe extern "C" {
+        fn fw_register_viewer(view: *mut std::ffi::c_void);
+    }
+    if let Some(view) = appkit_view(window) {
+        // SAFETY: build_shell runs on the AppKit thread and keeps the window alive.
+        unsafe { fw_register_viewer(view.as_ptr()) };
+    }
+}
+
+pub(crate) fn minimize_window(window: &Window) {
+    #[cfg(target_os = "macos")]
+    if let Some(view) = appkit_view(window) {
+        unsafe extern "C" {
+            fn fw_defer_viewer_minimize(view: *mut std::ffi::c_void, fullscreen: bool) -> bool;
+        }
+        // SAFETY: the caption runs on the AppKit thread, with a live window.
+        if unsafe { fw_defer_viewer_minimize(view.as_ptr(), window.fullscreen().is_some()) } {
+            set_fullscreen(window, None);
+            return;
+        }
+    }
+    window.set_minimized(true);
+}
+
 pub(crate) fn window_buttons(ui: &mut egui::Ui, window: &Window) -> bool {
     window_buttons_impl(ui, window, true)
 }
@@ -351,7 +386,7 @@ fn window_buttons_impl(ui: &mut egui::Ui, window: &Window, tooltips: bool) -> bo
         if tooltips { "最小化" } else { "" },
     );
     if minimize.clicked() {
-        window.set_minimized(true);
+        minimize_window(window);
     }
     if window
         .enabled_buttons()

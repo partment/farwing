@@ -515,6 +515,8 @@ impl ConnectingWindowsRunner {
         proxy: &EventLoopProxy<UiEvent>,
         generation: u64,
     ) -> Result<(Shell, Duration)> {
+        #[cfg(target_os = "macos")]
+        crate::ui::chrome::register_viewer(window);
         let context = egui::Context::default();
         context.set_embed_viewports(true);
         crate::ui::fonts::install(&context);
@@ -3320,7 +3322,7 @@ impl Player {
         // 和 Windows 的全屏浮条一样：最小化、退出全屏、关闭。
         if caption_button(&mut controls, ViewerCaptionIcon::Minimize, false, "最小化").clicked()
         {
-            window.set_minimized(true);
+            crate::ui::chrome::minimize_window(window);
         }
         if caption_button(&mut controls, ViewerCaptionIcon::Restore, false, "結束全螢幕").clicked()
         {

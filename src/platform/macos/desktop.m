@@ -7,6 +7,7 @@
 #import <QuartzCore/CAMetalLayer.h>
 #import <ServiceManagement/ServiceManagement.h>
 #import <SystemConfiguration/SystemConfiguration.h>
+#import <objc/runtime.h>
 #include <libproc.h>
 #include <stdbool.h>
 
@@ -364,23 +365,132 @@ bool fw_manage_permission(uint32_t kind) {
     }
 }
 
+// Keep the viewer role on the actual NSWindow, including detached displays.
+// winit owns the delegate and its fullscreen state, so observe AppKit instead.
+static char FWViewerKey;
+static NSUInteger FWFocusOrder;
+
+@interface FWViewer : NSObject
+@property(nonatomic) NSUInteger focusOrder;
+@property(nonatomic) BOOL minimizeAfterExit;
+@property(nonatomic) BOOL restoreFullscreen;
+@end
+
+@implementation FWViewer
+- (void)focused:(NSNotification *)note {
+    self.focusOrder = ++FWFocusOrder;
+    // Dock restoration can finish before this window becomes key, or vice versa.
+    [self restoreIfReady:note];
+}
+
+- (void)exitedFullscreen:(NSNotification *)note {
+    if (!self.minimizeAfterExit)
+        return;
+    NSWindow *window = note.object;
+    // Let winit finish restoring the window style and zoom state first.
+    dispatch_async(dispatch_get_main_queue(), ^{
+        if (!self.minimizeAfterExit)
+            return;
+        self.minimizeAfterExit = NO;
+        if (!window.visible || (window.styleMask & NSWindowStyleMaskFullScreen))
+            return;
+        self.restoreFullscreen = YES;
+        [window miniaturize:nil];
+    });
+}
+
+- (void)restoreIfReady:(NSNotification *)note {
+    if (!self.restoreFullscreen)
+        return;
+    NSWindow *window = note.object;
+    dispatch_async(dispatch_get_main_queue(), ^{
+        if (!self.restoreFullscreen || !window.visible || window.miniaturized || !window.keyWindow)
+            return;
+        self.restoreFullscreen = NO;
+        if (!(window.styleMask & NSWindowStyleMaskFullScreen))
+            [window toggleFullScreen:nil];
+    });
+}
+
+- (void)closed:(NSNotification *)note {
+    self.minimizeAfterExit = NO;
+    self.restoreFullscreen = NO;
+    [NSNotificationCenter.defaultCenter removeObserver:self];
+    objc_setAssociatedObject(note.object, &FWViewerKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+}
+@end
+
+void fw_register_viewer(void *view) {
+    NSWindow *window = [(__bridge NSView *)view window];
+    if (!window || objc_getAssociatedObject(window, &FWViewerKey))
+        return;
+    FWViewer *viewer = [FWViewer new];
+    objc_setAssociatedObject(window, &FWViewerKey, viewer, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    if (window.keyWindow)
+        viewer.focusOrder = ++FWFocusOrder;
+    NSNotificationCenter *center = NSNotificationCenter.defaultCenter;
+    [center addObserver:viewer selector:@selector(focused:)
+                   name:NSWindowDidBecomeKeyNotification object:window];
+    [center addObserver:viewer selector:@selector(exitedFullscreen:)
+                   name:NSWindowDidExitFullScreenNotification object:window];
+    [center addObserver:viewer selector:@selector(restoreIfReady:)
+                   name:NSWindowDidDeminiaturizeNotification object:window];
+    [center addObserver:viewer selector:@selector(closed:)
+                   name:NSWindowWillCloseNotification object:window];
+}
+
+bool fw_defer_viewer_minimize(void *view, bool fullscreen) {
+    NSWindow *window = [(__bridge NSView *)view window];
+    FWViewer *viewer = objc_getAssociatedObject(window, &FWViewerKey);
+    if (!viewer || (!fullscreen && !viewer.minimizeAfterExit))
+        return false;
+    viewer.minimizeAfterExit = YES;
+    return true;
+}
+
+static NSWindow *fw_reopen_viewer(void) {
+    NSWindow *preferred = nil;
+    NSUInteger order = 0;
+    for (NSWindow *window in NSApp.windows) {
+        FWViewer *viewer = objc_getAssociatedObject(window, &FWViewerKey);
+        if (!viewer || !(window.visible || window.miniaturized || NSApp.hidden))
+            continue;
+        if (!preferred || viewer.focusOrder > order) {
+            preferred = window;
+            order = viewer.focusOrder;
+        }
+    }
+    return preferred;
+}
+
 typedef void (*FWTrayCallback)(bool);
 @interface FWTray : NSObject
 @property(nonatomic, strong) NSStatusItem *item;
 @property(nonatomic) FWTrayCallback callback;
 @end
 @implementation FWTray
-// Dock clicks and reopening the bundle from Finder must go through the
-// same winit request as the menu bar, even when a notice is still visible.
-- (void)showMain {
+- (void)activate {
+    if (NSApp.hidden)
+        [NSApp unhide:nil];
     if (@available(macOS 14.0, *))
         [NSApp activate];
     else
         [NSApp activateIgnoringOtherApps:YES];
+}
+- (void)showMain {
+    [self activate];
     self.callback(false);
 }
 - (void)reopen:(NSAppleEventDescriptor *)event withReplyEvent:(NSAppleEventDescriptor *)reply {
-    [self showMain];
+    NSWindow *viewer = fw_reopen_viewer();
+    if (!viewer) {
+        [self showMain];
+        return;
+    }
+    [self activate];
+    if (viewer.miniaturized)
+        [viewer deminiaturize:nil];
+    [viewer makeKeyAndOrderFront:nil];
 }
 - (void)select:(NSMenuItem *)sender {
     if (sender.tag == 0 || sender.tag == 3) {
