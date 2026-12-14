@@ -605,7 +605,7 @@ impl Engine {
             Event::Absolute { screen, x, y } => self.absolute(screen, x, y)?,
             #[cfg(target_os = "macos")]
             Event::Wheel { x, y } => {
-                let (dx, dy) = self.wheel.points(x, y, self.last_input);
+                let (dx, dy) = self.wheel.points(x, y);
                 self.injector.scroll(dx, dy)?;
             }
             #[cfg(target_os = "linux")]

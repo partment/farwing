@@ -157,49 +157,32 @@ pub(crate) struct Wheel {
 }
 
 impl Wheel {
-    pub fn points(&mut self, x: i32, y: i32, now: Instant) -> (i32, i32) {
+    pub fn points(&mut self, x: i32, y: i32) -> (i32, i32) {
         // Positive horizontal wheel motion is right on Windows, left in Quartz.
-        (-self.x.points(x, now), self.y.points(y, now))
+        (-self.x.points(x), self.y.points(y))
     }
 }
 
 #[derive(Default)]
 struct ScrollAxis {
-    last: Option<Instant>,
-    direction: i32,
-    recent: f64,
-    fraction: f64,
+    remainder: i32,
 }
 
 impl ScrollAxis {
-    fn points(&mut self, delta: i32, now: Instant) -> i32 {
-        const NOTCH: f64 = 120.0;
-        const SLOW: f64 = 48.0;
-        const FAST: f64 = 12.0;
-        const RECOVERY_SECONDS: f64 = 0.150;
+    fn points(&mut self, delta: i32) -> i32 {
+        // Map one notch to 60 points regardless of packet timing or batching.
+        const UNITS_PER_POINT: i32 = 2;
+        const MAX_DELTA: i32 = 8 * 120;
 
         if delta == 0 {
             return 0;
         }
-        if self.direction != delta.signum() {
-            self.direction = delta.signum();
-            self.fraction = 0.0;
-            self.recent = 0.0;
+        if delta.signum() != self.remainder.signum() {
+            self.remainder = 0;
         }
-        // Give the first notch its full travel, then taper the distance per
-        // notch during a burst. Refill by elapsed time, never by packet count.
-        if let Some(last) = self.last.replace(now) {
-            let elapsed = now.saturating_duration_since(last).as_secs_f64();
-            self.recent = (self.recent - elapsed / RECOVERY_SECONDS).max(0.0);
-        }
-        // Bound malformed deltas before they can fling a whole document.
-        let notches = (f64::from(delta.unsigned_abs()) / NOTCH).min(8.0);
-        let slow = notches.min(1.0 - self.recent);
-        self.recent += slow;
-        let distance = self.fraction + notches * FAST + slow * (SLOW - FAST);
-        let whole = distance.round();
-        self.fraction = distance - whole;
-        self.direction * whole as i32
+        let units = delta.clamp(-MAX_DELTA, MAX_DELTA) + self.remainder;
+        self.remainder = units % UNITS_PER_POINT;
+        units / UNITS_PER_POINT
     }
 }
 
@@ -371,39 +354,31 @@ mod tests {
     use super::*;
     #[test]
     fn wheel_preserves_fine_motion_and_both_axes() {
-        let now = Instant::now();
         let mut wheel = Wheel::default();
-        assert_eq!(wheel.points(30, -60, now), (-12, -24));
-        assert_eq!(wheel.points(0, -60, now), (0, -24));
-        assert_eq!(wheel.points(-120, 120, now), (48, 48));
-        let mut fine = Wheel::default();
-        let distance: i32 = (0..120).map(|_| fine.points(0, 1, now).1).sum();
-        assert_eq!(distance, 48);
-        assert_eq!(fine.points(0, 0, now), (0, 0));
+        assert_eq!(wheel.points(30, -60), (-15, -30));
+        assert_eq!(wheel.points(1, -1), (0, 0));
+        assert_eq!(wheel.points(0, 0), (0, 0));
+        assert_eq!(wheel.points(1, 0), (-1, 0));
+        assert_eq!(wheel.points(0, -1), (0, -1));
+        // Reversing must discard any leftover fraction on that axis only.
+        assert_eq!(wheel.points(1, -1), (0, 0));
+        assert_eq!(wheel.points(-120, -1), (60, -1));
+        assert_eq!(wheel.points(0, 120), (0, 60));
     }
 
     #[test]
-    fn wheel_tapers_fast_turns_without_delaying_or_replaying_motion() {
-        use std::time::Duration;
-        let start = Instant::now();
-        let step = |ms| start + Duration::from_millis(ms);
+    fn wheel_keeps_full_travel_during_bursts_and_across_packet_sizes() {
         let mut wheel = Wheel::default();
-        assert_eq!(wheel.points(0, 120, start), (0, 48));
-        assert_eq!(wheel.points(0, 120, step(50)), (0, 24));
-        assert_eq!(wheel.points(0, 120, step(150)), (0, 36));
-        assert_eq!(wheel.points(0, 120, step(300)), (0, 48));
-        assert_eq!(wheel.points(0, -120, step(301)), (0, -48));
-        assert_eq!(wheel.points(0, 0, step(302)), (0, 0));
-        // The same turn can arrive in one large message or many small ones.
-        for units in [1, 8, 15, 30, 40, 60, 120, 240, 480] {
-            let mut split = Wheel::default();
-            let total: i32 = (0..480 / units)
-                .map(|_| split.points(units, 0, start).0)
-                .sum();
-            assert_eq!(total, -84);
+        for _ in 0..20 {
+            assert_eq!(wheel.points(0, 120), (0, 60));
         }
-        let mut extreme = Wheel::default();
-        assert_eq!(extreme.points(i32::MIN, i32::MAX, start), (132, 132));
+        assert_eq!(wheel.points(0, 0), (0, 0));
+        for units in [1, 3, 8, 15, 30, 40, 60, 120, 240, 480] {
+            let mut split = Wheel::default();
+            let total: i32 = (0..480 / units).map(|_| split.points(units, 0).0).sum();
+            assert_eq!(total, -240);
+        }
+        assert_eq!(wheel.points(i32::MIN, i32::MAX), (480, 480));
     }
 
     #[test]
