@@ -134,10 +134,14 @@ pub(super) fn open_directory(directory: &Path) -> Result<()> {
     }
     #[cfg(not(windows))]
     {
-        let status = std::process::Command::new("xdg-open")
+        #[cfg(target_os = "macos")]
+        let opener = "/usr/bin/open";
+        #[cfg(not(target_os = "macos"))]
+        let opener = "xdg-open";
+        let status = std::process::Command::new(opener)
             .arg(directory)
             .status()
-            .context("启动 xdg-open")?;
+            .context("無法開啟資料夾")?;
         if !status.success() {
             bail!("打开日志文件夹失败（{status}）");
         }

@@ -46,6 +46,7 @@ enum Page {
     Settings,
     Diagnostics,
     Shortcuts,
+    Notifications,
     Logs,
     Plugins,
     TerminalSessions,
@@ -63,6 +64,7 @@ impl Page {
             Self::Settings => "连接设置",
             Self::Diagnostics => "本机诊断",
             Self::Shortcuts => "快捷键设置",
+            Self::Notifications => "通知設定",
             Self::Logs => "日志设置",
             Self::Plugins => "插件管理",
             Self::TerminalSessions => "终端会话",
@@ -173,6 +175,7 @@ enum Icon {
     Logs,
     Plugins,
     Keyboard,
+    Bell,
     Diagnostics,
     Terminal,
 }
@@ -200,6 +203,25 @@ fn paint_icon(p: &egui::Painter, rect: egui::Rect, icon: Icon, color: Color32) {
             ));
         }
         Icon::Keyboard => crate::ui::controls::paint_keyboard(p, rect, color),
+        Icon::Bell => {
+            p.add(egui::Shape::closed_line(
+                vec![
+                    q(-8., 5.),
+                    q(-6., 1.),
+                    q(-6., -2.),
+                    q(-5., -5.),
+                    q(-2., -7.),
+                    q(2., -7.),
+                    q(5., -5.),
+                    q(6., -2.),
+                    q(6., 1.),
+                    q(8., 5.),
+                ],
+                s,
+            ));
+            p.line_segment([q(0., -9.), q(0., -7.)], s);
+            p.line_segment([q(-1.5, 8.), q(1.5, 8.)], s);
+        }
         Icon::Terminal => {
             p.rect_stroke(
                 egui::Rect::from_center_size(c, vec2(18.0, 14.0)),
@@ -695,6 +717,8 @@ impl DeviceCenterApp {
                     self.diagnostics_page(ui);
                 } else if self.center_ui.page == Page::Shortcuts {
                     self.shortcuts_page(ui);
+                } else if self.center_ui.page == Page::Notifications {
+                    self.notifications_page(ui);
                 } else if self.center_ui.page == Page::Logs {
                     self.logs_page(ui);
                 } else if self.center_ui.page == Page::Plugins {
@@ -855,130 +879,12 @@ impl DeviceCenterApp {
                     title_color,
                 );
                 ui.add_space(24.0);
-                let count = self
-                    .devices
-                    .as_ref()
-                    .map(|list| {
-                        list.my_binded_devices
-                            .iter()
-                            .filter(|d| self.show_in_watching_list(d))
-                            .count()
-                    })
-                    .unwrap_or_default();
-                if nav_item(
-                    ui,
-                    Icon::Monitor,
-                    "我的设备",
-                    Some(count),
-                    self.center_ui.page == Page::Mine
-                        || (self.center_ui.page == Page::DeviceDetails
-                            && self.center_ui.detail_parent == Page::Mine),
-                ) {
-                    self.center_ui.page = Page::Mine;
-                }
-                if nav_item(
-                    ui,
-                    Icon::Monitor,
-                    "全部设备",
-                    self.catalog.as_ref().map(|c| c.groups.entries().count()),
-                    self.center_ui.page == Page::Management
-                        || (self.center_ui.page == Page::DeviceDetails
-                            && self.center_ui.detail_parent == Page::Management),
-                ) {
-                    self.center_ui.page = Page::Management;
-                }
-                let terminals = crate::features::host::terminal::running();
-                ui.add_space(14.0);
-                ui.label(RichText::new("本机被控").small().color(MUTED));
-                if nav_item(
-                    ui,
-                    Icon::Terminal,
-                    "终端会话",
-                    (terminals > 0).then_some(terminals),
-                    self.center_ui.page == Page::TerminalSessions,
-                ) {
-                    self.center_ui.page = Page::TerminalSessions;
-                }
-                ui.add_space(14.0);
-                ui.label(RichText::new("远程协助").small().color(MUTED));
-                if nav_item(
-                    ui,
-                    Icon::Assist,
-                    "开始协助",
-                    None,
-                    self.center_ui.page == Page::Assist,
-                ) {
-                    self.center_ui.page = Page::Assist;
-                    self.request_assist_refresh();
-                }
-                if nav_item(
-                    ui,
-                    Icon::Star,
-                    "收藏设备",
-                    self.assist.lists.as_ref().map(|l| l.favorites.len()),
-                    self.center_ui.page == Page::Favorites,
-                ) {
-                    self.center_ui.page = Page::Favorites;
-                    self.request_assist_refresh();
-                }
-                ui.add_space(14.0);
-                ui.separator();
-                ui.add_space(8.0);
-                if nav_item(
-                    ui,
-                    Icon::Settings,
-                    Page::Settings.title(),
-                    None,
-                    self.center_ui.page == Page::Settings,
-                ) {
-                    self.center_ui.page = Page::Settings;
-                }
-                if nav_item(
-                    ui,
-                    Icon::Keyboard,
-                    "快捷键设置",
-                    None,
-                    self.center_ui.page == Page::Shortcuts,
-                ) {
-                    self.center_ui.page = Page::Shortcuts;
-                }
-                if nav_item(
-                    ui,
-                    Icon::Plugins,
-                    "插件管理",
-                    None,
-                    self.center_ui.page == Page::Plugins,
-                ) {
-                    self.center_ui.page = Page::Plugins;
-                }
-                if nav_item(
-                    ui,
-                    Icon::Logs,
-                    "日志设置",
-                    None,
-                    self.center_ui.page == Page::Logs,
-                ) {
-                    self.center_ui.page = Page::Logs;
-                }
-                if nav_item(
-                    ui,
-                    Icon::Diagnostics,
-                    "本机诊断",
-                    None,
-                    self.center_ui.page == Page::Diagnostics,
-                ) {
-                    self.center_ui.page = Page::Diagnostics;
-                }
-                if nav_item(
-                    ui,
-                    Icon::Info,
-                    "关于",
-                    None,
-                    self.center_ui.page == Page::About,
-                ) {
-                    self.center_ui.page = Page::About;
-                    self.center_ui.legal_document = None;
-                }
+                let footer = if cfg!(windows) { 130.0 } else { 92.0 };
+                egui::ScrollArea::vertical()
+                    .id_salt("device-center-nav")
+                    .auto_shrink([false, true])
+                    .max_height((ui.available_height() - footer).max(theme::NAV_HEIGHT))
+                    .show(ui, |ui| self.navigation_items(ui));
                 ui.with_layout(egui::Layout::bottom_up(Align::Min), |ui| {
                     self.draw_account_footer(ui);
                     ui.add_space(8.0);
@@ -992,6 +898,144 @@ impl DeviceCenterApp {
                     }
                 });
             });
+    }
+
+    fn navigation_items(&mut self, ui: &mut egui::Ui) {
+        // Keep the account controls reachable on smaller windows.
+        ui.spacing_mut().item_spacing.y = 3.0;
+        let count = self
+            .devices
+            .as_ref()
+            .map(|list| {
+                list.my_binded_devices
+                    .iter()
+                    .filter(|d| self.show_in_watching_list(d))
+                    .count()
+            })
+            .unwrap_or_default();
+        if nav_item(
+            ui,
+            Icon::Monitor,
+            "我的设备",
+            Some(count),
+            self.center_ui.page == Page::Mine
+                || (self.center_ui.page == Page::DeviceDetails
+                    && self.center_ui.detail_parent == Page::Mine),
+        ) {
+            self.center_ui.page = Page::Mine;
+        }
+        if nav_item(
+            ui,
+            Icon::Monitor,
+            "全部设备",
+            self.catalog.as_ref().map(|c| c.groups.entries().count()),
+            self.center_ui.page == Page::Management
+                || (self.center_ui.page == Page::DeviceDetails
+                    && self.center_ui.detail_parent == Page::Management),
+        ) {
+            self.center_ui.page = Page::Management;
+        }
+        let terminals = crate::features::host::terminal::running();
+        ui.add_space(14.0);
+        ui.label(RichText::new("本机被控").small().color(MUTED));
+        if nav_item(
+            ui,
+            Icon::Terminal,
+            "终端会话",
+            (terminals > 0).then_some(terminals),
+            self.center_ui.page == Page::TerminalSessions,
+        ) {
+            self.center_ui.page = Page::TerminalSessions;
+        }
+        ui.add_space(14.0);
+        ui.label(RichText::new("远程协助").small().color(MUTED));
+        if nav_item(
+            ui,
+            Icon::Assist,
+            "开始协助",
+            None,
+            self.center_ui.page == Page::Assist,
+        ) {
+            self.center_ui.page = Page::Assist;
+            self.request_assist_refresh();
+        }
+        if nav_item(
+            ui,
+            Icon::Star,
+            "收藏设备",
+            self.assist.lists.as_ref().map(|l| l.favorites.len()),
+            self.center_ui.page == Page::Favorites,
+        ) {
+            self.center_ui.page = Page::Favorites;
+            self.request_assist_refresh();
+        }
+        ui.add_space(14.0);
+        ui.separator();
+        ui.add_space(8.0);
+        if nav_item(
+            ui,
+            Icon::Settings,
+            Page::Settings.title(),
+            None,
+            self.center_ui.page == Page::Settings,
+        ) {
+            self.center_ui.page = Page::Settings;
+        }
+        if nav_item(
+            ui,
+            Icon::Keyboard,
+            Page::Shortcuts.title(),
+            None,
+            self.center_ui.page == Page::Shortcuts,
+        ) {
+            self.center_ui.page = Page::Shortcuts;
+        }
+        if nav_item(
+            ui,
+            Icon::Bell,
+            Page::Notifications.title(),
+            None,
+            self.center_ui.page == Page::Notifications,
+        ) {
+            self.center_ui.page = Page::Notifications;
+        }
+        if nav_item(
+            ui,
+            Icon::Plugins,
+            "插件管理",
+            None,
+            self.center_ui.page == Page::Plugins,
+        ) {
+            self.center_ui.page = Page::Plugins;
+        }
+        if nav_item(
+            ui,
+            Icon::Logs,
+            "日志设置",
+            None,
+            self.center_ui.page == Page::Logs,
+        ) {
+            self.center_ui.page = Page::Logs;
+        }
+        if nav_item(
+            ui,
+            Icon::Diagnostics,
+            "本机诊断",
+            None,
+            self.center_ui.page == Page::Diagnostics,
+        ) {
+            self.center_ui.page = Page::Diagnostics;
+        }
+        if nav_item(
+            ui,
+            Icon::Info,
+            "关于",
+            None,
+            self.center_ui.page == Page::About,
+        ) {
+            self.center_ui.page = Page::About;
+            self.center_ui.legal_document = None;
+        }
     }
 
     fn draw_account_footer(&mut self, ui: &mut egui::Ui) {
@@ -1379,7 +1423,11 @@ impl DeviceCenterApp {
     }
 
     fn shortcuts_page(&mut self, ui: &mut egui::Ui) {
-        ui.label(RichText::new("快捷键设置").size(theme::TITLE).strong());
+        ui.label(
+            RichText::new(Page::Shortcuts.title())
+                .size(theme::TITLE)
+                .strong(),
+        );
         ui.add_space(18.0);
         crate::ui::controls::page_scroll("center-shortcuts-scroll").show(ui, |ui| {
             self.center_ui.shortcuts.draw(ui);
@@ -1402,7 +1450,6 @@ impl DeviceCenterApp {
             self.startup_settings(ui);
             self.host_settings(ui);
             self.device_card_settings(ui);
-            self.notification_settings(ui);
             section(ui, "本机作为主控");
             form_row(
                 ui,
@@ -1993,7 +2040,7 @@ impl DeviceCenterApp {
                     ui.add_space(20.0);
                     if self.host.as_ref().is_some_and(|h| h.is_guest()) {
                         self.host_assist_controls(ui);
-                        self.notification_settings(ui);
+                        self.notification_delivery(ui);
                         if let Some(host) = &self.host {
                             let status = host.status();
                             ui.add_space(12.0);

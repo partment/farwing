@@ -20,15 +20,17 @@ pub(crate) enum Mode {
     Both,
 }
 impl Mode {
+    #[cfg(not(target_os = "macos"))]
     pub const ALL: [Self; 3] = [Self::Gui, Self::Windows, Self::Both];
+    #[cfg(not(target_os = "macos"))]
     pub fn label(self) -> &'static str {
         match self {
-            Self::Gui => "程序浮窗",
+            Self::Gui => "程式內通知",
             // The variant keeps its stored name; Linux delivers it through
             // the desktop's notification service.
             Self::Windows if cfg!(windows) => "Windows 通知",
-            Self::Windows => "系统通知",
-            Self::Both => "两者同时",
+            Self::Windows => "系統通知",
+            Self::Both => "程式內與系統通知",
         }
     }
     fn gui(self) -> bool {
@@ -36,6 +38,66 @@ impl Mode {
     }
     fn windows(self) -> bool {
         self != Self::Gui
+    }
+}
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Kind {
+    Confirmation,
+    Attempt,
+    Desktop,
+    Terminal,
+    Ended,
+    Feedback,
+    Progress,
+    Complete,
+    Problem,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
+pub(super) struct Settings {
+    pub mode: Mode,
+    pub enabled: bool,
+    pub attempt: bool,
+    pub desktop: bool,
+    pub terminal: bool,
+    pub ended: bool,
+    pub feedback: bool,
+    pub progress: bool,
+    pub complete: bool,
+    pub problem: bool,
+}
+impl Default for Settings {
+    fn default() -> Self {
+        Self {
+            mode: Mode::Gui,
+            enabled: true,
+            attempt: true,
+            desktop: true,
+            terminal: true,
+            ended: true,
+            feedback: true,
+            progress: true,
+            complete: true,
+            problem: true,
+        }
+    }
+}
+impl Settings {
+    fn allows(self, kind: Kind) -> bool {
+        // Approval is interactive and must stay reachable when notices are off.
+        match kind {
+            Kind::Confirmation => true,
+            _ if !self.enabled => false,
+            Kind::Attempt => self.attempt,
+            Kind::Desktop => self.desktop,
+            Kind::Terminal => self.terminal,
+            Kind::Ended => self.ended,
+            Kind::Feedback => self.feedback,
+            Kind::Progress => self.progress,
+            Kind::Complete => self.complete,
+            Kind::Problem => self.problem,
+        }
     }
 }
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -52,7 +114,7 @@ pub(crate) struct Card {
     pub body: String,
     pub detail: String,
     pub expires_at: i64,
-    pub confirmation: bool,
+    kind: Kind,
     pub busy: bool,
     pub connected: bool,
     /// The connection is a terminal, not a screen; see `ConnectionInfo`.
@@ -82,21 +144,24 @@ pub(crate) struct CardAction {
     pub enabled: bool,
 }
 impl Card {
+    pub(crate) fn confirmation(&self) -> bool {
+        self.kind == Kind::Confirmation
+    }
     pub fn actions(&self) -> Vec<CardAction> {
-        if self.confirmation {
+        if self.confirmation() {
             let enabled = !self.busy && self.expires_at > chrono::Utc::now().timestamp();
             return vec![
                 CardAction {
-                    label: "拒绝",
+                    label: "拒絕",
                     verb: Verb::Reject,
                     kind: ButtonKind::Normal,
                     enabled,
                 },
                 CardAction {
                     label: if self.busy {
-                        "正在提交"
+                        "正在傳送"
                     } else {
-                        "允许本次"
+                        "允許這次"
                     },
                     verb: Verb::Allow,
                     kind: ButtonKind::Primary,
@@ -105,7 +170,7 @@ impl Card {
             ];
         }
         let (label, verb) = if self.transfer.as_ref().is_some_and(|t| t.folder.is_some()) {
-            ("打开文件夹", Verb::OpenFolder)
+            ("開啟資料夾", Verb::OpenFolder)
         } else {
             (
                 if self.expires_at == 0 {
@@ -124,7 +189,7 @@ impl Card {
         }];
         if self.disconnect.is_some() {
             actions.push(CardAction {
-                label: "断开连接",
+                label: "中斷連線",
                 verb: Verb::Disconnect,
                 kind: ButtonKind::Danger,
                 enabled: true,
@@ -144,13 +209,13 @@ impl Action {
     pub(crate) fn parse(uri: &str) -> anyhow::Result<Self> {
         let s = uri
             .strip_prefix(SCHEME)
-            .ok_or_else(|| anyhow::anyhow!("通知地址无效"))?;
+            .ok_or_else(|| anyhow::anyhow!("通知位址無效"))?;
         let (verb, ticket) = s
             .split_once('/')
-            .ok_or_else(|| anyhow::anyhow!("通知参数无效"))?;
+            .ok_or_else(|| anyhow::anyhow!("通知參數無效"))?;
         anyhow::ensure!(
             ticket.len() == 32 && ticket.bytes().all(|c| c.is_ascii_hexdigit()),
-            "通知标识无效"
+            "通知識別碼無效"
         );
         let verb = match verb {
             "allow" => Verb::Allow,
@@ -158,7 +223,7 @@ impl Action {
             "open" => Verb::Open,
             "folder" => Verb::OpenFolder,
             "disconnect" => Verb::Disconnect,
-            _ => anyhow::bail!("不支持的通知操作"),
+            _ => anyhow::bail!("不支援的通知操作"),
         };
         Ok(Self {
             ticket: ticket.into(),
@@ -217,7 +282,8 @@ impl EndNotices {
     }
 }
 pub(super) struct Center {
-    pub mode: Mode,
+    pub settings: Settings,
+    loaded: bool,
     pub error: Option<String>,
     events: mpsc::Receiver<Action>,
     sender: mpsc::Sender<Action>,
@@ -230,7 +296,7 @@ pub(super) struct Center {
     alive: Arc<AtomicBool>,
     opening: Arc<AtomicBool>,
     generation: u64,
-    mode_revision: u64,
+    settings_revision: u64,
     claimed: HashSet<String>,
     preview: HashSet<String>,
     feedback: Option<(String, i64)>,
@@ -252,7 +318,8 @@ impl Center {
         let (sender, events) = mpsc::channel();
         crate::platform::notifications::set_activation_sink(Some(sender.clone()));
         Self {
-            mode: Mode::Gui,
+            settings: Settings::default(),
+            loaded: false,
             error: None,
             worker: worker::Worker::new(ctx.clone()),
             sender,
@@ -265,7 +332,7 @@ impl Center {
             alive: Default::default(),
             opening: Default::default(),
             generation: 0,
-            mode_revision: 0,
+            settings_revision: 0,
             claimed: HashSet::new(),
             preview: HashSet::new(),
             feedback: None,
@@ -274,12 +341,12 @@ impl Center {
             last_source: None,
         }
     }
-    pub fn set_mode(&mut self, mode: Mode) {
-        self.mode = mode;
+    pub fn set_settings(&mut self, settings: Settings) {
+        self.settings = settings;
         self.error = None;
         self.preview.clear();
-        self.mode_revision = self.mode_revision.wrapping_add(1);
-        self.worker.set_mode(mode, self.mode_revision);
+        self.settings_revision = self.settings_revision.wrapping_add(1);
+        self.worker.set_settings(settings, self.settings_revision);
     }
     pub fn reopen(&mut self) {
         self.dismissed.clear();
@@ -324,9 +391,10 @@ impl Center {
     ) {
         for event in self.worker.events.try_iter() {
             match event {
-                worker::Event::Mode(mode, revision) => {
-                    if revision == self.mode_revision {
-                        self.mode = mode;
+                worker::Event::Settings(settings, revision) => {
+                    self.loaded = true;
+                    if revision == self.settings_revision {
+                        self.settings = settings;
                     }
                 }
                 worker::Event::Error(error) => self.error = error,
@@ -380,15 +448,15 @@ impl Center {
                     Card {
                         disconnect: None,
                         ticket: String::new(),
-                        title: "远程协助请求".into(),
+                        title: "遠端協助請求".into(),
                         body: clean(&p.name),
                         detail: if p.responding {
-                            "正在提交处理结果…".into()
+                            "正在傳送回覆…".into()
                         } else {
-                            "请求查看画面并控制键鼠，本次允许后免输验证码。".into()
+                            "請求查看畫面並控制鍵盤與滑鼠，這次允許後免輸驗證碼。".into()
                         },
                         expires_at: p.expires_at,
-                        confirmation: true,
+                        kind: Kind::Confirmation,
                         busy: p.responding,
                         connected: false,
                         terminal: false,
@@ -403,15 +471,15 @@ impl Center {
                     Card {
                         disconnect: None,
                         ticket: String::new(),
-                        title: "收到远程连接尝试".into(),
-                        body: "对方正在申请连接这台电脑。".into(),
+                        title: "收到遠端連線嘗試".into(),
+                        body: "對方正在申請連線這台電腦。".into(),
                         detail: if a.verifying {
-                            "正在校验验证码，尚未建立控制会话。".into()
+                            "正在核對驗證碼，尚未建立控制工作階段。".into()
                         } else {
-                            "等待对方继续连接，当前尚未获得控制权限。".into()
+                            "等待對方繼續連線，目前尚未取得控制權限。".into()
                         },
                         expires_at: a.expires_at,
-                        confirmation: false,
+                        kind: Kind::Attempt,
                         busy: false,
                         connected: false,
                         terminal: false,
@@ -436,22 +504,25 @@ impl Center {
                     .as_ref()
                     .is_some_and(|c| c.observation_lost)
                 {
-                    "正在确认被控状态"
+                    "正在確認被控狀態"
                 } else if status.connected && local_terminal {
-                    "对方接入了你本机的终端会话"
+                    "對方連入了你本機的終端機工作階段"
                 } else if status.connected && terminal {
-                    "正在被远程访问终端"
+                    "有人正在使用本機終端機"
                 } else if status.connected {
-                    "正在被远程访问"
+                    "有人正在遠端控制本機"
                 } else {
-                    "远程连接暂时中断"
+                    "遠端連線暫時中斷"
                 };
                 // A terminal is not a screen being watched: say what the
                 // other side can do, next to how long it has been connected.
                 let detail = if local_terminal {
-                    format!("对方能看到并操作你在本机打开的终端 · {}", caption.duration)
+                    format!(
+                        "對方能看到並操作你在本機開啟的終端機 · {}",
+                        caption.duration
+                    )
                 } else if terminal {
-                    format!("终端访问，对方可在本机执行命令 · {}", caption.duration)
+                    format!("終端機存取，對方可在本機執行指令 · {}", caption.duration)
                 } else {
                     caption.duration
                 };
@@ -472,7 +543,11 @@ impl Center {
                         body: clean(&caption.source),
                         detail,
                         expires_at: 0,
-                        confirmation: false,
+                        kind: if terminal {
+                            Kind::Terminal
+                        } else {
+                            Kind::Desktop
+                        },
                         busy: false,
                         connected: status.connected,
                         terminal,
@@ -500,11 +575,11 @@ impl Center {
                 Card {
                     disconnect: None,
                     ticket: String::new(),
-                    title: "远程协助提示".into(),
+                    title: "遠端協助通知".into(),
                     body: clean(error),
-                    detail: "请查看当前请求状态。".into(),
+                    detail: "請查看目前請求狀態。".into(),
                     expires_at: *until,
-                    confirmation: false,
+                    kind: Kind::Feedback,
                     busy: false,
                     connected: false,
                     terminal: false,
@@ -514,6 +589,11 @@ impl Center {
                 None,
             ));
         }
+        // Filter before issuing action tickets so a muted card cannot be
+        // delivered by either surface, even via a stale activation URI.
+        items.retain(|(_, card, _)| {
+            (self.loaded || card.confirmation()) && self.settings.allows(card.kind)
+        });
         let valid: HashSet<_> = items.iter().map(|(key, _, _)| key.clone()).collect();
         self.keys.retain(|key, _| valid.contains(key));
         let mut cards = Vec::new();
@@ -526,8 +606,8 @@ impl Center {
                 .clone();
             card.ticket = ticket.clone();
             card.busy |= self.claimed.contains(&ticket);
-            if card.confirmation && card.busy {
-                card.detail = "正在提交处理结果…".into();
+            if card.confirmation() && card.busy {
+                card.detail = "正在傳送回覆…".into();
             }
             targets.insert(
                 ticket,
@@ -549,7 +629,7 @@ impl Center {
             .cards
             .iter()
             .filter(|c| {
-                (self.mode.gui() || self.preview.contains(&c.ticket))
+                (self.settings.mode.gui() || self.preview.contains(&c.ticket))
                     && !self.dismissed.contains(&c.ticket)
             })
             .cloned()
@@ -569,7 +649,7 @@ impl Center {
                     key: "remote-access-notifications".into(),
                     config: crate::ui::WindowConfig {
                         viewport: egui::ViewportBuilder::default()
-                            .with_title("OpenUUYC · 远程访问")
+                            .with_title("OpenUUYC · 遠端存取")
                             .with_inner_size([theme::NOTIFICATION_WIDTH, 220.])
                             .with_resizable(false)
                             .with_active(false)
@@ -715,7 +795,7 @@ impl DeviceCenterApp {
                     self.catalog.as_ref(),
                 )
                 .map(|c| c.source)
-                .unwrap_or_else(|| "远程设备".into());
+                .unwrap_or_else(|| "遠端裝置".into());
                 EndNotice {
                     id: end.id,
                     peer,
@@ -723,18 +803,18 @@ impl DeviceCenterApp {
                         disconnect: None,
                         ticket: String::new(),
                         title: if terminal {
-                            "终端连接已结束"
+                            "終端機連線已結束"
                         } else {
-                            "远程连接已结束"
+                            "遠端連線已結束"
                         }
                         .into(),
                         body: clean(&source),
                         detail: format!(
-                            "本次连接 {}",
+                            "這次連線 {}",
                             super::controlled_caption::duration(seconds)
                         ),
                         expires_at: end.ended_at.saturating_add(10),
-                        confirmation: false,
+                        kind: Kind::Ended,
                         busy: false,
                         connected: false,
                         terminal: false,
@@ -787,11 +867,96 @@ impl DeviceCenterApp {
                             })
                             .is_err()
                         {
-                            self.notifications.error = Some("协助后台已停止".into());
+                            self.notifications.error = Some("遠端協助服務已停止".into());
                         }
                     }
                 }
             }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Kind, Mode, Settings, worker};
+
+    #[test]
+    fn settings_keep_legacy_delivery_and_default_to_visible() {
+        for original in [Mode::Gui, Mode::Windows, Mode::Both] {
+            let settings = worker::decode(&serde_json::to_vec(&original).unwrap()).unwrap();
+            let mode = if cfg!(target_os = "macos") {
+                Mode::Gui
+            } else {
+                original
+            };
+            assert_eq!(
+                settings,
+                Settings {
+                    mode,
+                    ..Default::default()
+                }
+            );
+        }
+        let partial = worker::decode(br#"{"progress":false}"#).unwrap();
+        assert!(!partial.allows(Kind::Progress));
+        assert!(partial.allows(Kind::Complete));
+        assert!(partial.allows(Kind::Problem));
+        assert!(worker::decode(b"invalid").is_err());
+    }
+
+    #[test]
+    fn transfer_statuses_follow_their_own_switches() {
+        use crate::features::file_transfer::host::notices::*;
+        for (state, kind) in [
+            (RUNNING, Kind::Progress),
+            (COMPLETE, Kind::Complete),
+            (FAILED, Kind::Problem),
+            (PAUSED, Kind::Problem),
+            (CANCELLED, Kind::Problem),
+            (INTERRUPTED, Kind::Problem),
+        ] {
+            let notices = vec![Notice {
+                state,
+                updated: 42,
+                ..Default::default()
+            }];
+            let cards = super::files::cards(notices, 43);
+            assert_eq!(cards[0].1.kind, kind);
+        }
+    }
+
+    #[test]
+    fn notification_filters_are_independent_and_never_hide_approval() {
+        let categories = [
+            Kind::Attempt,
+            Kind::Desktop,
+            Kind::Terminal,
+            Kind::Ended,
+            Kind::Feedback,
+            Kind::Progress,
+            Kind::Complete,
+            Kind::Problem,
+        ];
+        for (index, name) in [
+            "attempt", "desktop", "terminal", "ended", "feedback", "progress", "complete",
+            "problem",
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let mut options = serde_json::to_value(Settings::default()).unwrap();
+            options[name] = false.into();
+            let mut settings = worker::decode(&serde_json::to_vec(&options).unwrap()).unwrap();
+            for (i, kind) in categories.into_iter().enumerate() {
+                assert_eq!(settings.allows(kind), i != index);
+            }
+            settings.enabled = false;
+            assert!(settings.allows(Kind::Confirmation));
+            assert!(categories.into_iter().all(|kind| !settings.allows(kind)));
+            let mut restored = worker::decode(&serde_json::to_vec(&settings).unwrap()).unwrap();
+            assert_eq!(restored, settings);
+            restored.enabled = true;
+            assert!(!restored.allows(categories[index]));
         }
     }
 }

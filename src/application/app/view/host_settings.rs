@@ -1,41 +1,135 @@
+use super::super::notifications::Settings as NotificationSettings;
 use super::*;
 
-impl DeviceCenterApp {
-    pub(super) fn notification_settings(&mut self, ui: &mut egui::Ui) {
-        section(ui, "远程访问通知");
-        let mut mode = self.notifications.mode;
-        form_row(
-            ui,
-            "通知方式",
-            "连接与文件传输状态；Windows 通知受系统通知和勿扰设置影响",
-            |ui| {
-                egui::ComboBox::from_id_salt("remote-notification-mode")
-                    .width(238.)
-                    .selected_text(mode.label())
-                    .show_ui(ui, |ui| {
-                        for item in super::super::notifications::Mode::ALL {
-                            ui.selectable_value(&mut mode, item, item.label());
-                        }
-                    });
-            },
-        );
-        if mode != self.notifications.mode {
-            self.notifications.set_mode(mode);
+fn notification_options(ui: &mut egui::Ui, settings: &mut NotificationSettings) {
+    form_row(
+        ui,
+        "顯示通知",
+        "需由你允許或拒絕的遠端協助請求仍會顯示。",
+        |ui| {
+            crate::ui::controls::switch(ui, &mut settings.enabled);
+        },
+    );
+    ui.add_enabled_ui(settings.enabled, |ui| {
+        section(ui, "遠端連線");
+        for (label, description, value) in [
+            (
+                "有人嘗試連線",
+                "對方正在要求連線，尚未取得控制權。",
+                &mut settings.attempt,
+            ),
+            (
+                "遠端桌面",
+                "有人連上這台電腦或連線暫時中斷。",
+                &mut settings.desktop,
+            ),
+            (
+                "終端機",
+                "有人開啟遠端終端機，或連入本機的終端機。",
+                &mut settings.terminal,
+            ),
+            (
+                "連線結束",
+                "遠端桌面或終端機連線結束時顯示使用時間。",
+                &mut settings.ended,
+            ),
+            (
+                "協助請求處理失敗",
+                "無法傳送你的回覆或處理遠端協助請求。",
+                &mut settings.feedback,
+            ),
+        ] {
+            form_row(ui, label, description, |ui| {
+                crate::ui::controls::switch(ui, value);
+            });
         }
-        if let Some(error) = &self.notifications.error {
-            ui.label(egui::RichText::new(error).color(theme::AMBER));
-            if ui.button("重试通知").clicked() {
-                self.notifications.set_mode(mode);
+        section(ui, "檔案傳輸");
+        for (label, description, value) in [
+            (
+                "傳輸進度",
+                "顯示正在接收或傳送的檔案。",
+                &mut settings.progress,
+            ),
+            (
+                "傳輸完成",
+                "檔案傳輸完成後，可從通知開啟資料夾。",
+                &mut settings.complete,
+            ),
+            (
+                "傳輸中斷",
+                "檔案傳輸暫停、取消、中斷或失敗。",
+                &mut settings.problem,
+            ),
+        ] {
+            form_row(ui, label, description, |ui| {
+                crate::ui::controls::switch(ui, value);
+            });
+        }
+    });
+}
+
+impl DeviceCenterApp {
+    pub(super) fn notifications_page(&mut self, ui: &mut egui::Ui) {
+        ui.label(
+            RichText::new(Page::Notifications.title())
+                .size(theme::TITLE)
+                .strong(),
+        );
+        ui.add_space(18.0);
+        crate::ui::controls::page_scroll("center-notifications-scroll").show(ui, |ui| {
+            self.notification_delivery(ui);
+            let mut settings = self.notifications.settings;
+            notification_options(ui, &mut settings);
+            if settings != self.notifications.settings {
+                self.notifications.set_settings(settings);
+            }
+        });
+    }
+
+    pub(super) fn notification_delivery(&mut self, ui: &mut egui::Ui) {
+        #[cfg(not(target_os = "macos"))]
+        {
+            let mut settings = self.notifications.settings;
+            form_row(
+                ui,
+                "通知方式",
+                "系統通知會依照電腦的通知與勿擾設定顯示。",
+                |ui| {
+                    egui::ComboBox::from_id_salt("remote-notification-mode")
+                        .width(238.)
+                        .selected_text(settings.mode.label())
+                        .show_ui(ui, |ui| {
+                            for item in super::super::notifications::Mode::ALL {
+                                ui.selectable_value(&mut settings.mode, item, item.label());
+                            }
+                        });
+                },
+            );
+            if settings != self.notifications.settings {
+                self.notifications.set_settings(settings);
             }
         }
-        if ui
-            .add_enabled(
-                self.notifications.available(),
-                crate::ui::controls::secondary("查看当前通知"),
-            )
-            .clicked()
-        {
-            self.notifications.reopen();
+        form_row(
+            ui,
+            "目前的通知",
+            "重新顯示仍有效的通知與待確認的請求。",
+            |ui| {
+                if ui
+                    .add_enabled(
+                        self.notifications.available(),
+                        crate::ui::controls::secondary("檢視通知"),
+                    )
+                    .clicked()
+                {
+                    self.notifications.reopen();
+                }
+            },
+        );
+        if let Some(error) = &self.notifications.error {
+            ui.label(egui::RichText::new(error).color(theme::AMBER));
+            if ui.button("再試一次").clicked() {
+                self.notifications.set_settings(self.notifications.settings);
+            }
         }
     }
     pub(super) fn save_host_settings(&mut self) {
@@ -806,4 +900,66 @@ fn terminal_confirmation(ctx: &egui::Context) -> Option<bool> {
         decision = Some(false);
     }
     decision
+}
+
+#[cfg(test)]
+mod notification_tests {
+    use super::*;
+
+    #[test]
+    fn notification_switches_toggle_independently_at_minimum_width() {
+        use egui::{Event, Pos2, Rect};
+        let ctx = egui::Context::default();
+        configure_visuals(&ctx);
+        crate::ui::fonts::install(&ctx);
+        let mut settings = NotificationSettings::default();
+        let draw = |settings: &mut NotificationSettings, events| {
+            let mut output = ctx.run_ui(
+                egui::RawInput {
+                    screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(740., 1024.))),
+                    events,
+                    ..Default::default()
+                },
+                |ui| {
+                    egui::CentralPanel::default().show(ui, |ui| {
+                        notification_options(ui, settings);
+                        assert!(ui.min_rect().right() <= 740.);
+                    });
+                },
+            );
+            output.textures_delta.clear();
+            output
+                .shapes
+                .iter()
+                .filter_map(|shape| {
+                    if let egui::Shape::Rect(r) = &shape.shape
+                        && r.rect.size() == theme::SWITCH_SIZE
+                    {
+                        return Some(r.rect.center());
+                    }
+                    None
+                })
+                .collect::<Vec<_>>()
+        };
+        let switches = draw(&mut settings, vec![]);
+        assert_eq!(switches.len(), 9);
+        let click = |settings: &mut NotificationSettings, pos| {
+            let button = |pressed| Event::PointerButton {
+                pos,
+                button: egui::PointerButton::Primary,
+                pressed,
+                modifiers: Default::default(),
+            };
+            draw(settings, vec![Event::PointerMoved(pos), button(true)]);
+            draw(settings, vec![button(false)]);
+        };
+        click(&mut settings, switches[6]);
+        assert!(!settings.progress && settings.complete && settings.problem);
+        click(&mut settings, switches[0]);
+        assert!(!settings.enabled);
+        click(&mut settings, switches[7]);
+        assert!(settings.complete);
+        click(&mut settings, switches[0]);
+        assert!(settings.enabled && !settings.progress);
+    }
 }

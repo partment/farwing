@@ -67,7 +67,7 @@ fn header(ui: &mut Ui, card: &Card) -> bool {
     let mut close_ui = ui.new_child(UiBuilder::new().max_rect(close));
     let dismiss = super::close_button(&mut close_ui, "收起通知", height).clicked();
     let mut end = close.left() - theme::NOTIFICATION_GAP;
-    if card.confirmation {
+    if card.confirmation() {
         let seconds = format!(
             "{}s",
             (card.expires_at - chrono::Utc::now().timestamp()).max(0)
