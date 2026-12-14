@@ -114,6 +114,13 @@ fn build_control_frames_with_id(
         }
     ]);
 
+    // 10-bit 解碼能力也適用於 SDR。首次連線不要把保留的偏好當成顯示器的 HDR 能力。
+    #[cfg(target_os = "macos")]
+    let preferences = preferences.map(|mut prefs| {
+        prefs.settings.hdr &= decoder_support.display_info.iter().any(|d| d.hdr == 0);
+        prefs.settings.true_color &= selected_capabilities.iter().any(|c| c.chroma_sampling == 3);
+        prefs
+    });
     Ok(ControlFrames {
         header: format!("451-{ack_id}{}", serde_json::to_string(&event)?),
         attachment: encode_connect_options(
@@ -336,6 +343,51 @@ mod tests {
         Ok(())
     }
 
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn mac_av1_only_requests_supported_chroma_and_sdr() -> Result<()> {
+        let profile = ConnectionMediaOptions::default().resolve(LocalDisplayInfo::FALLBACK)?;
+        let mut prefs = StreamControlPreferences::from_saved(
+            LoadedStreamControl {
+                settings: None,
+                auto_frame_quality: 2,
+            },
+            profile,
+        );
+        prefs.settings.true_color = true;
+        prefs.settings.hdr = true;
+        let support = DeviceCapability {
+            video_codec_capability: [8, 10]
+                .map(|bit_depth| CodecCapability {
+                    video_codec: crate::protocol::capability::AV1_CODEC_ID,
+                    width: 3840,
+                    height: 2160,
+                    chroma_sampling: 1,
+                    bit_depth,
+                    codec_impl: 32,
+                })
+                .into(),
+            ..Default::default()
+        };
+        let frames = build_control_frames(
+            "0123456789abcdef",
+            1,
+            &support,
+            profile,
+            ControlConnectType::Normal,
+            Some(prefs),
+            ControlPurpose::Viewing,
+            None,
+            None,
+        )?;
+        let options = ConnectOptions::decode(frames.attachment.as_slice())?;
+        assert_eq!(options.decoders.len(), 1);
+        let decoder = &options.decoders[0];
+        assert_eq!((decoder.codec, decoder.chroma), (5, 1));
+        let capture = options.params.unwrap();
+        assert_eq!((capture.chroma, capture.hdr), (1, false));
+        Ok(())
+    }
     #[test]
     fn assistance_and_saved_quality_reach_the_host_together() -> Result<()> {
         let profile = ConnectionMediaOptions::default().resolve(LocalDisplayInfo::FALLBACK)?;

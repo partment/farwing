@@ -7,11 +7,13 @@ static CMVideoCodecType codec(bool hevc) {
     return hevc ? kCMVideoCodecType_HEVC : kCMVideoCodecType_H264;
 }
 bool fw_vt_decode_supported(bool hevc) { return VTIsHardwareDecodeSupported(codec(hevc)); }
+bool fw_vt_av1_supported(void) { return VTIsHardwareDecodeSupported(kCMVideoCodecType_AV1); }
 
 typedef struct {
     CMVideoFormatDescriptionRef format;
     VTDecompressionSessionRef session;
     bool fullChroma;
+    OSType pixelFormat;
 } FWDecoder;
 
 void fw_decoder_free(FWDecoder *d) {
@@ -23,20 +25,16 @@ void fw_decoder_free(FWDecoder *d) {
         CFRelease(d->format);
     free(d);
 }
-FWDecoder *fw_decoder_new(bool hevc, bool fullChroma, const uint8_t *const *sets,
-                          const size_t *lengths) {
+// 接手 format 的所有權。只允許硬體解碼，避免把軟體解碼能力回報給對端。
+static FWDecoder *openDecoder(CMVideoFormatDescriptionRef format, bool fullChroma, OSType pixelFormat) {
     @autoreleasepool {
         FWDecoder *d = calloc(1, sizeof(*d));
-        if (!d)
-            return NULL;
-        OSStatus status = hevc ? CMVideoFormatDescriptionCreateFromHEVCParameterSets(
-                                     NULL, 3, sets, lengths, 4, NULL, &d->format)
-                               : CMVideoFormatDescriptionCreateFromH264ParameterSets(
-                                     NULL, 2, sets, lengths, 4, &d->format);
-        if (status) {
-            fw_decoder_free(d);
+        if (!d) {
+            CFRelease(format);
             return NULL;
         }
+        d->format = format;
+        d->pixelFormat = pixelFormat;
         CMVideoDimensions dim = CMVideoFormatDescriptionGetDimensions(d->format);
         if (dim.width <= 0 || dim.height <= 0 || dim.width > 8192 || dim.height > 8192 ||
             (int64_t)dim.width * dim.height > 33554432) {
@@ -50,8 +48,7 @@ FWDecoder *fw_decoder_new(bool hevc, bool fullChroma, const uint8_t *const *sets
         // 4:4:4 必須由解碼器原生輸出，避免要求轉換格式時在中間降採樣。
         d->fullChroma = fullChroma;
         NSDictionary *attr = fullChroma ? nil : @{
-            (__bridge NSString *)
-            kCVPixelBufferPixelFormatTypeKey : @(kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange)
+            (__bridge NSString *)kCVPixelBufferPixelFormatTypeKey : @(pixelFormat)
         };
         if (VTDecompressionSessionCreate(NULL, d->format, (__bridge CFDictionaryRef)spec,
                                          (__bridge CFDictionaryRef)attr, NULL, &d->session)) {
@@ -62,28 +59,67 @@ FWDecoder *fw_decoder_new(bool hevc, bool fullChroma, const uint8_t *const *sets
         return d;
     }
 }
-static NSData *biPlanar(CVPixelBufferRef buffer, bool fullChroma, uint32_t *width, uint32_t *height) {
+FWDecoder *fw_decoder_new(bool hevc, bool fullChroma, const uint8_t *const *sets,
+                          const size_t *lengths) {
+    CMVideoFormatDescriptionRef format = NULL;
+    OSStatus status = hevc ? CMVideoFormatDescriptionCreateFromHEVCParameterSets(
+                                 NULL, 3, sets, lengths, 4, NULL, &format)
+                           : CMVideoFormatDescriptionCreateFromH264ParameterSets(
+                                 NULL, 2, sets, lengths, 4, &format);
+    return status ? NULL : openDecoder(format, fullChroma, kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange);
+}
+
+FWDecoder *fw_av1_decoder_new(const uint8_t *av1c, size_t length, uint32_t width, uint32_t height,
+                              bool tenBit, bool fullRange) {
+    @autoreleasepool {
+        NSDictionary *extensions = @{
+            (__bridge NSString *)kCMFormatDescriptionExtension_SampleDescriptionExtensionAtoms :
+                @{ @"av1C" : [NSData dataWithBytes:av1c length:length] },
+            (__bridge NSString *)kCMFormatDescriptionExtension_FullRangeVideo : @(fullRange)
+        };
+        CMVideoFormatDescriptionRef format = NULL;
+        if (CMVideoFormatDescriptionCreate(NULL, kCMVideoCodecType_AV1, width, height,
+                                           (__bridge CFDictionaryRef)extensions, &format))
+            return NULL;
+        OSType pixel = tenBit ? (fullRange ? kCVPixelFormatType_420YpCbCr10BiPlanarFullRange
+                                           : kCVPixelFormatType_420YpCbCr10BiPlanarVideoRange)
+                              : (fullRange ? kCVPixelFormatType_420YpCbCr8BiPlanarFullRange
+                                           : kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange);
+        return openDecoder(format, false, pixel);
+    }
+}
+
+static NSData *biPlanar(CVPixelBufferRef buffer, FWDecoder *d, uint32_t *width, uint32_t *height) {
+    bool fullChroma = d->fullChroma;
     OSType type = CVPixelBufferGetPixelFormatType(buffer);
     bool compatible = fullChroma ? (type == kCVPixelFormatType_444YpCbCr8BiPlanarVideoRange ||
                                     type == kCVPixelFormatType_444YpCbCr8BiPlanarFullRange)
-                                 : type == kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange;
+                                 : type == d->pixelFormat;
     if (!compatible || CVPixelBufferGetPlaneCount(buffer) != 2)
         return nil;
     size_t w = CVPixelBufferGetWidth(buffer), h = CVPixelBufferGetHeight(buffer);
-    if (!w || !h || w > 8192 || h > 8192 || w * h > 33554432 || (!fullChroma && ((w | h) & 1)))
+    if (!w || !h || w > 8192 || h > 8192 || w * h > 33554432)
         return nil;
+    // AV1 可能因編碼器對齊限制而有右側及底部補邊。只裁切顯示副本，保留原始參考影格。
+    if (*width && *height && *width <= w && *height <= h) {
+        w = *width;
+        h = *height;
+    }
+    size_t sampleBytes = (type == kCVPixelFormatType_420YpCbCr10BiPlanarVideoRange ||
+                          type == kCVPixelFormatType_420YpCbCr10BiPlanarFullRange) ? 2 : 1;
+    size_t cw = fullChroma ? w : (w + 1) / 2, ch = fullChroma ? h : (h + 1) / 2;
     if (CVPixelBufferLockBaseAddress(buffer, kCVPixelBufferLock_ReadOnly))
         return nil;
-    NSMutableData *data = [NSMutableData dataWithLength:fullChroma ? w * h * 3 : w * h * 3 / 2];
+    NSMutableData *data = [NSMutableData dataWithLength:(w * h + cw * ch * 2) * sampleBytes];
     uint8_t *dst = data.mutableBytes;
     for (int plane = 0; plane < 2; plane++) {
         const uint8_t *src = CVPixelBufferGetBaseAddressOfPlane(buffer, plane);
         size_t stride = CVPixelBufferGetBytesPerRowOfPlane(buffer, plane);
-        size_t rows = plane && !fullChroma ? h / 2 : h;
-        size_t cols = plane && !fullChroma ? w / 2 : w;
-        size_t bytes = plane ? cols * 2 : cols;
-        if (!src || stride < bytes || CVPixelBufferGetWidthOfPlane(buffer, plane) != cols ||
-            CVPixelBufferGetHeightOfPlane(buffer, plane) != rows) {
+        size_t rows = plane ? ch : h;
+        size_t cols = plane ? cw : w;
+        size_t bytes = (plane ? cols * 2 : cols) * sampleBytes;
+        if (!dst || !src || stride < bytes || CVPixelBufferGetWidthOfPlane(buffer, plane) < cols ||
+            CVPixelBufferGetHeightOfPlane(buffer, plane) < rows) {
             data = nil;
             break;
         }
@@ -122,7 +158,7 @@ void *fw_decode(FWDecoder *d, const uint8_t *bytes, size_t size, uint32_t *width
         CFRelease(sample);
         if (!pixel)
             return NULL;
-        NSData *result = status ? nil : biPlanar(pixel, d->fullChroma, width, height);
+        NSData *result = status ? nil : biPlanar(pixel, d, width, height);
         CVPixelBufferRelease(pixel);
         return (__bridge_retained void *)result;
     }

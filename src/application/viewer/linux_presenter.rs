@@ -3235,7 +3235,7 @@ impl Player {
                 frame.surface,
                 RenderSurface::CpuRgba8(_)
                     | RenderSurface::CpuBiPlanar {
-                        full_chroma: true,
+                        format: crate::platform::decoder::CpuFormat::Nv24,
                         ..
                     }
             );
@@ -3985,9 +3985,10 @@ impl Player {
             tabs_rect.max,
         );
         let stats = self.session.performance.snapshot();
-        // 和 Windows 的 caption 同一套判断：解码器的字符串里带 264/265 时以它为准
-        // （那才是实际在解的东西，比如 "H.265 (VAAPI)"），否则退回编解码器名。
-        let codec_info = if stats.video_format.contains("264") || stats.video_format.contains("265")
+        // 優先顯示實際解碼的格式，避免切換編碼時仍顯示協商前的名稱。
+        let codec_info = if stats.video_format.contains("AV1")
+            || stats.video_format.contains("264")
+            || stats.video_format.contains("265")
         {
             &stats.video_format
         } else {
@@ -5362,14 +5363,14 @@ fn upload_player_frame(
             RenderSurface::CpuBiPlanar {
                 data,
                 color,
-                full_chroma,
+                format,
             } => {
                 presenter.upload_video_biplanar(
                     frame.width,
                     frame.height,
                     data,
-                    *full_chroma,
-                    color.transform(8),
+                    *format,
+                    color.transform(format.depth()),
                 )?;
             }
             RenderSurface::CpuRgba8(pixels) => {

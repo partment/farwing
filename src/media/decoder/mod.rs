@@ -45,9 +45,10 @@ pub(crate) enum DecoderOutputIssue {
     allow(dead_code, reason = "Only the Windows decoder produces GPU surfaces.")
 )]
 pub(crate) enum DecodedSurface {
+    #[cfg(windows)]
     CpuNv12(Bytes),
-    #[cfg(target_os = "macos")]
-    CpuNv24(Bytes),
+    #[cfg(not(windows))]
+    CpuBiPlanar(crate::platform::decoder::CpuFormat, Bytes),
 
     /// 解码器直接给的 dma-buf（Linux 的零拷贝）。
     #[cfg(target_os = "linux")]
@@ -66,10 +67,10 @@ pub(crate) enum DecodedSurface {
 pub(crate) enum RenderSurface {
     CpuRgba8(Vec<Rgba8>),
 
-    /// 直接送至 GPU 的雙平面影格。NV12 的色度寬高各減半，NV24 與亮度等大。
+    /// 直接交給 GPU 的 NV12、NV24 或 P010 影格。
     #[cfg(not(windows))]
     CpuBiPlanar {
-        full_chroma: bool,
+        format: crate::platform::decoder::CpuFormat,
         data: Bytes,
         color: RenderColor,
     },
@@ -107,29 +108,16 @@ impl DecodedSurface {
             Self::CpuNv12(data) => {
                 nv12_to_rgba_pixels(width, height, &data, color).map(RenderSurface::CpuRgba8)
             }
-            // The Linux renderer samples NV12 directly; only validate the layout.
             #[cfg(not(windows))]
-            Self::CpuNv12(data) => {
-                nv12_layout(width, height, &data)?;
-                Ok(RenderSurface::CpuBiPlanar {
-                    data,
-                    color,
-                    full_chroma: false,
-                })
-            }
-            #[cfg(target_os = "macos")]
-            Self::CpuNv24(data) => {
+            Self::CpuBiPlanar(format, data) => {
                 anyhow::ensure!(
-                    width > 0
-                        && height > 0
-                        && (u64::from(width) * u64::from(height)).checked_mul(3)
-                            == Some(data.len() as u64),
-                    "NV24 影格尺寸與資料不符"
+                    format.packed_size(width, height) == Some(data.len()),
+                    "{format:?} 影格尺寸與資料不符"
                 );
                 Ok(RenderSurface::CpuBiPlanar {
                     data,
                     color,
-                    full_chroma: true,
+                    format,
                 })
             }
             #[cfg(target_os = "linux")]
@@ -572,12 +560,13 @@ fn poll_platform_decoder(
                     writer.upload_cpu(&frame).map(DecodedSurface::D3D11)
                 } else {
                     match frame.format {
+                        #[cfg(windows)]
                         CpuFormat::Nv12 => nv12_layout(frame.width, frame.height, &frame.data)
                             .map(|_| DecodedSurface::CpuNv12(frame.data)),
-                        #[cfg(target_os = "macos")]
-                        CpuFormat::Nv24 => Ok(DecodedSurface::CpuNv24(frame.data)),
                         CpuFormat::I444 => Ok(DecodedSurface::CpuI444(frame.data)),
-                        #[allow(unreachable_patterns, reason = "Linux decodes only these two.")]
+                        #[cfg(not(windows))]
+                        format => Ok(DecodedSurface::CpuBiPlanar(format, frame.data)),
+                        #[cfg(windows)]
                         _ => Err(anyhow!("software video format requires a texture uploader")),
                     }
                 };

@@ -22,7 +22,37 @@ pub enum CpuFormat {
     Nv12,
     #[cfg(target_os = "macos")]
     Nv24,
+    #[cfg(target_os = "macos")]
+    P010,
     I444,
+}
+
+impl CpuFormat {
+    pub(crate) fn depth(self) -> u8 {
+        match self {
+            #[cfg(target_os = "macos")]
+            Self::P010 => 10,
+            _ => 8,
+        }
+    }
+
+    pub(crate) fn chroma_size(self, width: u32, height: u32) -> (u32, u32) {
+        match self {
+            #[cfg(target_os = "macos")]
+            Self::Nv24 => (width, height),
+            _ => (width.div_ceil(2), height.div_ceil(2)),
+        }
+    }
+
+    pub(crate) fn packed_size(self, width: u32, height: u32) -> Option<usize> {
+        if width == 0 || height == 0 || self == Self::I444 {
+            return None;
+        }
+        let (w, h) = self.chroma_size(width, height);
+        let uv = (u64::from(w) * u64::from(h)).checked_mul(2)?;
+        let samples = (u64::from(width) * u64::from(height)).checked_add(uv)?;
+        usize::try_from(samples.checked_mul(u64::from(self.depth().div_ceil(8)))?).ok()
+    }
 }
 
 pub struct CpuVideoFrame {
@@ -161,11 +191,7 @@ impl VideoDecoder {
                                 width: frame.width,
                                 height: frame.height,
                                 #[cfg(target_os = "macos")]
-                                format: if frame.full_chroma {
-                                    CpuFormat::Nv24
-                                } else {
-                                    CpuFormat::Nv12
-                                },
+                                format: frame.format,
                                 #[cfg(target_os = "linux")]
                                 format: CpuFormat::Nv12,
                                 data: Bytes::from(frame.data),

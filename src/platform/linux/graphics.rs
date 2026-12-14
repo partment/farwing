@@ -146,7 +146,7 @@ fn create_graphics(event_loop: &ActiveEventLoop, window: &Window) -> Result<Grap
             // 解码端零拷贝要把 dma-buf 导成纹理，需要这个特性；适配器不支持就不申请
             // （申请一个不支持的特性会让设备创建直接失败，GL 后端更是没有）。
             #[cfg(target_os = "macos")]
-            required_features: wgpu::Features::empty(),
+            required_features: adapter.features() & wgpu::Features::TEXTURE_FORMAT_16BIT_NORM,
             #[cfg(target_os = "linux")]
             required_features: adapter.features() & wgpu::Features::VULKAN_EXTERNAL_MEMORY_DMA_BUF,
             // The UI stays within the baseline limits; video upload does too.
@@ -251,12 +251,12 @@ impl UiPresenter {
         width: u32,
         height: u32,
         data: &[u8],
-        full_chroma: bool,
+        format: super::decoder::CpuFormat,
         transform: [[f32; 4]; 3],
     ) -> Result<()> {
         self.transform = Some(transform);
         self.video
-            .upload_biplanar(&self.device, &self.queue, width, height, data, full_chroma)
+            .upload_biplanar(&self.device, &self.queue, width, height, data, format)
     }
 
     /// Replace it with a decoded frame's dma-buf, imported as NV12 textures.

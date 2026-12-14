@@ -12,6 +12,11 @@ pub enum Chroma {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Sequence {
     pub profile: u8,
+    /// First operating point, used by the AV1 codec configuration record.
+    pub level: u8,
+    pub high_tier: bool,
+    pub chroma_sample_position: u8,
+    pub full_range: bool,
     pub max_width: u32,
     pub max_height: u32,
     pub depth: u8,
@@ -35,8 +40,9 @@ impl Sequence {
         if reduced && !still {
             return Err(Error::Invalid);
         }
+        let (mut level, mut high_tier) = (0, false);
         if reduced {
-            b.read(5)?;
+            level = b.read(5)? as u8;
         } else {
             let mut model_delay_bits = None;
             if b.flag()? {
@@ -57,10 +63,13 @@ impl Sequence {
             }
             let initial_delay = b.flag()?;
             let count = b.read(5)? + 1;
-            for _ in 0..count {
+            for i in 0..count {
                 b.read(12)?;
-                if b.read(5)? > 7 {
-                    b.flag()?;
+                let index = b.read(5)? as u8;
+                let tier = index > 7 && b.flag()?;
+                if i == 0 {
+                    level = index;
+                    high_tier = tier;
                 }
                 if let Some(n) = model_delay_bits {
                     if b.flag()? {
@@ -116,17 +125,20 @@ impl Sequence {
         } else {
             (2, 2, 2)
         };
+        let mut chroma_sample_position = 0;
+        let full_range;
         let chroma = if mono {
-            b.flag()?; // range; monochrome has no separate_uv_delta_q bit
+            full_range = b.flag()?;
             Chroma::Monochrome
         } else {
             let sampling = if (primaries, transfer, matrix) == (1, 13, 0) {
                 if profile != 1 && !(profile == 2 && depth == 12) {
                     return Err(Error::Invalid);
                 }
+                full_range = true;
                 Chroma::Yuv444
             } else {
-                b.flag()?; // range
+                full_range = b.flag()?;
                 let (x, y) = match profile {
                     0 => (true, true),
                     1 => (false, false),
@@ -137,7 +149,8 @@ impl Sequence {
                     _ => (true, false),
                 };
                 if x && y {
-                    if b.read(2)? == 3 {
+                    chroma_sample_position = b.read(2)? as u8;
+                    if chroma_sample_position == 3 {
                         return Err(Error::Invalid);
                     }
                     Chroma::Yuv420
@@ -154,6 +167,10 @@ impl Sequence {
         b.trailing()?;
         Ok(Self {
             profile,
+            level,
+            high_tier,
+            chroma_sample_position,
+            full_range,
             max_width,
             max_height,
             depth,

@@ -1,6 +1,7 @@
 //! 只畫合成圖到離屏紋理，不讀取桌面，也不需要啟動 App。
 use super::{LINEAR, VideoLayer, VideoPlacement};
 use crate::media::video_color::RenderColor;
+use crate::platform::decoder::CpuFormat;
 use std::time::Instant;
 
 const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
@@ -17,8 +18,11 @@ impl Metal {
             ..wgpu::InstanceDescriptor::new_without_display_handle_from_env()
         });
         let adapter = pollster::block_on(instance.request_adapter(&Default::default())).unwrap();
-        let (device, queue) =
-            pollster::block_on(adapter.request_device(&Default::default())).unwrap();
+        let (device, queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
+            required_features: adapter.features() & wgpu::Features::TEXTURE_FORMAT_16BIT_NORM,
+            ..Default::default()
+        }))
+        .unwrap();
         Self { device, queue }
     }
 
@@ -73,7 +77,14 @@ impl Metal {
                 full_range: true,
                 ..Default::default()
             }
-            .transform(8),
+            .transform(match &video.frame.as_ref().unwrap().planes {
+                super::Planes::BiPlanar { luma, .. }
+                    if luma.format() == wgpu::TextureFormat::R16Unorm =>
+                {
+                    10
+                }
+                _ => 8,
+            }),
         );
         drop(pass);
         encoder
@@ -116,6 +127,29 @@ impl Metal {
 }
 
 #[test]
+fn mac_av1_metal_switches_nv12_and_p010_at_same_size() {
+    let gpu = Metal::new();
+    let mut video = VideoLayer::new(&gpu.device, FORMAT);
+    let p010 = [0_u16, 64, 940, 1023, 512, 512].map(|n| n << 6);
+    let nv12 = [40, 80, 100, 170, 128, 128];
+    for format in [CpuFormat::Nv12, CpuFormat::P010, CpuFormat::Nv12] {
+        let (data, expected): (&[u8], [u8; 4]) = if format == CpuFormat::P010 {
+            (bytemuck::cast_slice(&p010), [0, 16, 234, 255])
+        } else {
+            (&nv12, [40, 80, 100, 170])
+        };
+        video
+            .upload_biplanar(&gpu.device, &gpu.queue, 2, 2, data, format)
+            .unwrap();
+        for (pixel, expected) in gpu.pixels(&video, 2, 2, 0).iter().zip(expected) {
+            assert!(
+                pixel[..3].iter().all(|v| v.abs_diff(expected) <= 1),
+                "{format:?} {pixel:?}"
+            );
+        }
+    }
+}
+#[test]
 fn mac_fullscreen_video_covers_all_four_edges() {
     let gpu = Metal::new();
     let mut video = VideoLayer::new(&gpu.device, FORMAT);
@@ -123,7 +157,7 @@ fn mac_fullscreen_video_covers_all_four_edges() {
     let mut nv12 = vec![24; 2560 * 1440];
     nv12.resize(2560 * 2160, 128);
     video
-        .upload_biplanar(&gpu.device, &gpu.queue, 2560, 1440, &nv12, false)
+        .upload_biplanar(&gpu.device, &gpu.queue, 2560, 1440, &nv12, CpuFormat::Nv12)
         .unwrap();
     let pixels = gpu.pixels(&video, 3840, 2160, 0);
     let center = pixels[1080 * 3840 + 1920];
@@ -173,7 +207,18 @@ fn mac_video_sampling_preserves_pixels_and_text_edges() {
             data.extend_from_slice(&[128, 128]);
         }
         video
-            .upload_biplanar(&gpu.device, &gpu.queue, 2, 2, &data, full)
+            .upload_biplanar(
+                &gpu.device,
+                &gpu.queue,
+                2,
+                2,
+                &data,
+                if full {
+                    CpuFormat::Nv24
+                } else {
+                    CpuFormat::Nv12
+                },
+            )
             .unwrap();
         let pixels = gpu.pixels(&video, 2, 2, 0);
         if full {
@@ -197,7 +242,7 @@ fn mac_video_sampling_preserves_pixels_and_text_edges() {
     nv12.resize(64 * 48, 128);
     let mut linear = VideoLayer::with_sampling(&gpu.device, FORMAT, LINEAR);
     for v in [&mut video, &mut linear] {
-        v.upload_biplanar(&gpu.device, &gpu.queue, 64, 32, &nv12, false)
+        v.upload_biplanar(&gpu.device, &gpu.queue, 64, 32, &nv12, CpuFormat::Nv12)
             .unwrap();
     }
     for (pixel, &y) in gpu.pixels(&video, 64, 32, 0).iter().zip(&nv12) {
@@ -254,7 +299,18 @@ fn mac_video_sampling_cost() {
         let chroma = if full { "4:4:4" } else { "4:2:0" };
         for (name, layer) in [("雙線性", &mut linear), ("新取樣", &mut video)] {
             layer
-                .upload_biplanar(&gpu.device, &gpu.queue, w, h, &data, full)
+                .upload_biplanar(
+                    &gpu.device,
+                    &gpu.queue,
+                    w,
+                    h,
+                    &data,
+                    if full {
+                        CpuFormat::Nv24
+                    } else {
+                        CpuFormat::Nv12
+                    },
+                )
                 .unwrap();
             let mut times = Vec::new();
             for _ in 0..35 {

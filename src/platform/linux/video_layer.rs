@@ -1,4 +1,4 @@
-//! Linux 和 macOS 共用的視訊圖層。雙平面的 NV12、NV24 由 GPU 轉換為 RGB，
+//! Linux 和 macOS 共用的視訊圖層。雙平面的 NV12、NV24、P010 由 GPU 轉換為 RGB，
 //! 軟體解碼的 I444 則由解碼執行緒先轉成 RGBA。
 //!
 //! The quad is letterboxed into the content area and can be rotated by the
@@ -205,38 +205,47 @@ impl VideoLayer {
         width: u32,
         height: u32,
         data: &[u8],
-        full_chroma: bool,
+        format: super::decoder::CpuFormat,
     ) -> Result<()> {
-        let (chroma_width, chroma_height) = if full_chroma {
-            (width, height)
-        } else {
-            (width.div_ceil(2), height.div_ceil(2))
-        };
-        let luma_bytes = width as usize * height as usize;
         anyhow::ensure!(
-            width > 0
-                && height > 0
-                && data.len() >= luma_bytes + chroma_width as usize * chroma_height as usize * 2,
+            format.packed_size(width, height) == Some(data.len()),
             "視訊影格尺寸與資料不相符"
         );
+        let (chroma_width, chroma_height) = format.chroma_size(width, height);
+        let (y_format, uv_format, bytes) = if format.depth() == 10 {
+            anyhow::ensure!(
+                device
+                    .features()
+                    .contains(wgpu::Features::TEXTURE_FORMAT_16BIT_NORM),
+                "顯示裝置不支援 P010 紋理"
+            );
+            (
+                wgpu::TextureFormat::R16Unorm,
+                wgpu::TextureFormat::Rg16Unorm,
+                2,
+            )
+        } else {
+            (
+                wgpu::TextureFormat::R8Unorm,
+                wgpu::TextureFormat::Rg8Unorm,
+                1,
+            )
+        };
+        let luma_bytes = width as usize * height as usize * bytes as usize;
         // 导入进来的帧只读，不能当上传目标复用。
         let reuse = matches!(
             &self.frame,
             Some(frame)
                 if matches!(&frame.planes, Planes::BiPlanar { chroma, .. }
-                    if chroma.width() == chroma_width && chroma.height() == chroma_height)
+                    if chroma.width() == chroma_width && chroma.height() == chroma_height
+                        && chroma.format() == uv_format)
                     && !frame.imported
                     && frame.width == width
                     && frame.height == height
         );
         if !reuse {
-            let luma = plane(device, width, height, wgpu::TextureFormat::R8Unorm);
-            let chroma = plane(
-                device,
-                chroma_width,
-                chroma_height,
-                wgpu::TextureFormat::Rg8Unorm,
-            );
+            let luma = plane(device, width, height, y_format);
+            let chroma = plane(device, chroma_width, chroma_height, uv_format);
             let luma_view = luma.create_view(&wgpu::TextureViewDescriptor::default());
             let chroma_view = chroma.create_view(&wgpu::TextureViewDescriptor::default());
             let bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
@@ -279,13 +288,13 @@ impl VideoLayer {
         else {
             anyhow::bail!("視訊紋理不可用");
         };
-        write_plane(queue, luma, width, height, 1, &data[..luma_bytes]);
+        write_plane(queue, luma, width, height, bytes, &data[..luma_bytes]);
         write_plane(
             queue,
             chroma,
             chroma_width,
             chroma_height,
-            2,
+            2 * bytes,
             &data[luma_bytes..],
         );
         Ok(())
