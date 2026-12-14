@@ -110,6 +110,8 @@ pub(crate) struct ActiveEncoding {
     pub format: super::format::Format,
     pub size: (u32, u32),
     pub fps: u32,
+    #[serde(default)]
+    pub fps_override: Option<super::FrameRateOverride>,
     pub target_bps: u32,
     #[serde(default)]
     pub bitrate_override_bps: Option<u32>,

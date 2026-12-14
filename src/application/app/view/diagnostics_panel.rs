@@ -860,6 +860,9 @@ impl DeviceCenterApp {
                         active.size.0, active.size.1, active.fps
                     ),
                 );
+                if let Some(rate) = active.fps_override {
+                    diagnostics_row(ui, "本機影格率上限", &rate.label());
+                }
                 if let Some(ceiling) = active.bitrate_override_bps {
                     diagnostics_row(ui, "本機位元率上限", &format!("{} Mbps", ceiling / 1_000_000));
                 }

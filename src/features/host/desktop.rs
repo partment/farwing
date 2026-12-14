@@ -238,6 +238,7 @@ impl Prepared {
         )?);
         let mut config = publisher::config(options.params.as_ref());
         config.bitrate_override_bps = settings.official_bitrate_mbps.map(|mbps| mbps * 1_000_000);
+        config.fps_override = settings.official_fps;
         let chroma = options
             .params
             .as_ref()
@@ -253,10 +254,11 @@ impl Prepared {
         tracing::info!(
             parameters = ?options.params,
             bitrate_override_bps = config.bitrate_override_bps,
+            fps_override = ?config.fps_override,
             requested_fps = config.requested_fps,
             fps_limit = config.fps_limit,
             maximum_fps = config.maximum_fps,
-            effective_fps = config.fps,
+            effective_fps = config.output_fps(screen.fps),
             "host initial capture settings negotiated"
         );
         Ok(Self {

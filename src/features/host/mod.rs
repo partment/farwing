@@ -42,7 +42,9 @@ pub(crate) fn lock<T>(value: &Mutex<T>) -> MutexGuard<'_, T> {
 pub(crate) use access::{
     AccessRequest, ActiveEncoding, Handle, Lease, RemoteAction, SessionLease, Status,
 };
-pub(crate) use encoding_settings::{EncoderCodec, EncoderMode, EncodingSettings};
+pub(crate) use encoding_settings::{
+    EncoderCodec, EncoderMode, EncodingSettings, FrameRateOverride,
+};
 
 pub(crate) fn enroll_settings(account: &str, device: &str) -> anyhow::Result<()> {
     settings::Store::new(account, device)?.enroll()
@@ -64,6 +66,9 @@ pub(crate) struct VideoConfig {
     pub fps: u32,
     pub requested_fps: u32,
     pub fps_limit: u32,
+    /// Preserve both controller fields above for reconnects and capture changes.
+    pub fps_override: Option<FrameRateOverride>,
+    pub background_fps: Option<u32>,
     pub bitrate: u32,
     /// Local ceiling, independent of the controller's mutable capture settings.
     pub bitrate_override_bps: Option<u32>,
@@ -89,6 +94,8 @@ impl Default for VideoConfig {
             fps: 30,
             requested_fps: 30,
             fps_limit: 144,
+            fps_override: None,
+            background_fps: None,
             bitrate: 8_000_000,
             bitrate_override_bps: None,
             quality: 2,
@@ -106,6 +113,22 @@ impl Default for VideoConfig {
             capturing: true,
             cursor_capture: false,
         }
+    }
+}
+
+impl VideoConfig {
+    pub(super) fn refresh_fps(&mut self) {
+        let ceiling = self.fps_override.map_or(
+            self.requested_fps.min(self.fps_limit),
+            FrameRateOverride::ceiling,
+        );
+        self.fps = ceiling
+            .min(self.maximum_fps)
+            .min(self.background_fps.unwrap_or(u32::MAX));
+    }
+
+    pub(super) fn output_fps(&self, refresh_hz: u32) -> u32 {
+        self.fps.min(refresh_hz).max(1)
     }
 }
 

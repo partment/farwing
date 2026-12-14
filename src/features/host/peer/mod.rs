@@ -179,7 +179,7 @@ impl Peer {
         tracing::info!(?network, "host network switch policy");
         let initial_bounds = if let Some(screen) = &screen {
             let mut startup = initial;
-            startup.fps = startup.fps.min(screen.fps).max(1);
+            startup.fps = startup.output_fps(screen.fps);
             let size =
                 crate::media::geometry::fit_size(screen.width, screen.height, startup.maximum);
             startup.bitrate_bounds(size, true)

@@ -647,6 +647,26 @@ impl DeviceCenterApp {
             );
             form_row(
                 ui,
+                "官方主控影格率上限",
+                "實際影格率受螢幕更新率、編解碼能力和網路狀況限制。重新連線後生效。",
+                |ui| {
+                    use crate::features::host::FrameRateOverride;
+                    let rate = &mut selected.official_fps;
+                    egui::ComboBox::from_id_salt("host-official-fps")
+                        .width(238.)
+                        .selected_text(
+                            rate.map_or_else(|| "依主控端設定".into(), FrameRateOverride::label),
+                        )
+                        .show_ui(ui, |ui| {
+                            ui.selectable_value(rate, None, "依主控端設定");
+                            for choice in FrameRateOverride::ALL {
+                                ui.selectable_value(rate, Some(choice), choice.label());
+                            }
+                        });
+                },
+            );
+            form_row(
+                ui,
                 "編碼格式",
                 if selected.codec == EncoderCodec::Automatic {
                     "主控未指定時使用。重新連線後生效"

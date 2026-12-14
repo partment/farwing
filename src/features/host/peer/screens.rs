@@ -395,21 +395,20 @@ impl Screens {
     }
     pub(crate) fn set_fps_limit(&mut self, limit: u32) {
         self.base.fps_limit = limit;
-        self.base.fps = self
-            .base
-            .requested_fps
-            .min(limit)
-            .min(self.base.maximum_fps);
+        self.base.refresh_fps();
         for slot in &self.slots {
             let mut config = lock(&slot.config);
             config.fps_limit = limit;
-            config.fps = config.requested_fps.min(limit).min(config.maximum_fps);
+            config.refresh_fps();
             config.revision = config.revision.wrapping_add(1);
         }
         self.reports.notify();
     }
     pub(crate) fn set_media_default(&mut self, config: VideoConfig) {
         self.base = config;
+        // The background throttle belongs to this track, never to a new screen.
+        self.base.background_fps = None;
+        self.base.refresh_fps();
     }
     pub(crate) fn handshake_source(&self) -> Option<capture::Screen> {
         self.initial.clone()
@@ -811,16 +810,16 @@ impl Screens {
     /// `full` 那一路用会话的满帧，其余在采的路用 `AWAY_FPS`。
     fn tune(&self, full: Option<usize>) {
         for (index, slot) in self.slots.iter().enumerate() {
-            let limit = if Some(index) == full || slot.pinned {
-                self.base.fps_limit
-            } else {
-                AWAY_FPS
-            };
+            let background = (Some(index) != full && !slot.pinned).then_some(AWAY_FPS);
             let mut config = lock(&slot.config);
             let sending = self.registered.contains(&index) && slot.screen.is_some();
-            if config.fps_limit != limit || config.sending != sending {
-                config.fps_limit = limit;
-                config.fps = config.requested_fps.min(limit).min(config.maximum_fps);
+            if config.background_fps != background
+                || config.fps_limit != self.base.fps_limit
+                || config.sending != sending
+            {
+                config.background_fps = background;
+                config.fps_limit = self.base.fps_limit;
+                config.refresh_fps();
                 config.sending = sending;
                 config.revision = config.revision.wrapping_add(1);
             }
@@ -965,7 +964,7 @@ impl Screens {
             #[cfg(target_os = "macos")]
             awaiting_frame: None,
             quality: 0,
-            fps: config.fps,
+            fps: config.output_fps(screen.fps),
             format: config.format,
             budget_size: (screen.width, screen.height),
             encoder: None,

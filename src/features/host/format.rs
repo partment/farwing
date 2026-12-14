@@ -120,6 +120,13 @@ impl Negotiated {
                     {
                         continue;
                     }
+                    // The protocol rounds 120 up to its 144 tier. A local override
+                    // must still respect the decoder's numeric rate.
+                    let decoder_fps = if settings.official_fps.is_some() && decoder.fps > 0 {
+                        (decoder.fps as u32).min(144)
+                    } else {
+                        decoder.maximum_fps()
+                    };
                     choices.push(Choice {
                         hardware_decode: peer.codec_impl != 37,
                         capability: capability.clone(),
@@ -149,15 +156,11 @@ impl Negotiated {
                                 .min(decoder.height as u32)
                                 .min(row.max_height as u32),
                         ),
-                        fps: decoder.maximum_fps().min(
-                            if capability.backend == Backend::Software {
-                                openuuyc_codec::encoder::maximum_fps(
-                                    capability.format.codec.media(),
-                                )
-                            } else {
-                                144
-                            },
-                        ),
+                        fps: decoder_fps.min(if capability.backend == Backend::Software {
+                            openuuyc_codec::encoder::maximum_fps(capability.format.codec.media())
+                        } else {
+                            144
+                        }),
                     });
                 }
             }
@@ -288,7 +291,7 @@ impl Negotiated {
                 choice.capability.format.codec.wire() == row.video_codec
                     && choice.capability.format.chroma == row.chroma_sampling
                     && choice.capability.format.depth == row.bit_depth
-                    && choice.fps >= 30
+                    && choice.fps > 0
             })
         });
         let colors = if hdr {
@@ -309,8 +312,10 @@ impl Negotiated {
         let mut selected = None;
         'color: for color in colors {
             for &chroma in &sampling {
-                let mut fps = config.requested_fps;
-                while fps >= 30 {
+                let mut fps = config
+                    .fps_override
+                    .map_or(config.requested_fps, super::FrameRateOverride::ceiling);
+                while fps > 0 {
                     let mut eligible = dual.clone();
                     eligible.frame_quality_capability.retain(|row| {
                         self.choices.iter().any(|c| {
@@ -367,12 +372,14 @@ impl Negotiated {
                         selected = Some((choice, fps, maximum, color));
                         break 'color;
                     }
-                    fps = match fps {
-                        144.. => 90,
-                        90..=143 => 60,
-                        60..=89 => 30,
-                        _ => 0,
-                    };
+                    // Try the next available rate, including 120 between 144 and 90.
+                    fps = self
+                        .choices
+                        .iter()
+                        .map(|c| c.fps)
+                        .filter(|&rate| rate < fps)
+                        .max()
+                        .unwrap_or(0);
                 }
             }
         }
@@ -383,7 +390,7 @@ impl Negotiated {
         let maximum = choice.maximum_for(config.requested_maximum);
         config.maximum = (maximum.0.min(row_maximum.0), maximum.1.min(row_maximum.1));
         config.maximum_fps = fps;
-        config.fps = fps.min(config.fps_limit);
+        config.refresh_fps();
         config.maximum_quality = self.maximum_quality(config.format, source, config.maximum);
         config.auto_quality = config.auto_quality.min(config.maximum_quality);
         if !matches!(config.quality, 5 | 6) {

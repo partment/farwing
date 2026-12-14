@@ -920,6 +920,111 @@ pub(crate) fn receive(
     }
 }
 
+#[test]
+fn official_fps_survives_capture_settings_and_respects_each_track() -> Result<()> {
+    use crate::features::host::{EncodingSettings, FrameRateOverride, desktop};
+    use crate::media::encoding::{Backend, Capability, Format};
+    use crate::protocol::capability::DeviceCapability;
+    use FrameRateOverride::{Display, Fixed};
+
+    let screen = Screen {
+        id: 0,
+        device_name: "test".into(),
+        display_name: "test".into(),
+        width: 1920,
+        height: 1080,
+        left: 0,
+        top: 0,
+        primary: true,
+        fps: 144,
+        dpi_scale: None,
+        hdr: false,
+        adapter: 0,
+        render_adapter: None,
+        identity: None,
+    };
+    let encoder = Capability {
+        adapter: 0,
+        backend: Backend::Amd,
+        format: Format::AVC,
+        maximum: (screen.width, screen.height),
+    };
+    let remote = DeviceCapability {
+        video_codec_capability: vec![encoder.wire()],
+        ..Default::default()
+    };
+    let mut options = ConnectOptions {
+        params: Some(CaptureParams {
+            fps: FPS_30,
+            fps_count: 30,
+            quality: VIDEO_QUALITY_GENERAL,
+            ..Default::default()
+        }),
+        decoders: vec![DecoderCapability {
+            codec: 1,
+            width: 1920,
+            height: 1080,
+            ..Default::default()
+        }],
+        ..Default::default()
+    };
+    let change = PbRpcRequest {
+        request_header: None,
+        payload: Some(PbRpcRequestPayload::CaptureSetting(
+            wire::PbCaptureSettingRequest {
+                fps: FPS_60,
+                fps_count: 45,
+                frame_quality: VIDEO_QUALITY_HD,
+                ..Default::default()
+            },
+        )),
+    };
+    let message = encode_envelope(1, PbPayload::RpcRequest(change.encode_to_vec()));
+    for (rate, decoder, initial, after) in [
+        (None, 144, 30, 45),
+        (Some(Fixed(30)), 144, 30, 30),
+        (Some(Fixed(60)), 144, 60, 60),
+        (Some(Fixed(90)), 144, 90, 90),
+        (Some(Fixed(120)), 144, 120, 120),
+        (Some(Fixed(144)), 144, 144, 144),
+        (Some(Fixed(144)), 120, 120, 120),
+        (Some(Fixed(120)), 90, 90, 90),
+        (Some(Display), 240, 144, 144),
+        (Some(Display), 24, 24, 24),
+    ] {
+        options.decoders[0].fps = decoder;
+        let prepared = desktop::Prepared::new(
+            &options,
+            screen.clone(),
+            std::slice::from_ref(&encoder),
+            &remote,
+            EncodingSettings {
+                official_fps: rate,
+                ..Default::default()
+            },
+        )?;
+        let mut video = prepared.config;
+        assert_eq!(video.fps, initial);
+        assert_eq!(video.bitrate_override_bps, None);
+        video.background_fps = Some(10);
+        video.refresh_fps();
+        receive(
+            &message,
+            false,
+            Some(&screen),
+            &mut video,
+            &prepared.negotiated,
+        )?;
+        assert_eq!((video.requested_fps, video.fps_limit), (60, 45));
+        assert_eq!(video.fps, 10);
+        video.background_fps = None;
+        video.refresh_fps();
+        assert_eq!(video.output_fps(75), after.min(75));
+        assert_eq!(video.output_fps(240), after);
+    }
+    Ok(())
+}
+
 pub(crate) fn cursor_report(state: Vec<u8>) -> Vec<u8> {
     // ControllerWrapper::onReceiveControlData consumes this notification before
     // generic PB dispatch. TEXT and signal callbacks do not update its cursor.

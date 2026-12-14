@@ -24,6 +24,38 @@ impl EncoderCodec {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub(crate) enum FrameRateOverride {
+    Display,
+    Fixed(u32),
+}
+
+impl FrameRateOverride {
+    pub const ALL: [Self; 6] = [
+        Self::Fixed(30),
+        Self::Fixed(60),
+        Self::Fixed(90),
+        Self::Fixed(120),
+        Self::Fixed(144),
+        Self::Display,
+    ];
+
+    // Negotiate headroom for display changes. Capture caps each track at its live refresh rate.
+    pub fn ceiling(self) -> u32 {
+        match self {
+            Self::Display => 144,
+            Self::Fixed(fps) => fps,
+        }
+    }
+
+    pub fn label(self) -> String {
+        match self {
+            Self::Display => "依被控端螢幕更新率（最高 144 FPS）".into(),
+            Self::Fixed(fps) => format!("{fps} FPS"),
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) struct EncodingSettings {
     pub mode: EncoderMode,
@@ -38,6 +70,8 @@ pub(crate) struct EncodingSettings {
     /// Per-screen ceiling for controllers without OpenUUYC extensions.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub official_bitrate_mbps: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub official_fps: Option<FrameRateOverride>,
 }
 impl EncodingSettings {
     pub fn accepts(self, capability: &Capability) -> bool {
@@ -54,6 +88,12 @@ impl EncodingSettings {
         }
     }
     pub fn validate(self) -> anyhow::Result<()> {
+        if let Some(rate) = self.official_fps {
+            anyhow::ensure!(
+                FrameRateOverride::ALL.contains(&rate),
+                "不支援的官方主控影格率上限"
+            );
+        }
         if let Some(mbps) = self.official_bitrate_mbps {
             let max = crate::features::stream_control::MAX_CUSTOM_BITRATE_MBPS;
             anyhow::ensure!(
@@ -103,6 +143,27 @@ fn official_bitrate_is_opt_in_and_validated() {
     }
     for mbps in [0, 501, u32::MAX] {
         settings.official_bitrate_mbps = Some(mbps);
+        assert!(settings.validate().is_err());
+    }
+}
+
+#[test]
+fn official_fps_is_optional_and_independent_of_bitrate() {
+    let mut settings: EncodingSettings = serde_json::from_str(
+        r#"{"mode":"Automatic","codec":"Automatic","official_bitrate_mbps":50}"#,
+    )
+    .unwrap();
+    assert_eq!(settings.official_fps, None);
+    for rate in FrameRateOverride::ALL {
+        settings.official_fps = Some(rate);
+        settings.validate().unwrap();
+        let saved = serde_json::to_vec(&settings).unwrap();
+        let loaded: EncodingSettings = serde_json::from_slice(&saved).unwrap();
+        assert_eq!(loaded.official_fps, Some(rate));
+        assert_eq!(loaded.official_bitrate_mbps, Some(50));
+    }
+    for invalid in [0, 59, 145, u32::MAX] {
+        settings.official_fps = Some(FrameRateOverride::Fixed(invalid));
         assert!(settings.validate().is_err());
     }
 }

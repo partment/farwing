@@ -16,6 +16,7 @@ fn controller_encoding(
         .any(|fields| fields.keys().any(|key| key.starts_with("openuuyc_")))
     {
         settings.official_bitrate_mbps = None;
+        settings.official_fps = None;
     }
     settings
 }
@@ -816,9 +817,10 @@ impl Channel {
 }
 
 #[test]
-fn official_bitrate_excludes_openuuyc_controllers() {
+fn official_media_overrides_exclude_openuuyc_controllers() {
     let settings = crate::features::host::EncodingSettings {
         official_bitrate_mbps: Some(50),
+        official_fps: Some(crate::features::host::FrameRateOverride::Fixed(120)),
         ..Default::default()
     };
     let official = serde_json::json!({"device_capability": {"video_codec_capability": []}});
@@ -828,10 +830,9 @@ fn official_bitrate_excludes_openuuyc_controllers() {
         serde_json::json!({"openuuyc_audio_control": 1}),
         serde_json::json!({"openuuyc_public_bitrate_limit_mbps": 4}),
     ] {
-        assert_eq!(
-            controller_encoding(settings, &peer).official_bitrate_mbps,
-            None
-        );
+        let effective = controller_encoding(settings, &peer);
+        assert_eq!(effective.official_bitrate_mbps, None);
+        assert_eq!(effective.official_fps, None);
     }
 }
 

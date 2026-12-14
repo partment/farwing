@@ -210,7 +210,7 @@ pub(super) fn capture_loop(
             wanted.color = crate::features::host::format::Color::Sdr;
         }
         wanted.maximum = candidate.maximum_for(wanted.requested_maximum);
-        wanted.fps = wanted.fps.min(candidate.fps).min(screen.fps).max(1);
+        wanted.fps = wanted.output_fps(screen.fps.min(candidate.fps));
         if let Some(active) = pipeline.as_mut() {
             let stats = active.stats();
             metrics.absorb(stats);
@@ -579,6 +579,7 @@ pub(super) fn capture_loop(
                             format: wanted.format,
                             size,
                             fps: wanted.fps,
+                            fps_override: wanted.fps_override,
                             target_bps: peak,
                             bitrate_override_bps: wanted.bitrate_override_bps,
                             path: active.path().to_owned(),
@@ -1182,6 +1183,7 @@ pub(super) fn capture_loop(
                 format: wanted.format,
                 size,
                 fps: wanted.fps,
+                fps_override: wanted.fps_override,
                 target_bps: peak,
                 bitrate_override_bps: wanted.bitrate_override_bps,
                 path: active_encoder.path().to_owned(),
