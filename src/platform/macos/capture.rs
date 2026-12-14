@@ -156,7 +156,7 @@ pub(crate) struct Desktop {
     size: (u32, u32),
     refreshed: Instant,
     _power: Option<super::power_request::Request>,
-    display_power: Option<super::power_request::Request>,
+    display_power: Option<super::power_request::LockedDisplay>,
     pub(crate) console: Console,
     pub(crate) lock_screen_allowed: bool,
     retry_at: Instant,
@@ -247,6 +247,7 @@ impl Desktop {
             tracing::info!(?console, "Mac console changed");
         }
         if !console.can_view(self.lock_screen_allowed) {
+            self.display_power = None;
             if self.stream.is_some() {
                 self.invalidate();
             }
@@ -263,11 +264,16 @@ impl Desktop {
             .device_name
             .parse()
             .context("顯示器識別碼無效")?;
-        if console == Console::Locked && self.display_power.is_none() {
-            self.display_power = super::power_request::Request::viewing().ok();
-        }
         let recheck = self.stream.is_none() || self.refreshed.elapsed() >= Duration::from_secs(1);
         if recheck {
+            // Entering an authorized lock screen needs a system wake even
+            // when the captured surface is already producing frames.
+            if console == Console::Locked && self.display_power.is_none() {
+                match super::power_request::LockedDisplay::acquire() {
+                    Ok(power) => self.display_power = Some(power),
+                    Err(error) => tracing::warn!(%error, "Mac lock screen wake request failed"),
+                }
+            }
             if super::power_request::asleep(display) {
                 if !super::power_request::wake(display) {
                     self.retry("display asleep");

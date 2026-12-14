@@ -76,15 +76,13 @@ int fw_console_state(void) {
 bool fw_display_asleep(uint32_t display) {
     return CGDisplayIsAsleep(display ? display : CGMainDisplayID());
 }
-bool fw_wake_display(void) {
+uint32_t fw_remote_activity(void) {
     if (!fw_console_state())
-        return false;
+        return 0;
     IOPMAssertionID activity = kIOPMNullAssertionID;
     IOReturn status = IOPMAssertionDeclareUserActivity(CFSTR("OpenUUYC remote display"),
                                                        kIOPMUserActiveRemote, &activity);
-    if (activity)
-        IOPMAssertionRelease(activity);
-    return status == kIOReturnSuccess;
+    return status == kIOReturnSuccess ? activity : 0;
 }
 uint32_t fw_power(bool viewing) {
     IOPMAssertionID id = 0;
