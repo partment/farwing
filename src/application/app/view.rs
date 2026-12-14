@@ -1456,7 +1456,11 @@ impl DeviceCenterApp {
             form_row(
                 ui,
                 "全螢幕浮動按鈕",
-                "使用觸控全螢幕時，點一下右側的圓形按鈕即可展開工具列。",
+                if cfg!(target_os = "macos") {
+                    "開啟後，改用右側的圓形按鈕展開工具列。關閉時，將指標停在螢幕頂端即可展開。"
+                } else {
+                    "使用觸控全螢幕時，點一下右側的圓形按鈕即可展開工具列。"
+                },
                 |ui| {
                     crate::ui::controls::switch(ui, &mut self.media.fullscreen_floating_ball);
                 },

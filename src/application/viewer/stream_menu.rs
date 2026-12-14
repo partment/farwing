@@ -624,6 +624,11 @@ pub(super) fn show_stream_control_window(
     } else {
         WIDTH
     };
+    // Reserve the actual space above the menu, including the macOS menu bar.
+    // Keep the header, other fixed controls and bottom margin outside the lists.
+    let below_anchor = ctx.content_rect().height() - anchor_offset.y;
+    let page_height = (below_anchor - 98.0).max(140.0);
+    let devices_height = (below_anchor - 198.0).clamp(100.0, 360.0);
     egui::Window::new("串流畫質")
         .id(egui::Id::new("runtime-stream-settings-window"))
         .open(&mut open)
@@ -669,7 +674,7 @@ pub(super) fn show_stream_control_window(
                 match state.page {
                     Page::Display => {
                         egui::ScrollArea::vertical()
-                            .max_height((ctx.content_rect().height() - 150.0).max(140.0))
+                            .max_height(page_height)
                             .show(ui, |ui| {
                                 state
                                     .display
@@ -679,7 +684,7 @@ pub(super) fn show_stream_control_window(
                     Page::Quality => {
                         egui::ScrollArea::vertical()
                             .id_salt("stream-settings-root")
-                            .max_height((ctx.content_rect().height() - 150.0).max(140.0))
+                            .max_height(page_height)
                             .show(ui, |ui| {
                                 let codec = handle.device_preferences().codec;
                                 if menu_row(ui, "這台裝置的編碼偏好", codec.map_or("使用共用設定", |value| value.label()), None, true, true).clicked() {
@@ -928,7 +933,7 @@ pub(super) fn show_stream_control_window(
                         section_separator(ui);
                         egui::ScrollArea::vertical()
                             .id_salt("audio-output-devices")
-                            .max_height((ctx.content_rect().height() - 250.0).clamp(100.0, 360.0))
+                            .max_height(devices_height)
                             .show(ui, |ui| {
                                 for output in &outputs.devices {
                                     if menu_row(ui, &output.name, "", Some(selected.as_ref() == Some(&output.id)), true, false)
@@ -945,7 +950,7 @@ crate::ui::controls::observe_notice(ui.ctx(), "audio-output-disconnected", "音�
                     Page::Advanced => {
                         egui::ScrollArea::vertical()
                             .id_salt("stream-settings-advanced")
-                            .max_height((ctx.content_rect().height() - 150.0).max(140.0))
+                            .max_height(page_height)
                             .show(ui, |ui| {
                                 let aspect = handle.device_preferences().display_aspect;
                                 let label = match aspect {
@@ -1008,7 +1013,7 @@ crate::ui::controls::observe_notice(ui.ctx(), "audio-output-disconnected", "音�
                                 switch_row(ui, "攔截本機快速鍵", &mut view.intercept_shortcuts)
                                     .on_hover_text("為這台裝置儲存，同一裝置的播放視窗共用。開啟後，控制時優先將按鍵交給遠端。關閉後允許本機快速鍵回應。播放器自身快速鍵始終保留。");
                                 switch_row(ui, "全螢幕工具列", &mut view.fullscreen_toolbar)
-                                    .on_hover_text("關閉後全螢幕不再浮出頂部橫條與工具列，只剩畫面。進出全螢幕都靠快速鍵");
+                                    .on_hover_text("關閉後會隱藏全螢幕工具列和浮動按鈕。請使用快速鍵進出全螢幕。");
                                 ui.label(
                                     RichText::new(fullscreen_shortcut_hint())
                                         .size(crate::ui::theme::SMALL)
@@ -1186,7 +1191,7 @@ crate::ui::controls::observe_notice(ui.ctx(), "audio-output-disconnected", "音�
                         let inputs=microphone.input_devices();
                         ctx.request_repaint_after(std::time::Duration::from_millis(250));
                         egui::ScrollArea::vertical().id_salt("microphone-input-devices")
-                            .max_height((ctx.content_rect().height()-250.0).clamp(100.0,360.0))
+                            .max_height(devices_height)
                             .show(ui,|ui| {
                                 if menu_row(ui,"使用系統預設值","",Some(selected.is_none()),true,false).clicked() {
                                     microphone.set_input_device(None);

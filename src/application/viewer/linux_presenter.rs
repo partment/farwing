@@ -27,10 +27,14 @@ use crate::features::remote_input::MouseMode;
 use crate::features::stream_control::RemoteScreen;
 use crate::media::decoder::RenderSurface;
 use crate::platform::graphics::VideoPlacement;
+#[cfg(target_os = "macos")]
+use crate::ui::chrome::set_viewer_fullscreen as set_fullscreen;
+#[cfg(target_os = "linux")]
+use crate::ui::chrome::set_fullscreen;
 use crate::ui::chrome::{
     WindowMoveState, WindowResizeState, cancel_pointer_operation, configure_dwm_window,
-    resize_regions, set_fullscreen, title_bar_height, title_bar_panel,
-    update_nonmodal_window_resize, window_title_bar,
+    resize_regions, title_bar_height, title_bar_panel, update_nonmodal_window_resize,
+    viewer_fullscreen, window_title_bar,
 };
 use crate::ui::controls::{ViewerCaptionIcon, viewer_caption_button as caption_button};
 use crate::ui::gfx::{UiPresenter, UiTimingAudit, split_output};
@@ -48,8 +52,41 @@ use super::{
 
 pub(super) use crate::application::viewer_shortcuts::Action as ViewerShortcut;
 
-/// Space the caption keeps for the brand logo and the device alias.
+/// 裝置名稱與圖示最多占用的寬度，短名稱後面直接接頁籤。
 const TITLE_CAPTION_WIDTH: f32 = 220.0;
+const DEVICE_TAB_GAP: f32 = if cfg!(target_os = "macos") { 8.0 } else { 0.0 };
+
+fn viewer_identity(
+    ui: &mut egui::Ui,
+    content: egui::Rect,
+    alias: &str,
+    switchable: bool,
+) -> egui::Response {
+    use crate::ui::theme;
+    let mut rect = content;
+    rect.max.x = (rect.left() + TITLE_CAPTION_WIDTH - DEVICE_TAB_GAP).min(rect.right());
+    let mut identity = ui.new_child(
+        egui::UiBuilder::new()
+            .max_rect(rect)
+            .layout(egui::Layout::left_to_right(egui::Align::Center)),
+    );
+    identity.set_clip_rect(rect);
+    crate::ui::chrome::paint_brand_logo(&mut identity);
+    let alias = alias.trim_start_matches(crate::VIEWER_TITLE_PREFIX);
+    if switchable {
+        crate::ui::controls::viewer_device_button(&mut identity, alias)
+    } else {
+        identity.add(
+            egui::Label::new(
+                egui::RichText::new(alias)
+                    .size(theme::BODY)
+                    .strong()
+                    .color(theme::TEXT),
+            )
+            .truncate(),
+        )
+    }
+}
 
 pub(crate) struct ConnectingWindowsRunConfig {
     pub connection_key: String,
@@ -610,8 +647,8 @@ impl ConnectingWindowsRunner {
         window.set_title(&format!("{}{}", crate::VIEWER_TITLE_PREFIX, self.alias));
         if let Stage::Playing(player) = &mut self.stage {
             if let Some(saved) = player.session.stream_control.device_preferences().window_size
+                && viewer_fullscreen(&window).is_none()
                 && !window.is_maximized()
-                && window.fullscreen().is_none()
             {
                 let target = crate::features::viewing_settings::clamp_window_size(saved);
                 if super::normal_window_logical_size(&window, window.inner_size()) != Some(target) {
@@ -1030,11 +1067,13 @@ impl ConnectingWindowsRunner {
                     self.connection_tabs.set_alias(&key, self.alias.clone());
                     self.connection_tabs.select(&key);
                     self.audio_restore_geometry.get_or_insert_with(|| {
-                        (
-                            window.inner_size(),
-                            window.is_maximized(),
-                            window.fullscreen(),
-                        )
+                        let fullscreen = viewer_fullscreen(&window);
+                        // Restore the real windowed size before saving it for audio mode.
+                        #[cfg(target_os = "macos")]
+                        if fullscreen.is_some() {
+                            set_fullscreen(&window, None);
+                        }
+                        (window.inner_size(), window.is_maximized(), fullscreen)
                     });
                     configure_audio_window(&window, false);
                     window.set_visible(true);
@@ -1066,8 +1105,8 @@ impl ConnectingWindowsRunner {
                                 super::normal_window_logical_size(&window, size);
                         } else if let Some(saved) =
                             session.stream_control.device_preferences().window_size
+                            && viewer_fullscreen(&window).is_none()
                             && !window.is_maximized()
-                            && window.fullscreen().is_none()
                         {
                             let target =
                                 crate::features::viewing_settings::clamp_window_size(saved);
@@ -1259,6 +1298,7 @@ impl ConnectingWindowsRunner {
                         self.generation += 1;
                         self.audio = None;
                         if let Some(window) = self.window.clone()
+                            && viewer_fullscreen(&window).is_none()
                             && !window.is_resizable()
                         {
                             restore_video_window_constraints(&window);
@@ -1711,33 +1751,15 @@ impl ConnectingWindowsRunner {
                     None,
                 );
             });
-            if window.fullscreen().is_none()
+            if viewer_fullscreen(&window).is_none()
                 && let DetachedStage::Playing(player) = stage
             {
-                let title = player.alias.clone();
-                title_bar_panel(ui, "detached-window-chrome", title_bar_height(), |ui| {
-                    let bar = ui.available_rect_before_wrap();
-                    close_requested |= match player.device_switch() {
-                        Some(switcher) => crate::ui::chrome::window_title_bar_with_identity(
-                            ui,
-                            &window,
-                            &title,
-                            Some(&mut shell.move_state),
-                            true,
-                            &mut |ui: &mut egui::Ui| {
-                                let response = crate::ui::controls::viewer_device_button(
-                                    ui,
-                                    title.trim_start_matches(crate::VIEWER_TITLE_PREFIX),
-                                );
-                                switcher.menu(&response, window.id());
-                            },
-                        ),
-                        None => {
-                            window_title_bar(ui, &window, &title, Some(&mut shell.move_state), true)
-                        }
-                    };
-                    player.title_bar_controls(ui, bar, &window, true);
-                });
+                close_requested |= player.windowed_bar(
+                    ui,
+                    "detached-window-chrome",
+                    &window,
+                    &mut shell.move_state,
+                );
             }
             match stage {
                 DetachedStage::Opening(app) => app.draw(ui),
@@ -1933,42 +1955,25 @@ impl ConnectingWindowsRunner {
                     None,
                 );
             });
-            if window.fullscreen().is_none() {
-                // Windows 的 caption 里，别名那一格是可以点开的设备切换菜单；没有可切换
-                // 的设备时才是普通标签。这里跟着它走，所以标题那一格由播放器自己画。
-                let switcher = match stage {
-                    Stage::Playing(player) => player.device_switch(),
-                    _ => None,
-                };
-                title_bar_panel(ui, "player-window-chrome", title_bar_height(), |ui| {
-                    let bar = ui.available_rect_before_wrap();
-                    close_requested |= match switcher.as_ref() {
-                        Some(switcher) => crate::ui::chrome::window_title_bar_with_identity(
+            if viewer_fullscreen(&window).is_none() {
+                if let Stage::Playing(player) = stage {
+                    close_requested |= player.windowed_bar(
+                        ui,
+                        "player-window-chrome",
+                        &window,
+                        &mut shell.move_state,
+                    );
+                } else {
+                    title_bar_panel(ui, "player-window-chrome", title_bar_height(), |ui| {
+                        close_requested |= window_title_bar(
                             ui,
                             &window,
                             &title,
                             Some(&mut shell.move_state),
                             audio.is_none(),
-                            &mut |ui: &mut egui::Ui| {
-                                let response = crate::ui::controls::viewer_device_button(
-                                    ui,
-                                    title.trim_start_matches(crate::VIEWER_TITLE_PREFIX),
-                                );
-                                switcher.menu(&response, window.id());
-                            },
-                        ),
-                        None => window_title_bar(
-                            ui,
-                            &window,
-                            &title,
-                            Some(&mut shell.move_state),
-                            audio.is_none(),
-                        ),
-                    };
-                    if let Stage::Playing(player) = stage {
-                        player.title_bar_controls(ui, bar, &window, true);
-                    }
-                });
+                        );
+                    });
+                }
                 if !matches!(stage, Stage::Playing(_)) && connection_tabs.len() > 1 {
                     title_bar_panel(ui, "waiting-connection-tabs", title_bar_height(), |ui| {
                         let bar = ui.available_rect_before_wrap();
@@ -3249,8 +3254,7 @@ impl Player {
         })
     }
 
-    /// 全屏时标题栏整条隐藏，操作栏改为浮在画面顶部的一条：内容与标题栏同一套，
-    /// 只是不占画面位置。行为（自动收起、进入提示）与 Windows 的浮条一致。
+    /// 全螢幕工具列浮在畫面上，不改變遠端桌面的座標。
     fn show_fullscreen_chrome(&mut self, context: &egui::Context, window: &Arc<Window>) {
         if self.fullscreen_chrome.dismisses_menu(context) {
             self.stream_control_ui.open = false;
@@ -3260,83 +3264,114 @@ impl Player {
         let pending = self.pending.is_some();
         // 绘制闭包要用整个 `self`，先把浮条状态挪出来，画完再放回去。
         let mut chrome = std::mem::take(&mut self.fullscreen_chrome);
+        #[cfg(target_os = "macos")]
+        {
+            let (height, zone) = crate::ui::chrome::viewer_top(window);
+            chrome.macos_top(context, height, zone);
+        }
         chrome.show(context, relative, menu_open, pending, |ui| {
-            self.fullscreen_bar(ui, window);
+            self.viewer_bar(ui, window);
         });
         self.fullscreen_chrome = chrome;
     }
 
-    /// 浮条的内容：左边品牌与设备切换，中间与标题栏同一排按钮和屏标签，右边窗口按钮。
-    fn fullscreen_bar(&mut self, ui: &mut egui::Ui, window: &Arc<Window>) {
+    fn windowed_bar(
+        &mut self,
+        ui: &mut egui::Ui,
+        id: &'static str,
+        window: &Arc<Window>,
+        moving: &mut WindowMoveState,
+    ) -> bool {
+        #[cfg(target_os = "macos")]
+        {
+            super::fullscreen_chrome::windowed_toolbar(
+                ui,
+                id,
+                |ui, rect| crate::ui::chrome::title_drag(ui, window, rect, Some(moving)),
+                |ui| self.viewer_bar(ui, window),
+            );
+            false
+        }
+        #[cfg(target_os = "linux")]
+        {
+            let title = self.alias.clone();
+            title_bar_panel(ui, id, title_bar_height(), |ui| {
+                let bar = ui.available_rect_before_wrap();
+                let closed = match self.device_switch() {
+                    Some(switcher) => crate::ui::chrome::window_title_bar_with_identity(
+                        ui,
+                        window,
+                        &title,
+                        Some(moving),
+                        true,
+                        &mut |ui| {
+                            let response = crate::ui::controls::viewer_device_button(
+                                ui,
+                                title.trim_start_matches(crate::VIEWER_TITLE_PREFIX),
+                            );
+                            switcher.menu(&response, window.id());
+                        },
+                    ),
+                    None => window_title_bar(ui, window, &title, Some(moving), true),
+                };
+                self.title_bar_controls(ui, bar, window, bar.left() + TITLE_CAPTION_WIDTH, true);
+                closed
+            })
+            .inner
+        }
+    }
+
+    fn viewer_bar(&mut self, ui: &mut egui::Ui, window: &Arc<Window>) {
         use crate::ui::theme;
         ui.set_min_height(theme::WINDOW_TITLE_CONTENT_HEIGHT);
         let rect = egui::Rect::from_min_size(
             ui.available_rect_before_wrap().min,
             egui::vec2(ui.available_width(), theme::WINDOW_TITLE_CONTENT_HEIGHT),
         );
-        // 和标题栏一样：左边留出品牌与别名那一格，右边留出窗口按钮那一格。
-        let controls_left = (rect.right() - theme::WINDOW_CONTROLS_WIDTH).max(rect.left());
-        let identity_rect = egui::Rect::from_min_max(
-            rect.min,
-            egui::pos2(
-                (rect.left() + TITLE_CAPTION_WIDTH).min(controls_left),
-                rect.bottom(),
-            ),
-        );
-        let mut identity = ui.new_child(
-            egui::UiBuilder::new()
-                .max_rect(identity_rect)
-                .layout(egui::Layout::left_to_right(egui::Align::Center)),
-        );
-        identity.set_clip_rect(identity_rect);
-        crate::ui::chrome::paint_brand_logo(&mut identity);
-        let alias = self.alias.trim_start_matches(crate::VIEWER_TITLE_PREFIX);
-        match self.device_switch() {
-            Some(switcher) => {
-                let response = crate::ui::controls::viewer_device_button(&mut identity, alias);
-                switcher.menu(&response, window.id());
-            }
-            None => {
-                identity.add(
-                    egui::Label::new(
-                        egui::RichText::new(alias)
-                            .size(theme::BODY)
-                            .strong()
-                            .color(theme::TEXT),
-                    )
-                    .truncate(),
-                );
-            }
+        let (content, buttons) = crate::ui::chrome::title_regions(rect, true);
+        let switcher = self.device_switch();
+        let device = viewer_identity(ui, content, &self.alias, switcher.is_some());
+        if let Some(switcher) = switcher {
+            switcher.menu(&device, window.id());
         }
-        self.title_bar_controls(ui, rect, window, false);
+        let tabs_left = if cfg!(target_os = "macos") {
+            device.rect.right() + DEVICE_TAB_GAP
+        } else {
+            content.left() + TITLE_CAPTION_WIDTH
+        };
+        self.title_bar_controls(ui, content, window, tabs_left, false);
 
         let mut controls = ui.new_child(
             egui::UiBuilder::new()
-                .max_rect(
-                    egui::Rect::from_min_max(egui::pos2(controls_left, rect.top()), rect.max)
-                        .shrink2(egui::vec2(4.0, 0.0)),
-                )
+                .max_rect(buttons.shrink2(egui::vec2(4.0, 0.0)))
                 .layout(egui::Layout::left_to_right(egui::Align::Center)),
         );
         controls.spacing_mut().item_spacing.x = 4.0;
-        // 和 Windows 的全屏浮条一样：最小化、退出全屏、关闭。
-        if caption_button(&mut controls, ViewerCaptionIcon::Minimize, false, "最小化").clicked()
-        {
-            crate::ui::chrome::minimize_window(window);
-        }
-        if caption_button(&mut controls, ViewerCaptionIcon::Restore, false, "結束全螢幕").clicked()
-        {
-            set_fullscreen(window, None);
-        }
-        if caption_button(
-            &mut controls,
-            ViewerCaptionIcon::Close,
-            false,
-            "關閉目前串流視窗",
-        )
-        .clicked()
-        {
-            self.run_shortcut(ViewerShortcut::Close, window);
+        use ViewerCaptionIcon::{Close, Maximize, Minimize, Restore};
+        let order = if cfg!(target_os = "macos") {
+            let toggle = if viewer_fullscreen(window).is_some() {
+                Restore
+            } else {
+                Maximize
+            };
+            [Close, Minimize, toggle]
+        } else {
+            [Minimize, Restore, Close]
+        };
+        for icon in order {
+            let hint = match icon {
+                Close => "關閉目前串流視窗",
+                Minimize => "最小化",
+                Maximize => "進入全螢幕",
+                _ => "結束全螢幕",
+            };
+            if caption_button(&mut controls, icon, false, hint).clicked() {
+                match icon {
+                    Close => self.run_shortcut(ViewerShortcut::Close, window),
+                    Minimize => crate::ui::chrome::minimize_window(window),
+                    _ => toggle_fullscreen(window),
+                }
+            }
         }
     }
 
@@ -3359,7 +3394,7 @@ impl Player {
         let content = ui.available_rect_before_wrap();
         // 全屏时标题栏整条不画，操作栏改由浮条承担（见 `show_fullscreen_chrome`）。
         // 关掉「全屏工具栏」之后连浮条也没有，全屏只剩画面。
-        let floating = window.fullscreen().is_some() && self.fullscreen_toolbar;
+        let floating = viewer_fullscreen(window).is_some() && self.fullscreen_toolbar;
         self.fullscreen_chrome.sync(floating);
         if floating {
             self.show_fullscreen_chrome(ui.ctx(), window);
@@ -3419,8 +3454,7 @@ impl Player {
             &mut view,
             screen_id,
             local_size,
-            // 全屏时把菜单向左让到浮条之外，和 Windows 的 `menu_inset` 一样。
-            egui::vec2(-114.0 - self.fullscreen_chrome.menu_inset(ui.ctx()), 52.0),
+            self.fullscreen_chrome.stream_menu_offset(ui.ctx()),
         );
         self.set_performance_mode(view.performance_mode);
         self.session
@@ -3631,20 +3665,20 @@ impl Player {
         self.cursor_note("painted");
     }
 
-    /// The player commands, placed in the window caption between the title and
-    /// the window buttons. The Windows player has the same row, in the same
-    /// order, with the same icons — 鼠标、麦克风、1:1、批注、插件、画质，最右是
-    /// 窗口按钮。Linux 上还没实现的那几个画成禁用而不是不画：一眼就能看出缺什么。
-    pub(super) fn title_bar_controls(
+    /// 共用串流控制和顯示器頁籤，Linux 視窗標題列另留右側視窗按鈕的位置。
+    fn title_bar_controls(
         &mut self,
         ui: &mut egui::Ui,
         bar: egui::Rect,
         window: &Arc<Window>,
-        fullscreen_button: bool,
+        left: f32,
+        linux_title: bool,
     ) {
-        // Leave the logo and alias on the left and the window buttons on the right.
-        let left = bar.left() + TITLE_CAPTION_WIDTH;
-        let right = bar.right() - crate::ui::theme::WINDOW_CONTROLS_WIDTH - 4.0;
+        let right = if linux_title {
+            bar.right() - crate::ui::theme::WINDOW_CONTROLS_WIDTH - 4.0
+        } else {
+            bar.right() - 4.0
+        };
         if right - left < 120.0 {
             return;
         }
@@ -3652,7 +3686,7 @@ impl Player {
             egui::pos2(left, bar.top()),
             egui::pos2(
                 right,
-                bar.top() + crate::ui::theme::WINDOW_TITLE_CONTENT_HEIGHT,
+                bar.bottom().min(bar.top() + crate::ui::theme::WINDOW_TITLE_CONTENT_HEIGHT),
             ),
         );
         let mut row = ui.new_child(
@@ -3676,6 +3710,7 @@ impl Player {
         }
 
         // 这两样是 Windows 播放器里才有的东西：插件面板和批注整套界面都在那边。
+        #[cfg(target_os = "linux")]
         for (icon, hint) in [
             (ViewerCaptionIcon::Plugins, "Linux 主控還沒有外掛程式面板"),
             (ViewerCaptionIcon::Annotation, "Linux 主控還沒有標註"),
@@ -3685,14 +3720,11 @@ impl Player {
                 .on_disabled_hover_text(hint);
         }
 
-        // Windows 的 caption 里没有全屏按钮：它全屏之后会浮出一根工具条。Linux 的全屏
-        // 入口只有快捷键，所以标题栏里留这一个；全屏浮条自己不画它，退出全屏用浮条里
-        // 的窗口按钮（和 Windows 一样）。
-        if fullscreen_button
+        if linux_title
             && caption_button(
                 &mut row,
                 ViewerCaptionIcon::Fullscreen,
-                window.fullscreen().is_some(),
+                viewer_fullscreen(window).is_some(),
                 "切換全螢幕",
             )
             .clicked()
@@ -3702,6 +3734,7 @@ impl Player {
 
         // 1:1 也还没做：Windows 那边只是往右下 request_inner_size，不挪窗口，
         // Wayland 上也做得到。
+        #[cfg(target_os = "linux")]
         row.add_enabled_ui(false, |ui| {
             caption_button(ui, ViewerCaptionIcon::OneToOne, false, "")
         })
@@ -5041,8 +5074,14 @@ impl Drop for FrameWakeBridge {
     }
 }
 
+#[cfg(target_os = "macos")]
 fn toggle_fullscreen(window: &Arc<Window>) {
-    if window.fullscreen().is_some() {
+    crate::ui::chrome::toggle_viewer_fullscreen(window);
+}
+
+#[cfg(target_os = "linux")]
+fn toggle_fullscreen(window: &Arc<Window>) {
+    if viewer_fullscreen(window).is_some() {
         set_fullscreen(window, None);
     } else {
         set_fullscreen(window, Some(winit::window::Fullscreen::Borderless(None)));
@@ -5160,6 +5199,10 @@ fn configure_audio_window(window: &Window, compact: bool) {
 }
 
 fn restore_video_window_constraints(window: &Window) {
+    #[cfg(target_os = "macos")]
+    if viewer_fullscreen(window).is_some() {
+        return;
+    }
     window.set_max_inner_size(None::<LogicalSize<f32>>);
     window.set_resizable(true);
     window.set_enabled_buttons(winit::window::WindowButtons::all());
@@ -5251,6 +5294,30 @@ fn device_key(device: DeviceId) -> usize {
 mod screen_tests {
     use super::*;
     use crate::features::stream_control::{RemoteDisplayInfo, RemoteDisplayMode};
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn viewer_device_name_takes_only_its_actual_width() {
+        let ctx = egui::Context::default();
+        crate::ui::fonts::install(&ctx);
+        let mut output = ctx.run_ui(egui::RawInput::default(), |ui| {
+            let row = egui::Rect::from_min_size(egui::pos2(120.0, 4.0), egui::vec2(620.0, 36.0));
+            for switchable in [false, true] {
+                let mut end = |alias: &str| {
+                    viewer_identity(ui, row, alias, switchable).rect.right() + DEVICE_TAB_GAP
+                };
+                let short = end("PC");
+                let medium = end("Home Office");
+                let long = end(&"Workstation".repeat(10));
+                assert!(
+                    short < medium && medium < long,
+                    "switchable={switchable} short={short} medium={medium} long={long}"
+                );
+                assert!(long <= row.left() + TITLE_CAPTION_WIDTH);
+            }
+        });
+        output.textures_delta.clear();
+    }
 
     #[cfg(target_os = "macos")]
     #[test]

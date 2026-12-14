@@ -780,8 +780,8 @@ pub(super) fn normal_window_logical_size(
 ) -> Option<(u32, u32)> {
     if size.width == 0
         || size.height == 0
+        || crate::ui::chrome::viewer_fullscreen(window).is_some()
         || window.is_maximized()
-        || window.fullscreen().is_some()
         || window.is_minimized() == Some(true)
     {
         return None;

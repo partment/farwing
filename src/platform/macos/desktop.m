@@ -5,6 +5,7 @@
 #import <IOKit/pwr_mgt/IOPMLib.h>
 #import <ImageIO/ImageIO.h>
 #import <QuartzCore/CAMetalLayer.h>
+#import <QuartzCore/CAMediaTimingFunction.h>
 #import <ServiceManagement/ServiceManagement.h>
 #import <SystemConfiguration/SystemConfiguration.h>
 #import <objc/runtime.h>
@@ -366,55 +367,133 @@ bool fw_manage_permission(uint32_t kind) {
 }
 
 // Keep the viewer role on the actual NSWindow, including detached displays.
-// winit owns the delegate and its fullscreen state, so observe AppKit instead.
+// Keep the regular window in its Space. AppKit's native fullscreen Space can
+// reveal both the menu and a title bar even for a transparent hidden title.
 static char FWViewerKey;
 static NSUInteger FWFocusOrder;
 
 @interface FWViewer : NSObject
 @property(nonatomic) NSUInteger focusOrder;
-@property(nonatomic) BOOL minimizeAfterExit;
-@property(nonatomic) BOOL restoreFullscreen;
+@property(nonatomic, weak) NSWindow *window;
+@property(nonatomic) BOOL fullscreen, presenting, transitioning;
+@property(nonatomic) NSUInteger transitionID;
+@property(nonatomic) NSRect windowedFrame;
+@property(nonatomic) NSWindowStyleMask windowedStyle;
+@property(nonatomic) BOOL windowedMovable;
+@property(nonatomic) NSApplicationPresentationOptions savedOptions;
 @end
 
 @implementation FWViewer
+// Only the focused viewer owns the app-wide presentation options.
+- (void)present:(NSNotification *)note {
+    if (!self.fullscreen || self.presenting || !NSApp.active ||
+        !self.window.keyWindow || self.window.miniaturized)
+        return;
+    self.savedOptions = NSApp.presentationOptions;
+    self.presenting = YES;
+    NSApp.presentationOptions = (self.savedOptions &
+        ~(NSApplicationPresentationAutoHideMenuBar | NSApplicationPresentationAutoHideDock |
+          NSApplicationPresentationAutoHideToolbar)) |
+        NSApplicationPresentationHideMenuBar | NSApplicationPresentationHideDock;
+}
+
+- (void)restorePresentation:(NSNotification *)note {
+    if (!self.presenting)
+        return;
+    self.presenting = NO;
+    NSApp.presentationOptions = self.savedOptions;
+}
+
+- (void)fitScreen:(NSNotification *)note {
+    NSWindow *window = self.window;
+    NSScreen *screen = window.screen;
+    if (!self.fullscreen || self.transitioning || !screen || window.miniaturized)
+        return;
+    if (!NSEqualRects(window.frame, screen.frame))
+        [window setFrame:screen.frame display:YES];
+}
+
+- (void)finishTransition {
+    NSWindow *window = self.window;
+    self.transitioning = NO;
+    if (self.fullscreen) {
+        [self fitScreen:nil];
+    } else {
+        [self restorePresentation:nil];
+        window.styleMask = self.windowedStyle;
+        window.movable = self.windowedMovable;
+        // Restoring Titled recreates the three standard buttons.
+        window.titlebarAppearsTransparent = YES;
+        window.titleVisibility = NSWindowTitleHidden;
+        for (NSWindowButton i = NSWindowCloseButton; i <= NSWindowZoomButton; i++)
+            [window standardWindowButton:i].hidden = YES;
+        NSRect frame = self.windowedFrame;
+        if (window.screen && !NSIntersectsRect(frame, window.screen.frame))
+            frame = [window constrainFrameRect:frame toScreen:window.screen];
+        if (!NSEqualRects(window.frame, frame))
+            [window setFrame:frame display:YES];
+    }
+    [window makeFirstResponder:window.contentView];
+    window.contentView.needsDisplay = YES;
+}
+
+// Animate only explicit user toggles. Audio mode and Dock operations need
+// their final geometry synchronously, even if a toggle is still in flight.
+- (void)changeFullscreen:(BOOL)enabled animated:(BOOL)animated {
+    NSWindow *window = self.window;
+    if (!window || (enabled && !window.screen) || (!self.transitioning && self.fullscreen == enabled))
+        return;
+
+    BOOL starting = !self.fullscreen && !self.transitioning;
+    NSUInteger transitionID = ++self.transitionID;
+    self.fullscreen = enabled;
+    self.transitioning = YES;
+    if (starting) {
+        self.windowedFrame = window.frame;
+        self.windowedStyle = window.styleMask;
+        self.windowedMovable = window.movable;
+        [self present:nil];
+        window.styleMask = NSWindowStyleMaskBorderless | NSWindowStyleMaskMiniaturizable |
+                           NSWindowStyleMaskClosable;
+        window.movable = NO;
+        [window makeFirstResponder:window.contentView];
+    }
+
+    NSRect target = enabled ? window.screen.frame : self.windowedFrame;
+    BOOL animate = animated && window.visible && !window.miniaturized &&
+                   !NSWorkspace.sharedWorkspace.accessibilityDisplayShouldReduceMotion &&
+                   !NSEqualRects(window.frame, target);
+    // The animator proxy retargets from the current frame on a rapid reversal.
+    // A zero-duration animation also cancels any previous resize immediately.
+    [NSAnimationContext runAnimationGroup:^(NSAnimationContext *context) {
+        context.duration = animate ? 0.28 : 0;
+        context.timingFunction = [CAMediaTimingFunction functionWithName:kCAMediaTimingFunctionEaseInEaseOut];
+        [window.animator setFrame:target display:YES];
+    } completionHandler:^{
+        if (animate && self.transitionID == transitionID)
+            [self finishTransition];
+    }];
+    if (!animate)
+        [self finishTransition];
+}
+
+- (void)willMinimize:(NSNotification *)note {
+    if (self.transitioning)
+        [self changeFullscreen:self.fullscreen animated:NO];
+    [self restorePresentation:note];
+}
+
 - (void)focused:(NSNotification *)note {
     self.focusOrder = ++FWFocusOrder;
-    // Dock restoration can finish before this window becomes key, or vice versa.
-    [self restoreIfReady:note];
-}
-
-- (void)exitedFullscreen:(NSNotification *)note {
-    if (!self.minimizeAfterExit)
-        return;
-    NSWindow *window = note.object;
-    // Let winit finish restoring the window style and zoom state first.
-    dispatch_async(dispatch_get_main_queue(), ^{
-        if (!self.minimizeAfterExit)
-            return;
-        self.minimizeAfterExit = NO;
-        if (!window.visible || (window.styleMask & NSWindowStyleMaskFullScreen))
-            return;
-        self.restoreFullscreen = YES;
-        [window miniaturize:nil];
-    });
-}
-
-- (void)restoreIfReady:(NSNotification *)note {
-    if (!self.restoreFullscreen)
-        return;
-    NSWindow *window = note.object;
-    dispatch_async(dispatch_get_main_queue(), ^{
-        if (!self.restoreFullscreen || !window.visible || window.miniaturized || !window.keyWindow)
-            return;
-        self.restoreFullscreen = NO;
-        if (!(window.styleMask & NSWindowStyleMaskFullScreen))
-            [window toggleFullScreen:nil];
-    });
+    [self fitScreen:note];
+    [self present:note];
 }
 
 - (void)closed:(NSNotification *)note {
-    self.minimizeAfterExit = NO;
-    self.restoreFullscreen = NO;
+    ++self.transitionID;
+    self.transitioning = NO;
+    [self restorePresentation:note];
+    self.fullscreen = NO;
     [NSNotificationCenter.defaultCenter removeObserver:self];
     objc_setAssociatedObject(note.object, &FWViewerKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
 }
@@ -425,27 +504,76 @@ void fw_register_viewer(void *view) {
     if (!window || objc_getAssociatedObject(window, &FWViewerKey))
         return;
     FWViewer *viewer = [FWViewer new];
+    viewer.window = window;
+    window.collectionBehavior = (window.collectionBehavior &
+        ~(NSWindowCollectionBehaviorFullScreenPrimary | NSWindowCollectionBehaviorFullScreenAuxiliary)) |
+        NSWindowCollectionBehaviorFullScreenNone;
     objc_setAssociatedObject(window, &FWViewerKey, viewer, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     if (window.keyWindow)
         viewer.focusOrder = ++FWFocusOrder;
     NSNotificationCenter *center = NSNotificationCenter.defaultCenter;
+    [center addObserver:viewer selector:@selector(fitScreen:)
+                   name:NSWindowDidChangeScreenNotification object:window];
+    [center addObserver:viewer selector:@selector(fitScreen:)
+                   name:NSApplicationDidChangeScreenParametersNotification object:nil];
     [center addObserver:viewer selector:@selector(focused:)
                    name:NSWindowDidBecomeKeyNotification object:window];
-    [center addObserver:viewer selector:@selector(exitedFullscreen:)
-                   name:NSWindowDidExitFullScreenNotification object:window];
-    [center addObserver:viewer selector:@selector(restoreIfReady:)
+    [center addObserver:viewer selector:@selector(willMinimize:)
+                   name:NSWindowWillMiniaturizeNotification object:window];
+    [center addObserver:viewer selector:@selector(focused:)
                    name:NSWindowDidDeminiaturizeNotification object:window];
+    [center addObserver:viewer selector:@selector(restorePresentation:)
+                   name:NSWindowDidResignKeyNotification object:window];
+    [center addObserver:viewer selector:@selector(restorePresentation:)
+                   name:NSApplicationWillResignActiveNotification object:NSApp];
+    [center addObserver:viewer selector:@selector(present:)
+                   name:NSApplicationDidBecomeActiveNotification object:NSApp];
     [center addObserver:viewer selector:@selector(closed:)
                    name:NSWindowWillCloseNotification object:window];
 }
 
-bool fw_defer_viewer_minimize(void *view, bool fullscreen) {
+bool fw_viewer_fullscreen(void *view) {
     NSWindow *window = [(__bridge NSView *)view window];
     FWViewer *viewer = objc_getAssociatedObject(window, &FWViewerKey);
-    if (!viewer || (!fullscreen && !viewer.minimizeAfterExit))
-        return false;
-    viewer.minimizeAfterExit = YES;
-    return true;
+    // Keep window chrome hidden and intermediate frame sizes out of preferences.
+    return viewer.fullscreen || viewer.transitioning;
+}
+
+void fw_set_viewer_fullscreen(void *view, bool enabled) {
+    NSWindow *window = [(__bridge NSView *)view window];
+    FWViewer *viewer = objc_getAssociatedObject(window, &FWViewerKey);
+    [viewer changeFullscreen:enabled animated:NO];
+}
+
+void fw_toggle_viewer_fullscreen(void *view) {
+    NSWindow *window = [(__bridge NSView *)view window];
+    FWViewer *viewer = objc_getAssociatedObject(window, &FWViewerKey);
+    [viewer changeFullscreen:!viewer.fullscreen animated:YES];
+}
+
+static int fw_top_zone(NSRect screen, NSPoint point, CGFloat safeTop) {
+    CGFloat depth = NSMaxY(screen) - point.y;
+    if (NSIsEmptyRect(screen) || point.x < NSMinX(screen) || point.x >= NSMaxX(screen) ||
+        depth < 0 || depth >= NSHeight(screen))
+        return -1;
+    if (depth <= 2)
+        return 2;
+    return depth <= safeTop + 8 ? 1 : 0;
+}
+
+int fw_viewer_top(void *view, double *inset) {
+    NSWindow *window = [(__bridge NSView *)view window];
+    FWViewer *viewer = objc_getAssociatedObject(window, &FWViewerKey);
+    NSScreen *display = window.screen;
+    *inset = 0;
+    if (@available(macOS 12.0, *))
+        *inset = display.safeAreaInsets.top;
+    if (!viewer.fullscreen || viewer.transitioning || !display || !NSApp.active ||
+        !window.keyWindow || window.miniaturized)
+        return -1;
+    if (NSEvent.pressedMouseButtons)
+        return 0;
+    return fw_top_zone(display.frame, NSEvent.mouseLocation, *inset);
 }
 
 static NSWindow *fw_reopen_viewer(void) {

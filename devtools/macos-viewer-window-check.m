@@ -9,14 +9,6 @@ static void notify(NSWindow *window, NSNotificationName name) {
     [NSNotificationCenter.defaultCenter postNotificationName:name object:window];
 }
 
-static void drain(void) {
-    __block BOOL done = NO;
-    dispatch_async(dispatch_get_main_queue(), ^{ done = YES; });
-    NSDate *deadline = [NSDate dateWithTimeIntervalSinceNow:2];
-    while (!done && deadline.timeIntervalSinceNow > 0)
-        [NSRunLoop.mainRunLoop runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.005]];
-    assert(done);
-}
 
 static int mainRequests;
 static void request(bool quit) {
@@ -31,20 +23,19 @@ static void request(bool quit) {
 @end
 
 @interface ProbeWindow : NSWindow
-@property(nonatomic) BOOL shown, mini, active, full;
-@property(nonatomic) int minimizes, raised, toggles;
+@property(nonatomic) BOOL shown, mini, active;
+@property(nonatomic) int raised;
 @end
 
 @implementation ProbeWindow
 - (BOOL)isVisible { return self.shown; }
 - (BOOL)isMiniaturized { return self.mini; }
 - (BOOL)isKeyWindow { return self.active; }
-- (NSWindowStyleMask)styleMask {
-    return super.styleMask | (self.full ? NSWindowStyleMaskFullScreen : 0);
-}
+- (BOOL)canBecomeKeyWindow { return YES; }
+- (BOOL)canBecomeMainWindow { return YES; }
 - (void)miniaturize:(id)sender {
-    assert(!self.full);
-    self.minimizes++;
+    assert(self.styleMask & NSWindowStyleMaskMiniaturizable);
+    notify(self, NSWindowWillMiniaturizeNotification);
     self.mini = YES;
     self.active = self.shown = NO;
 }
@@ -59,40 +50,83 @@ static void request(bool quit) {
     self.active = self.shown = YES;
     notify(self, NSWindowDidBecomeKeyNotification);
 }
-- (void)toggleFullScreen:(id)sender {
-    assert(!self.full && !self.mini && self.active);
-    self.toggles++;
-    self.full = YES;
-}
+- (void)toggleFullScreen:(id)sender { assert(!"Unexpected native fullscreen Space"); }
 @end
 
 static ProbeWindow *makeWindow(void) {
     ProbeWindow *w = [[ProbeWindow alloc] initWithContentRect:NSMakeRect(0, 0, 500, 350)
                                                    styleMask:NSWindowStyleMaskTitled | NSWindowStyleMaskResizable |
-                                                             NSWindowStyleMaskMiniaturizable
+                                                             NSWindowStyleMaskMiniaturizable | NSWindowStyleMaskClosable |
+                                                             NSWindowStyleMaskFullSizeContentView
                                                      backing:NSBackingStoreBuffered
                                                        defer:NO];
     w.releasedWhenClosed = NO;
+    w.titleVisibility = NSWindowTitleHidden;
+    w.titlebarAppearsTransparent = YES;
+    for (NSWindowButton i = NSWindowCloseButton; i <= NSWindowZoomButton; i++)
+        [w standardWindowButton:i].hidden = YES;
     w.shown = YES;
     return w;
 }
 
-static void minimizeFullscreen(ProbeWindow *w) {
-    w.full = YES;
-    int before = w.minimizes;
-    void *view = (__bridge void *)w.contentView;
-    assert(fw_defer_viewer_minimize(view, true));
-    assert(fw_defer_viewer_minimize(view, false)); // second click during exit
-    w.full = NO;
-    notify(w, NSWindowDidExitFullScreenNotification);
-    assert(w.minimizes == before);
-    drain();
-    assert(w.mini && w.minimizes == before + 1);
+
+static void waitFor(BOOL (^condition)(void)) {
+    NSDate *deadline = [NSDate dateWithTimeIntervalSinceNow:2];
+    while (!condition() && deadline.timeIntervalSinceNow > 0)
+        [NSRunLoop.mainRunLoop runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.005]];
+    assert(condition());
 }
 
+static void checkTransitions(ProbeWindow *window) {
+    void *view = (__bridge void *)window.contentView;
+    FWViewer *viewer = objc_getAssociatedObject(window, &FWViewerKey);
+    NSRect original = window.frame, screen = window.screen.frame;
+    BOOL reduced = NSWorkspace.sharedWorkspace.accessibilityDisplayShouldReduceMotion;
+    fw_toggle_viewer_fullscreen(view);
+    assert(fw_viewer_fullscreen(view));
+    if (!reduced) {
+        waitFor(^BOOL{ return !NSEqualRects(window.frame, original); });
+        assert(viewer.transitioning && !NSEqualRects(window.frame, screen));
+    }
+    waitFor(^BOOL{ return !viewer.transitioning; });
+    assert(NSEqualRects(window.frame, screen));
+    fw_toggle_viewer_fullscreen(view);
+    if (!reduced) {
+        waitFor(^BOOL{ return !NSEqualRects(window.frame, screen); });
+        assert(viewer.transitioning && fw_viewer_fullscreen(view));
+        assert(!(window.styleMask & NSWindowStyleMaskTitled));
+        // Reverse before the original exit completes.
+        fw_toggle_viewer_fullscreen(view);
+        waitFor(^BOOL{ return !viewer.transitioning; });
+        assert(fw_viewer_fullscreen(view) && NSEqualRects(window.frame, screen));
+        fw_toggle_viewer_fullscreen(view);
+    }
+    waitFor(^BOOL{ return !viewer.transitioning; });
+    assert(!fw_viewer_fullscreen(view) && NSEqualRects(window.frame, original));
+
+    fw_toggle_viewer_fullscreen(view);
+    [window miniaturize:nil];
+    assert(!viewer.transitioning && NSEqualRects(window.frame, screen));
+    [window deminiaturize:nil];
+    fw_toggle_viewer_fullscreen(view);
+    fw_set_viewer_fullscreen(view, false);
+    assert(!viewer.transitioning && NSEqualRects(window.frame, original));
+    assert((__bridge void *)window.contentView == view);
+}
+// Exercise the notification lifecycle without changing the desktop's menu or Dock.
+@interface ProbeApp : NSApplication
+@property(nonatomic) BOOL probeActive;
+@property(nonatomic) NSApplicationPresentationOptions probeOptions;
+@end
+@implementation ProbeApp
+- (BOOL)isActive { return self.probeActive; }
+- (NSApplicationPresentationOptions)presentationOptions { return self.probeOptions; }
+- (NSApplicationPresentationOptions)currentSystemPresentationOptions { return self.probeOptions; }
+- (void)setPresentationOptions:(NSApplicationPresentationOptions)options { self.probeOptions = options; }
+@end
 int main(void) {
     @autoreleasepool {
-        [NSApplication sharedApplication];
+        ProbeApp *app = [ProbeApp sharedApplication];
         [NSApp setActivationPolicy:NSApplicationActivationPolicyProhibited];
         ProbeTray *tray = [ProbeTray new];
         tray.callback = request;
@@ -101,6 +135,60 @@ int main(void) {
         assert(mainRequests == 1);
         fw_register_viewer((__bridge void *)a.contentView);
         fw_register_viewer((__bridge void *)b.contentView);
+        NSApp.mainMenu = [NSMenu new];
+        void *view = (__bridge void *)a.contentView;
+        NSRect original = a.frame;
+        NSWindowStyleMask style = a.styleMask;
+        assert(!fw_viewer_fullscreen(view));
+        assert(a.collectionBehavior & NSWindowCollectionBehaviorFullScreenNone);
+        // The top edge belongs only to the viewer's own display.
+        NSRect screen = NSMakeRect(-1440, -900, 1440, 900);
+        assert(fw_top_zone(screen, NSMakePoint(-600, 0), 30) == 2);
+        assert(fw_top_zone(screen, NSMakePoint(-600, -2), 30) == 2);
+        assert(fw_top_zone(screen, NSMakePoint(-600, -6), 0) == 1);
+        assert(fw_top_zone(screen, NSMakePoint(-600, -35), 30) == 1);
+        assert(fw_top_zone(screen, NSMakePoint(-600, -35), 0) == 0);
+        assert(fw_top_zone(screen, NSMakePoint(-600, -80), 30) == 0);
+        assert(fw_top_zone(screen, NSMakePoint(0, 0), 30) == -1);
+        assert(fw_top_zone(screen, NSMakePoint(-600, 1), 30) == -1);
+        double inset;
+        assert(fw_viewer_top(view, &inset) == -1);
+        NSApplicationPresentationOptions previous =
+            NSApplicationPresentationAutoHideDock | NSApplicationPresentationAutoHideMenuBar;
+        app.probeOptions = previous;
+        checkTransitions(a);
+        assert(app.probeOptions == previous);
+        app.probeActive = YES;
+        a.active = YES;
+        fw_set_viewer_fullscreen(view, true);
+        fw_set_viewer_fullscreen(view, true);
+        assert(fw_viewer_fullscreen(view));
+        assert((__bridge void *)a.contentView == view);
+        assert(!(a.styleMask & (NSWindowStyleMaskTitled | NSWindowStyleMaskFullScreen)));
+        assert(![a standardWindowButton:NSWindowCloseButton] && !a.movable);
+        assert(NSEqualRects(a.frame, a.screen.frame));
+        [a setFrame:original display:NO];
+        notify(a, NSWindowDidChangeScreenNotification);
+        assert(NSEqualRects(a.frame, a.screen.frame));
+        NSApplicationPresentationOptions expected =
+            NSApplicationPresentationHideDock | NSApplicationPresentationHideMenuBar;
+        assert(app.probeOptions == expected);
+        fw_viewer_top(view, &inset);
+        assert(inset == a.screen.safeAreaInsets.top);
+        notify(a, NSWindowDidResignKeyNotification);
+        assert(app.probeOptions == previous);
+        notify(a, NSWindowDidBecomeKeyNotification);
+        assert(app.probeOptions == expected);
+        [NSNotificationCenter.defaultCenter postNotificationName:NSApplicationWillResignActiveNotification object:app];
+        assert(app.probeOptions == previous);
+        [NSNotificationCenter.defaultCenter postNotificationName:NSApplicationDidBecomeActiveNotification object:app];
+        assert(app.probeOptions == expected);
+        fw_set_viewer_fullscreen(view, false);
+        assert(app.probeOptions == previous);
+        assert(!fw_viewer_fullscreen(view));
+        assert(NSEqualRects(a.frame, original) && a.styleMask == style && a.movable);
+        assert([a standardWindowButton:NSWindowCloseButton].hidden);
+        assert(a.titlebarAppearsTransparent && a.titleVisibility == NSWindowTitleHidden);
         [a makeKeyAndOrderFront:nil];
         [control makeKeyAndOrderFront:nil];
         [tray reopen:nil withReplyEvent:nil];
@@ -109,41 +197,27 @@ int main(void) {
         assert(mainRequests == 2);
 
         [b makeKeyAndOrderFront:nil];
-        assert(!fw_defer_viewer_minimize((__bridge void *)b.contentView, false));
+        void *other = (__bridge void *)b.contentView;
         [b miniaturize:nil];
         [tray reopen:nil withReplyEvent:nil];
-        drain();
-        assert(b.active && !b.mini && !b.full && mainRequests == 2);
-
-        minimizeFullscreen(b);
+        assert(b.active && !b.mini && !fw_viewer_fullscreen(other) && mainRequests == 2);
+        fw_set_viewer_fullscreen(other, true);
+        assert(app.probeOptions == expected);
+        [b miniaturize:nil];
+        assert(app.probeOptions == previous && fw_viewer_fullscreen(other));
         [control makeKeyAndOrderFront:nil];
         [tray reopen:nil withReplyEvent:nil];
-        drain();
-        assert(b.active && b.full && b.toggles == 1 && mainRequests == 2);
-        minimizeFullscreen(b);
+        assert(b.active && !b.mini && fw_viewer_fullscreen(other) && mainRequests == 2);
+        assert(app.probeOptions == expected && NSEqualRects(b.frame, b.screen.frame));
+        [b miniaturize:nil];
         [b deminiaturize:nil];
-        drain();
-        assert(!b.full);
+        assert(app.probeOptions == previous);
         [b makeKeyAndOrderFront:nil];
-        drain();
-        assert(b.full && b.toggles == 2);
-        b.full = NO;
-        notify(b, NSWindowDidExitFullScreenNotification);
-        drain();
-        assert(!b.mini);
-
-        // Closing during either asynchronous step must discard pending work.
-        assert(fw_defer_viewer_minimize((__bridge void *)b.contentView, true));
-        notify(b, NSWindowDidExitFullScreenNotification);
+        assert(app.probeOptions == expected);
         notify(b, NSWindowWillCloseNotification);
-        drain();
-        assert(!b.mini && fw_reopen_viewer() == a);
-        minimizeFullscreen(a);
-        [a deminiaturize:nil];
-        [a makeKeyAndOrderFront:nil];
+        assert(app.probeOptions == previous && fw_reopen_viewer() == a);
         notify(a, NSWindowWillCloseNotification);
-        drain();
-        assert(!a.full && fw_reopen_viewer() == nil);
+        assert(fw_reopen_viewer() == nil);
         [tray reopen:nil withReplyEvent:nil];
         assert(mainRequests == 3);
     }

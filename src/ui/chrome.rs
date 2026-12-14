@@ -97,7 +97,7 @@ pub(crate) fn window_title_bar(
 ///
 /// 目前只有 Linux 的播放器用它：Windows 播放器整条 caption 都是自己画的
 /// （`windows_presenter/chrome.rs`），不经过 [`window_title_bar`]。
-#[cfg_attr(windows, allow(dead_code, reason = "Windows 播放器自己畫 caption"))]
+#[cfg(target_os = "linux")]
 pub(crate) fn window_title_bar_with_identity(
     ui: &mut egui::Ui,
     window: &Window,
@@ -225,10 +225,20 @@ fn window_title_bar_impl(
             (f32::from(margin.right) - f32::from(margin.left)) * 0.5,
             0.0,
         ));
-        let inset = (brand_rect.right() - centered.left())
-            .max(centered.right() - controls_rect.left())
-            + crate::ui::theme::CONTROLLED_TITLE_GAP;
-        paint_title_alert(ui, alert, centered.shrink2(egui::vec2(inset, 0.0)));
+        let gap = crate::ui::theme::CONTROLLED_TITLE_GAP;
+        let area = if cfg!(target_os = "macos") {
+            // The window buttons already sit to the left of the name.
+            egui::Rect::from_min_max(
+                egui::pos2(brand_rect.right() + gap, rect.top()),
+                egui::pos2(rect.right() - gap, rect.bottom()),
+            )
+        } else {
+            let inset = (brand_rect.right() - centered.left())
+                .max(centered.right() - controls_rect.left())
+                + gap;
+            centered.shrink2(egui::vec2(inset, 0.0))
+        };
+        paint_title_alert(ui, alert, area);
     }
     let mut controls = ui.new_child(
         egui::UiBuilder::new()
@@ -242,7 +252,7 @@ fn window_title_bar_impl(
 }
 
 /// 标题栏上能拖动窗口的那一片。
-fn title_drag(
+pub(crate) fn title_drag(
     ui: &mut egui::Ui,
     window: &Window,
     area: egui::Rect,
@@ -289,13 +299,20 @@ pub(crate) fn paint_title_alert(ui: &egui::Ui, alert: &TitleBarAlert, rect: egui
     );
 }
 
-fn title_regions(rect: egui::Rect, maximize: bool) -> (egui::Rect, egui::Rect) {
+pub(crate) fn title_regions(rect: egui::Rect, maximize: bool) -> (egui::Rect, egui::Rect) {
     let width = crate::ui::theme::WINDOW_CONTROLS_WIDTH
         - if maximize {
             0.0
         } else {
             crate::ui::theme::VIEWER_CAPTION_BUTTON + 4.0
         };
+    if cfg!(target_os = "macos") {
+        let edge = (rect.left() + width).min(rect.right());
+        return (
+            egui::Rect::from_min_max(egui::pos2(edge, rect.top()), rect.max),
+            egui::Rect::from_min_max(rect.min, egui::pos2(edge, rect.bottom())),
+        );
+    }
     let controls_left = (rect.right() - width).max(rect.left());
     (
         egui::Rect::from_min_max(rect.min, egui::pos2(controls_left, rect.bottom())),
@@ -359,18 +376,74 @@ pub(crate) fn register_viewer(window: &Window) {
     }
 }
 
-pub(crate) fn minimize_window(window: &Window) {
+#[cfg(any(target_os = "macos", test))]
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum ViewerTop {
+    Inactive,
+    Desktop,
+    Gap,
+    Edge,
+}
+
+#[cfg(target_os = "macos")]
+pub(crate) fn viewer_top(window: &Window) -> (f32, ViewerTop) {
+    unsafe extern "C" {
+        fn fw_viewer_top(view: *mut std::ffi::c_void, inset: *mut f64) -> i32;
+    }
+    let Some(view) = appkit_view(window) else {
+        return (0.0, ViewerTop::Inactive);
+    };
+    let mut inset = 0.0;
+    // SAFETY: drawing a live viewer on the AppKit thread, with a valid output pointer.
+    let zone = match unsafe { fw_viewer_top(view.as_ptr(), &mut inset) } {
+        0 => ViewerTop::Desktop,
+        1 => ViewerTop::Gap,
+        2 => ViewerTop::Edge,
+        _ => ViewerTop::Inactive,
+    };
+    (inset as f32, zone)
+}
+
+// macOS viewers fill their current screen without creating a native fullscreen
+// Space. Other windows and platforms keep winit's fullscreen implementation.
+pub(crate) fn viewer_fullscreen(window: &Window) -> Option<winit::window::Fullscreen> {
     #[cfg(target_os = "macos")]
     if let Some(view) = appkit_view(window) {
         unsafe extern "C" {
-            fn fw_defer_viewer_minimize(view: *mut std::ffi::c_void, fullscreen: bool) -> bool;
+            fn fw_viewer_fullscreen(view: *mut std::ffi::c_void) -> bool;
         }
-        // SAFETY: the caption runs on the AppKit thread, with a live window.
-        if unsafe { fw_defer_viewer_minimize(view.as_ptr(), window.fullscreen().is_some()) } {
-            set_fullscreen(window, None);
-            return;
+        // SAFETY: viewer layout and window events run on the AppKit thread.
+        if unsafe { fw_viewer_fullscreen(view.as_ptr()) } {
+            return Some(winit::window::Fullscreen::Borderless(None));
         }
     }
+    window.fullscreen()
+}
+
+#[cfg(target_os = "macos")]
+pub(crate) fn set_viewer_fullscreen(window: &Window, mode: Option<winit::window::Fullscreen>) {
+    if let Some(view) = appkit_view(window) {
+        unsafe extern "C" {
+            fn fw_set_viewer_fullscreen(view: *mut std::ffi::c_void, enabled: bool);
+        }
+        // SAFETY: the main thread owns this live viewer and its content view.
+        unsafe { fw_set_viewer_fullscreen(view.as_ptr(), mode.is_some()) };
+        window.request_redraw();
+    }
+}
+
+#[cfg(target_os = "macos")]
+pub(crate) fn toggle_viewer_fullscreen(window: &Window) {
+    if let Some(view) = appkit_view(window) {
+        unsafe extern "C" {
+            fn fw_toggle_viewer_fullscreen(view: *mut std::ffi::c_void);
+        }
+        // SAFETY: the AppKit thread owns this live viewer and its content view.
+        unsafe { fw_toggle_viewer_fullscreen(view.as_ptr()) };
+        window.request_redraw();
+    }
+}
+pub(crate) fn minimize_window(window: &Window) {
     window.set_minimized(true);
 }
 
@@ -379,6 +452,17 @@ pub(crate) fn window_buttons(ui: &mut egui::Ui, window: &Window) -> bool {
 }
 fn window_buttons_impl(ui: &mut egui::Ui, window: &Window, tooltips: bool) -> bool {
     let expanded = window.is_maximized() || window.fullscreen().is_some();
+    let close = |ui: &mut egui::Ui| {
+        title_icon_button(
+            ui,
+            TitleIcon::Close,
+            false,
+            if tooltips { "關閉" } else { "" },
+        )
+        .clicked()
+    };
+    #[cfg(target_os = "macos")]
+    let closed = close(ui);
     let minimize = title_icon_button(
         ui,
         TitleIcon::Minimize,
@@ -422,13 +506,9 @@ fn window_buttons_impl(ui: &mut egui::Ui, window: &Window, tooltips: bool) -> bo
             }
         }
     }
-    title_icon_button(
-        ui,
-        TitleIcon::Close,
-        false,
-        if tooltips { "關閉" } else { "" },
-    )
-    .clicked()
+    #[cfg(not(target_os = "macos"))]
+    let closed = close(ui);
+    closed
 }
 
 pub(crate) fn resize_regions(
@@ -436,7 +516,7 @@ pub(crate) fn resize_regions(
     window: &Window,
     mut handle: impl FnMut(&egui::Response, ResizeDirection),
 ) {
-    if !window.is_resizable() || window.is_maximized() || window.fullscreen().is_some() {
+    if !window.is_resizable() || viewer_fullscreen(window).is_some() || window.is_maximized() {
         return;
     }
     let rect = ui.max_rect();
@@ -522,7 +602,7 @@ pub(crate) fn resize_regions(
 }
 
 pub(crate) fn title_bar_height_pixels(window: &Window) -> u32 {
-    if window.fullscreen().is_some() {
+    if viewer_fullscreen(window).is_some() {
         0
     } else {
         // Include the egui frame's padding and stroke. Round outward so a
