@@ -51,6 +51,8 @@ mod linux_keyboard_grab;
 mod linux_shortcuts;
 #[cfg(target_os = "linux")]
 mod linux_shortcuts;
+#[cfg(target_os = "macos")]
+mod macos_scroll;
 #[cfg(windows)]
 mod windows_keyboard;
 

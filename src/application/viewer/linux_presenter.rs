@@ -17,9 +17,9 @@ use tokio_util::sync::CancellationToken;
 use anyhow::{Context, Result, anyhow, bail};
 use winit::application::ApplicationHandler;
 use winit::dpi::{LogicalSize, PhysicalPosition};
-use winit::event::{
-    DeviceEvent, DeviceId, ElementState, MouseButton, MouseScrollDelta, WindowEvent,
-};
+#[cfg(target_os = "linux")]
+use winit::event::MouseScrollDelta;
+use winit::event::{DeviceEvent, DeviceId, ElementState, MouseButton, WindowEvent};
 use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop, EventLoopProxy};
 use winit::window::{Window, WindowAttributes, WindowId};
 
@@ -2597,6 +2597,8 @@ struct Player {
     frame_paused: bool,
     /// Sub-pixel motion carried between raw events.
     motion_remainder: [f64; 2],
+    #[cfg(target_os = "macos")]
+    scroll: super::macos_scroll::Scroll,
     /// Report rate per physical mouse, for the high polling-rate notice.
     polling: crate::features::remote_input::polling::Monitor,
     polling_origin: Instant,
@@ -2706,6 +2708,8 @@ impl Player {
             local_input_blocked: false,
             frame_paused: false,
             motion_remainder: [0.0, 0.0],
+            #[cfg(target_os = "macos")]
+            scroll: Default::default(),
             polling: Default::default(),
             polling_origin: Instant::now(),
             #[cfg(target_os = "linux")]
@@ -2892,6 +2896,10 @@ impl Player {
             )?);
         }
         self.session = session;
+        #[cfg(target_os = "macos")]
+        {
+            self.scroll = Default::default();
+        }
         self.session_failed = false;
         self.frame_paused = false;
         self.pending = None;
@@ -4306,6 +4314,10 @@ impl Player {
     }
 
     fn release_keys(&mut self) {
+        #[cfg(target_os = "macos")]
+        {
+            self.scroll = Default::default();
+        }
         for key in std::mem::take(&mut self.held_keys) {
             self.input().key(self.owner, key, false, None);
         }
@@ -4553,7 +4565,11 @@ impl Player {
                 self.input().button(self.owner, code, true);
                 true
             }
-            WindowEvent::MouseWheel { delta, .. } => {
+            WindowEvent::MouseWheel {
+                delta,
+                phase: _phase,
+                ..
+            } => {
                 self.pointer_in_video = self.pointer_on_video(context);
                 let owns_pointer = self.remote_owns_pointer();
                 if (cfg!(target_os = "macos") && !self.focused)
@@ -4563,31 +4579,56 @@ impl Player {
                     || (!owns_pointer && !self.pointer_in_video)
                     || context.dragged_id().is_some()
                 {
+                    #[cfg(target_os = "macos")]
+                    {
+                        self.scroll = Default::default();
+                    }
                     return false;
                 }
-                let (horizontal, amount) = match delta {
-                    // One notch is 120 units on the wire, as Windows reports it.
-                    MouseScrollDelta::LineDelta(x, y) => {
-                        if x.abs() > y.abs() {
-                            (true, *x * 120.0)
-                        } else {
-                            (false, *y * 120.0)
-                        }
+                #[cfg(target_os = "macos")]
+                {
+                    if self.input().mode() == MouseMode::View || self.input().waiting_for_neutral()
+                    {
+                        self.scroll = Default::default();
+                        return false;
                     }
-                    MouseScrollDelta::PixelDelta(position) => {
-                        if position.x.abs() > position.y.abs() {
-                            (true, position.x as f32 * 2.0)
-                        } else {
-                            (false, position.y as f32 * 2.0)
-                        }
-                    }
-                };
-                let amount = amount.round() as i32;
-                if amount == 0 {
-                    return false;
+                    let [x, y] = self.scroll.translate(
+                        *delta,
+                        *_phase,
+                        window.scale_factor(),
+                        Instant::now(),
+                    );
+                    // Windows 被控端每個封包只會取一軸，斜向手勢要分開傳。
+                    self.input().wheel(self.owner, x, true);
+                    self.input().wheel(self.owner, y, false);
+                    x != 0 || y != 0
                 }
-                self.input().wheel(self.owner, amount, horizontal);
-                true
+                #[cfg(target_os = "linux")]
+                {
+                    let (horizontal, amount) = match delta {
+                        // One notch is 120 units on the wire, as Windows reports it.
+                        MouseScrollDelta::LineDelta(x, y) => {
+                            if x.abs() > y.abs() {
+                                (true, *x * 120.0)
+                            } else {
+                                (false, *y * 120.0)
+                            }
+                        }
+                        MouseScrollDelta::PixelDelta(position) => {
+                            if position.x.abs() > position.y.abs() {
+                                (true, position.x as f32 * 2.0)
+                            } else {
+                                (false, position.y as f32 * 2.0)
+                            }
+                        }
+                    };
+                    let amount = amount.round() as i32;
+                    if amount == 0 {
+                        return false;
+                    }
+                    self.input().wheel(self.owner, amount, horizontal);
+                    true
+                }
             }
             _ => false,
         }
