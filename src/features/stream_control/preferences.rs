@@ -157,6 +157,15 @@ impl StreamControlHandle {
             self.publish_device_preferences(&mut state);
         }
     }
+    #[cfg(target_os = "macos")]
+    pub(crate) fn set_fullscreen_toolbar_offset(&self, offset: i16) {
+        let mut state = lock(&self.shared);
+        let offset = (offset != 0).then_some(offset);
+        if state.device_preferences.fullscreen_toolbar_offset != offset {
+            state.device_preferences.fullscreen_toolbar_offset = offset;
+            self.publish_device_preferences(&mut state);
+        }
+    }
     pub(crate) fn set_window_size(&self, size: (u32, u32)) {
         let Some(size) = crate::features::viewing_settings::sanitize_window_size(size.0, size.1)
         else {

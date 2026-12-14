@@ -3285,12 +3285,18 @@ impl Player {
         let mut chrome = std::mem::take(&mut self.fullscreen_chrome);
         #[cfg(target_os = "macos")]
         {
-            let (height, zone) = crate::ui::chrome::viewer_top(window);
-            chrome.macos_top(context, height, zone);
+            let (height, zone, pointer_x) = crate::ui::chrome::viewer_top(window);
+            chrome.macos_top(context, height, zone, pointer_x);
         }
         chrome.show(context, relative, menu_open, pending, |ui| {
             self.viewer_bar(ui, window);
         });
+        #[cfg(target_os = "macos")]
+        if let Some(offset) = chrome.take_toolbar_offset() {
+            self.session
+                .stream_control
+                .set_fullscreen_toolbar_offset(offset);
+        }
         self.fullscreen_chrome = chrome;
     }
 
@@ -3413,9 +3419,14 @@ impl Player {
         let content = ui.available_rect_before_wrap();
         // 全屏时标题栏整条不画，操作栏改由浮条承担（见 `show_fullscreen_chrome`）。
         // 关掉「全屏工具栏」之后连浮条也没有，全屏只剩画面。
+        let preferences = self.session.stream_control.device_preferences();
+        self.fullscreen_toolbar = preferences.fullscreen_toolbar;
         let floating = viewer_fullscreen(window).is_some() && self.fullscreen_toolbar;
         self.fullscreen_chrome.sync(floating);
         if floating {
+            #[cfg(target_os = "macos")]
+            self.fullscreen_chrome
+                .restore_toolbar_offset(preferences.fullscreen_toolbar_offset);
             self.show_fullscreen_chrome(ui.ctx(), window);
         }
         self.video_rect = None;
@@ -3472,10 +3483,8 @@ impl Player {
             });
         }
         // These choices are saved per device and shared by its viewer windows.
-        let preferences = self.session.stream_control.device_preferences();
         self.performance_mode = preferences.performance_mode;
         self.intercept_shortcuts = preferences.intercept_shortcuts;
-        self.fullscreen_toolbar = preferences.fullscreen_toolbar;
         let mut view = super::stream_menu::LocalViewSettings {
             performance_mode: self.performance_mode,
             performance_always_visible: preferences.performance_always_visible,
@@ -3943,9 +3952,18 @@ impl Player {
             egui::pos2((rect.max.x - METRICS_WIDTH).max(rect.min.x), rect.min.y),
             rect.max,
         );
+        // 即使頁籤需要橫向捲動，也為全螢幕工具列留一小塊不含控制項的空白。
+        let drag_gap = if cfg!(target_os = "macos") && viewer_fullscreen(window).is_some() {
+            36.0
+        } else {
+            0.0
+        };
         let tabs_rect = egui::Rect::from_min_max(
             rect.min,
-            egui::pos2((metrics_rect.min.x - 6.0).max(rect.min.x), rect.max.y),
+            egui::pos2(
+                (metrics_rect.min.x - 6.0 - drag_gap).max(rect.min.x),
+                rect.max.y,
+            ),
         );
         let connection_tabs_width = if self
             .connection_tabs
@@ -4037,7 +4055,7 @@ impl Player {
                 .layout(egui::Layout::left_to_right(egui::Align::Center)),
         );
         tabs.set_clip_rect(display_tabs_rect);
-        egui::ScrollArea::horizontal()
+        let _tabs_end = egui::ScrollArea::horizontal()
             .id_salt("player-screen-tabs")
             .auto_shrink([false, false])
             .scroll_source(
@@ -4160,8 +4178,15 @@ impl Player {
                             },
                         );
                     }
-                });
-            });
+                    ui.next_widget_position().x
+                })
+                .inner
+            })
+            .inner;
+        #[cfg(target_os = "macos")]
+        if drag_gap > 0.0 {
+            FullscreenChrome::drag_space(ui, display_tabs_rect, _tabs_end, metrics_rect.left());
+        }
         if let Some(error) = message {
             self.report("無法調整螢幕設定", error);
         }

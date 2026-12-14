@@ -569,11 +569,12 @@ static int fw_top_zone(NSRect screen, NSPoint point, CGFloat safeTop) {
     return depth <= safeTop + 8 ? 1 : 0;
 }
 
-int fw_viewer_top(void *view, double *inset) {
+int fw_viewer_top(void *view, double *inset, double *pointerX) {
     NSWindow *window = [(__bridge NSView *)view window];
     FWViewer *viewer = objc_getAssociatedObject(window, &FWViewerKey);
     NSScreen *display = window.screen;
     *inset = 0;
+    *pointerX = 0;
     if (@available(macOS 12.0, *))
         *inset = display.safeAreaInsets.top;
     if (!viewer.fullscreen || viewer.transitioning || !display || !NSApp.active ||
@@ -581,7 +582,9 @@ int fw_viewer_top(void *view, double *inset) {
         return -1;
     if (NSEvent.pressedMouseButtons)
         return 0;
-    return fw_top_zone(display.frame, NSEvent.mouseLocation, *inset);
+    NSPoint pointer = NSEvent.mouseLocation;
+    *pointerX = pointer.x - NSMinX(display.frame);
+    return fw_top_zone(display.frame, pointer, *inset);
 }
 
 static NSWindow *fw_reopen_viewer(void) {

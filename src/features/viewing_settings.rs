@@ -67,6 +67,9 @@ pub(crate) struct DevicePreferences {
     /// 全屏时是否浮出操作栏；关掉之后全屏只剩画面，进出全屏只靠快捷键。
     #[serde(skip_serializing_if = "is_true")]
     pub fullscreen_toolbar: bool,
+    /// 全螢幕工具列相對於中心的偏移，左右端點為 ±i16::MAX，未設定時置中。
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub fullscreen_toolbar_offset: Option<i16>,
     /// 每台设备上次使用的普通观看窗口逻辑尺寸（宽、高，单位逻辑像素）。
     #[serde(skip_serializing_if = "Option::is_none")]
     pub window_size: Option<(u32, u32)>,
@@ -90,6 +93,7 @@ impl Default for DevicePreferences {
             performance_mode: PerformancePanelMode::Compact,
             performance_always_visible: true,
             fullscreen_toolbar: true,
+            fullscreen_toolbar_offset: None,
             window_size: None,
         }
     }
@@ -529,9 +533,44 @@ mod tests {
         let record: DeviceRecord = serde_json::from_str(json).expect("decode legacy record");
         assert!(record.preferences.clipboard_sync);
         assert_eq!(record.preferences.window_size, None);
+        assert_eq!(record.preferences.fullscreen_toolbar_offset, None);
         record.preferences.validate().expect("validate legacy");
     }
 
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn toolbar_offset_survives_reconnect_and_reset() -> Result<()> {
+        use crate::diagnostics::performance::PerformanceMonitor;
+        use crate::media::{ConnectionMediaOptions, LocalDisplayInfo};
+
+        let profile = ConnectionMediaOptions::default().resolve(LocalDisplayInfo::FALLBACK)?;
+        let viewer = || StreamControlHandle::new(profile, PerformanceMonitor::new("test")).0;
+        let first = viewer();
+        let mut changes = first.device_preference_updates();
+        first.set_fullscreen_toolbar_offset(-16400);
+        let record = DeviceRecord {
+            schema: 1,
+            preferences: changes.borrow_and_update().unwrap(),
+        };
+        first.set_fullscreen_toolbar_offset(-16400);
+        assert!(!changes.has_changed()?);
+        let restored: DeviceRecord = serde_json::from_slice(&serde_json::to_vec(&record)?)?;
+        let second = viewer();
+        second.restore_device_preferences(restored.preferences.validate()?);
+        assert_eq!(
+            second.device_preferences().fullscreen_toolbar_offset,
+            Some(-16400)
+        );
+        let reset = second.device_preference_updates();
+        second.set_fullscreen_toolbar_offset(0);
+        let value = serde_json::to_value(reset.borrow().unwrap())?;
+        assert!(value.get("fullscreen_toolbar_offset").is_none());
+        assert_eq!(
+            first.device_preferences().fullscreen_toolbar_offset,
+            Some(-16400)
+        );
+        Ok(())
+    }
     #[test]
     fn device_preferences_window_size_round_trips_and_validates() {
         let prefs = DevicePreferences {

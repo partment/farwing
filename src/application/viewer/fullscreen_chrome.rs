@@ -16,6 +16,11 @@ const LEAVE_DELAY: Duration = Duration::from_millis(450);
 const AUTO_COLLAPSE: Duration = Duration::from_millis(1500);
 const ENTRY_HINT: Duration = Duration::from_secs(7);
 
+#[cfg(any(target_os = "macos", test))]
+struct ToolbarGrab {
+    pointer_x: f32,
+    horizontal: f32,
+}
 #[derive(Default)]
 pub(in crate::application::viewer) struct FullscreenChrome {
     active: bool,
@@ -28,6 +33,13 @@ pub(in crate::application::viewer) struct FullscreenChrome {
     menu_zone: Option<ViewerTop>,
     #[cfg(any(target_os = "macos", test))]
     edge_since: Option<Instant>,
+    /// 相對可移動範圍的水平位置，-1 靠左，0 置中，1 靠右。
+    #[cfg(any(target_os = "macos", test))]
+    horizontal: f32,
+    #[cfg(any(target_os = "macos", test))]
+    grab: Option<ToolbarGrab>,
+    #[cfg(any(target_os = "macos", test))]
+    pending_offset: Option<i16>,
     ball_enabled: bool,
     touch_opened: bool,
     ball_rect: Option<egui::Rect>,
@@ -37,19 +49,36 @@ pub(in crate::application::viewer) struct FullscreenChrome {
 impl FullscreenChrome {
     pub(in crate::application::viewer) fn menu_inset(&self, ctx: &egui::Context) -> f32 {
         if self.active {
-            (ctx.content_rect().width() - self.toolbar_width(ctx)) / 2.0
+            ctx.content_rect().right() - self.toolbar_center(ctx) - self.toolbar_width(ctx) / 2.0
         } else {
             0.0
         }
     }
 
     #[cfg(any(target_os = "macos", test))]
-    pub(super) fn macos_top(&mut self, ctx: &egui::Context, height: f32, zone: ViewerTop) {
+    pub(super) fn macos_top(
+        &mut self,
+        ctx: &egui::Context,
+        height: f32,
+        zone: ViewerTop,
+        pointer_x: f32,
+    ) {
         if self.menu_zone.is_none() && !self.ball_enabled {
             self.hint_until = Some(Instant::now() + Duration::from_millis(2500));
         }
         self.top_inset = (height + 6.0) / ctx.zoom_factor();
+        // AppKit 回報相對於所在螢幕的點數，與上方相機安全區使用同一座標系。
         self.menu_zone = Some(zone);
+        let width = self.toolbar_width(ctx) + 2.0; // 左右各 1 點的外框
+        let left = self.toolbar_position(ctx, width).x;
+        if matches!(zone, ViewerTop::Edge | ViewerTop::Gap)
+            && !(left..left + width).contains(&(pointer_x / ctx.zoom_factor()))
+        {
+            self.menu_zone = Some(ViewerTop::Desktop);
+        }
+        if zone == ViewerTop::Inactive {
+            self.grab = None;
+        }
     }
 
     fn toolbar_width(&self, ctx: &egui::Context) -> f32 {
@@ -74,10 +103,36 @@ impl FullscreenChrome {
         egui::vec2(-114.0 - self.menu_inset(ctx), 52.0)
     }
 
+    #[cfg(target_os = "macos")]
+    pub(super) fn restore_toolbar_offset(&mut self, offset: Option<i16>) {
+        if self.grab.is_none() {
+            self.horizontal =
+                (f32::from(offset.unwrap_or_default()) / f32::from(i16::MAX)).clamp(-1.0, 1.0);
+        }
+    }
+
+    #[cfg(target_os = "macos")]
+    pub(super) fn take_toolbar_offset(&mut self) -> Option<i16> {
+        self.pending_offset.take()
+    }
+
+    #[cfg(any(target_os = "macos", test))]
+    fn travel(&self, ctx: &egui::Context) -> f32 {
+        ((ctx.content_rect().width() - self.toolbar_width(ctx)) / 2.0 - 12.0).max(0.0)
+    }
+
+    fn toolbar_center(&self, ctx: &egui::Context) -> f32 {
+        let center = ctx.content_rect().center().x;
+        #[cfg(any(target_os = "macos", test))]
+        if self.menu_zone.is_some() {
+            return center + self.horizontal * self.travel(ctx);
+        }
+        center
+    }
     fn toolbar_position(&self, ctx: &egui::Context, width: f32) -> egui::Pos2 {
         let screen = ctx.content_rect();
         egui::pos2(
-            screen.center().x - width / 2.0,
+            self.toolbar_center(ctx) - width / 2.0,
             screen.top() + self.top_inset,
         )
     }
@@ -94,6 +149,8 @@ impl FullscreenChrome {
         *self = Self {
             active,
             ball_enabled,
+            #[cfg(any(target_os = "macos", test))]
+            horizontal: self.horizontal,
             ..Self::default()
         };
         if active && !ball_enabled {
@@ -110,6 +167,10 @@ impl FullscreenChrome {
         // then, the release-control shortcut does. A tap on the ball or the
         // strip keeps the unlocked local pointer while the bar is open, even
         // after the finger lifts or moves away from the floating controls.
+        #[cfg(any(target_os = "macos", test))]
+        if self.active && self.grab.is_some() {
+            return true;
+        }
         let rect = if self.ball_enabled {
             self.ball_rect
         } else {
@@ -205,13 +266,18 @@ impl FullscreenChrome {
             self.update_reveal(ctx, zone, relative, busy, now);
             if !self.expanded {
                 if let Some(until) = self.hint_until.filter(|until| now < *until && !busy) {
+                    let where_to = match self.horizontal {
+                        x if x < -0.1 => "螢幕頂端偏左的工具列位置",
+                        x if x > 0.1 => "螢幕頂端偏右的工具列位置",
+                        _ => "螢幕頂端中央",
+                    };
                     let text = if relative {
                         viewer_shortcuts::binding_label(Action::ReleaseMouse).map_or_else(
-                            || "請先釋放滑鼠，再將指標移到螢幕頂端".to_owned(),
-                            |key| format!("按 {key} 釋放滑鼠後，將指標移到螢幕頂端"),
+                            || format!("請先釋放滑鼠，再將指標移到{where_to}"),
+                            |key| format!("按 {key} 釋放滑鼠後，將指標移到{where_to}"),
                         )
                     } else {
-                        "將指標移到螢幕頂端，停留一下即可顯示工具列".to_owned()
+                        format!("在{where_to}停一下即可展開，拖曳空白處可移動，按兩下可置中")
                     };
                     paint_hint(ctx, ctx.content_rect().bottom() - 64.0, &text);
                     ctx.request_repaint_after(until.saturating_duration_since(Instant::now()));
@@ -233,6 +299,7 @@ impl FullscreenChrome {
     ) {
         if relative || zone == ViewerTop::Inactive {
             self.expanded = false;
+            self.grab = None;
             self.edge_since = None;
             self.rect = None;
             return;
@@ -341,6 +408,11 @@ impl FullscreenChrome {
             self.rect = None;
             return R::default();
         }
+        // egui 在本幀開始時就完成命中測試。先套用位移，再排版，工具列才不會落後一幀。
+        #[cfg(any(target_os = "macos", test))]
+        if self.menu_zone.is_some() {
+            self.drag_toolbar(ctx);
+        }
         let width = self.toolbar_width(ctx);
         let mut action = R::default();
         let toolbar = egui::Area::new(id)
@@ -353,7 +425,89 @@ impl FullscreenChrome {
                 action = toolbar_frame(ui, width, caption);
             });
         self.rect = Some(toolbar.response.rect);
+        #[cfg(any(target_os = "macos", test))]
+        if self.grab.is_some() {
+            ctx.set_cursor_icon(egui::CursorIcon::Grabbing);
+        }
         action
+    }
+
+    #[cfg(any(target_os = "macos", test))]
+    pub(super) fn drag_space(ui: &egui::Ui, tabs: egui::Rect, tabs_end: f32, metrics_left: f32) {
+        // 頁籤超出可見範圍時，從捲動區外側開始留白。兩側再各避開 3 點。
+        let start = tabs_end.clamp(tabs.left(), tabs.right());
+        let space = egui::Rect::from_min_max(
+            egui::pos2(start + 3.0, tabs.top()),
+            egui::pos2(metrics_left - 3.0, tabs.bottom()),
+        );
+        if space.is_positive() {
+            ui.interact(
+                space,
+                egui::Id::new("viewer-toolbar-gap"),
+                egui::Sense::click_and_drag(),
+            )
+            .on_hover_cursor(egui::CursorIcon::Grab);
+        }
+    }
+
+    #[cfg(any(target_os = "macos", test))]
+    fn drag_toolbar(&mut self, ctx: &egui::Context) {
+        // 只有頁籤與串流資訊之間的空白處能啟動拖曳。按鈕和頁籤不共用此區域。
+        let Some(drag) = ctx.read_response(egui::Id::new("viewer-toolbar-gap")) else {
+            self.grab = None;
+            return;
+        };
+        if drag.double_clicked()
+            && drag
+                .interact_pointer_pos()
+                .is_some_and(|p| drag.rect.contains(p))
+        {
+            self.horizontal = 0.0;
+            self.grab = None;
+            self.pending_offset = Some(0);
+            return;
+        }
+        let travel = self.travel(ctx);
+        if travel <= 0.0 {
+            self.grab = None;
+            return;
+        }
+        // 按下時就記住起點，避免等到超過 egui 的點擊容許距離才突然跳動。
+        if drag.is_pointer_button_down_on() && ctx.input(|i| i.pointer.primary_pressed()) {
+            self.grab = ctx
+                .input(|i| i.pointer.press_origin())
+                .filter(|p| drag.rect.contains(*p))
+                .map(|p| ToolbarGrab {
+                    pointer_x: p.x,
+                    horizontal: self.horizontal,
+                });
+        }
+        let Some(grab) = &self.grab else {
+            return;
+        };
+        // 移動和放開可能落在同一幀，這時 egui 不一定送出拖曳事件。
+        // 以放開當下的位置收尾，忽略之後的滑鼠移動。
+        let released = ctx.input(|i| {
+            i.events.iter().rev().find_map(|event| match event {
+                egui::Event::PointerButton {
+                    button: egui::PointerButton::Primary,
+                    pressed: false,
+                    pos,
+                    ..
+                } => Some(*pos),
+                _ => None,
+            })
+        });
+        if let Some(pos) = released.or_else(|| drag.interact_pointer_pos()) {
+            let dx = pos.x - grab.pointer_x;
+            self.horizontal = (grab.horizontal + dx / travel).clamp(-1.0, 1.0);
+        }
+        if released.is_some() && self.horizontal != grab.horizontal {
+            self.pending_offset = Some((self.horizontal * f32::from(i16::MAX)).round() as i16);
+        }
+        if released.is_some() || !drag.is_pointer_button_down_on() {
+            self.grab = None;
+        }
     }
 
     fn toolbar_opacity(&self, ctx: &egui::Context, id: egui::Id) -> f32 {
@@ -721,7 +875,12 @@ mod tests {
                         };
                         chrome.sync_mode(fullscreen, false);
                         if fullscreen {
-                            chrome.macos_top(ui.ctx(), 0.0, ViewerTop::Edge);
+                            chrome.macos_top(
+                                ui.ctx(),
+                                0.0,
+                                ViewerTop::Edge,
+                                ui.ctx().content_rect().center().x * ui.ctx().zoom_factor(),
+                            );
                             chrome.expanded = true;
                             chrome.show(ui.ctx(), false, false, false, caption);
                         } else {
@@ -812,11 +971,242 @@ mod tests {
 
     #[cfg(target_os = "macos")]
     #[test]
+    fn mac_drag_moves_the_toolbar_menu_and_reveal_zone_together() {
+        use egui::{Event, PointerButton, Pos2, pos2, vec2};
+        let ctx = egui::Context::default();
+        let mut chrome = FullscreenChrome::default();
+        chrome.sync_mode(true, false);
+        chrome.expanded = true;
+        let draw = |chrome: &mut FullscreenChrome,
+                    pos: Pos2,
+                    press: Option<bool>,
+                    next: Option<Pos2>| {
+            let mut events = vec![Event::PointerMoved(pos)];
+            if let Some(pressed) = press {
+                events.push(Event::PointerButton {
+                    pos,
+                    button: PointerButton::Primary,
+                    pressed,
+                    modifiers: egui::Modifiers::NONE,
+                });
+            }
+            if let Some(next) = next {
+                events.push(Event::PointerMoved(next));
+            }
+            let mut clicked = false;
+            let mut raw = egui::RawInput::default();
+            raw.viewports
+                .entry(egui::ViewportId::ROOT)
+                .or_default()
+                .native_pixels_per_point = Some(2.0);
+            let mut output = ctx.run_ui(
+                egui::RawInput {
+                    screen_rect: Some(egui::Rect::from_min_size(Pos2::ZERO, vec2(1920.0, 1080.0))),
+                    events,
+                    ..raw
+                },
+                |ui| {
+                    chrome.macos_top(ui.ctx(), 0.0, ViewerTop::Desktop, pos.x);
+                    chrome.show(ui.ctx(), false, false, false, |ui| {
+                        ui.set_min_height(theme::WINDOW_TITLE_CONTENT_HEIGHT);
+                        let row = ui.min_rect();
+                        let (content, buttons) = crate::ui::chrome::title_regions(row, true);
+                        let mut controls = ui.new_child(
+                            egui::UiBuilder::new()
+                                .max_rect(buttons.shrink2(vec2(4.0, 0.0)))
+                                .layout(egui::Layout::left_to_right(egui::Align::Center)),
+                        );
+                        controls.spacing_mut().item_spacing.x = 4.0;
+                        use crate::ui::controls::ViewerCaptionIcon::{Close, Minimize, Restore};
+                        for icon in [Close, Minimize, Restore] {
+                            let response = crate::ui::controls::viewer_caption_button(
+                                &mut controls,
+                                icon,
+                                false,
+                                "視窗控制",
+                            );
+                            if matches!(icon, Minimize) {
+                                assert!(!response.dragged());
+                                clicked |= response.clicked();
+                            }
+                        }
+                        let tab_rect = egui::Rect::from_min_max(
+                            content.left_top() + vec2(90.0, 0.0),
+                            content.right_bottom() - vec2(346.0, 0.0),
+                        );
+                        let mut tabs = ui.new_child(
+                            egui::UiBuilder::new()
+                                .max_rect(tab_rect)
+                                .layout(egui::Layout::left_to_right(egui::Align::Center)),
+                        );
+                        crate::ui::controls::screen_tab(
+                            &mut tabs, "螢幕 1", true, false, true, false,
+                        );
+                        let _ = crate::ui::controls::screen_add(&mut tabs, false);
+                        FullscreenChrome::drag_space(
+                            ui,
+                            tab_rect,
+                            tabs.next_widget_position().x,
+                            content.right() - 310.0,
+                        );
+                    });
+                },
+            );
+            output.textures_delta.clear();
+            clicked
+        };
+        let frame = |chrome: &mut FullscreenChrome, pos, press| draw(chrome, pos, press, None);
+        let button = pos2(571.0, 29.0);
+        for _ in 0..4 {
+            frame(&mut chrome, button, None);
+        }
+        frame(&mut chrome, button, Some(true));
+        assert!(frame(&mut chrome, button, Some(false)));
+        frame(&mut chrome, button, Some(true));
+        frame(&mut chrome, button + vec2(2.0, 1.0), None);
+        assert!(frame(&mut chrome, button + vec2(2.0, 1.0), Some(false)));
+        assert_eq!(chrome.horizontal, 0.0);
+        // 從控制項按下後滑向空白區，仍然不能拖走工具列。
+        for x in [537.0, 571.0, 605.0, 730.0, 1200.0, 1360.0] {
+            let pos = pos2(x, 29.0);
+            frame(&mut chrome, pos, None);
+            frame(&mut chrome, pos, Some(true));
+            frame(&mut chrome, pos2(1000.0, 29.0), None);
+            assert!(chrome.grab.is_none());
+            frame(&mut chrome, pos2(1000.0, 29.0), Some(false));
+            assert_eq!(chrome.horizontal, 0.0);
+        }
+
+        let grab = pos2(1000.0, 28.0);
+        frame(&mut chrome, grab, None);
+        frame(&mut chrome, grab, Some(true));
+        // 每次只送一次滑鼠移動，當次繪製就要跟上，包含慢移與快速反向。
+        let offsets = [
+            0.5, 1.0, 1.5, 2.0, 4.0, 6.0, 8.0, 20.0, 50.0, 120.0, 80.0, -26.0, -230.0,
+        ];
+        let drawn = offsets.map(|dx| {
+            frame(&mut chrome, grab + vec2(dx, 0.0), None);
+            chrome.rect.unwrap().center().x - 960.0
+        });
+        assert_eq!(drawn, offsets);
+        frame(&mut chrome, grab + vec2(230.0, 185.0), None);
+        assert!(chrome.grab.is_some() && chrome.owns_pointer(&ctx, false));
+        assert_eq!(chrome.take_toolbar_offset(), None);
+        chrome.restore_toolbar_offset(None);
+        assert!(chrome.horizontal > 0.0);
+        assert_eq!(chrome.rect.unwrap().center().x, 1190.0);
+        assert_eq!(chrome.rect.unwrap().top(), 6.0);
+        assert_eq!(chrome.stream_menu_offset(&ctx).x, -290.0);
+        for x in [0.0, 1919.0] {
+            frame(&mut chrome, pos2(x, 28.0), None);
+            let rect = chrome.rect.unwrap();
+            assert!(rect.left() >= 10.0 && rect.right() <= 1910.0);
+            assert_eq!(chrome.horizontal, if x == 0.0 { -1.0 } else { 1.0 });
+        }
+        frame(&mut chrome, grab, None);
+        assert_eq!(chrome.rect.unwrap().center().x, 960.0);
+        frame(&mut chrome, pos2(1919.0, 28.0), Some(false));
+        assert!(chrome.grab.is_none());
+        assert_eq!(chrome.rect.unwrap().center().x, 960.0 + chrome.travel(&ctx));
+        let saved = chrome.take_toolbar_offset();
+        assert_eq!(saved, Some(i16::MAX));
+        assert_eq!(chrome.take_toolbar_offset(), None);
+        let rect = chrome.rect.unwrap();
+        let moved_button = button + vec2(rect.center().x - 960.0, 0.0);
+        frame(&mut chrome, moved_button, None);
+        frame(&mut chrome, moved_button, Some(true));
+        assert!(frame(&mut chrome, moved_button, Some(false)));
+        assert_eq!(chrome.take_toolbar_offset(), None);
+        chrome = FullscreenChrome::default();
+        chrome.restore_toolbar_offset(saved);
+        chrome.sync_mode(false, false);
+        chrome.sync_mode(true, false);
+        for (x, expected) in [
+            (0.0, ViewerTop::Desktop),
+            (960.0, ViewerTop::Desktop),
+            (rect.left() - 1.0, ViewerTop::Desktop),
+            (rect.left(), ViewerTop::Edge),
+            (rect.center().x, ViewerTop::Edge),
+            (rect.right() - 1.0, ViewerTop::Edge),
+            (rect.right(), ViewerTop::Desktop),
+            (1919.0, ViewerTop::Desktop),
+        ] {
+            chrome.macos_top(&ctx, 0.0, ViewerTop::Edge, x);
+            assert_eq!(chrome.menu_zone, Some(expected));
+        }
+        chrome.expanded = true;
+        let gap = rect.center();
+        // 讓先前點擊最小化按鈕的時間超過 egui 的連按判定範圍。
+        ctx.input_mut(|i| i.time += 1.0);
+        for _ in 0..4 {
+            frame(&mut chrome, gap, None);
+        }
+        assert_eq!(chrome.rect.unwrap(), rect);
+        frame(&mut chrome, gap, Some(true));
+        frame(&mut chrome, gap, Some(false));
+        assert_eq!(chrome.take_toolbar_offset(), None);
+        assert_eq!(chrome.horizontal, 1.0);
+        frame(&mut chrome, gap, Some(true));
+        frame(&mut chrome, gap, Some(false));
+        assert_eq!(chrome.take_toolbar_offset(), Some(0));
+        assert_eq!(chrome.rect.unwrap().center().x, 960.0);
+        assert_eq!(chrome.stream_menu_offset(&ctx).x, -520.0);
+        chrome.macos_top(&ctx, 0.0, ViewerTop::Edge, 960.0);
+        assert_eq!(chrome.menu_zone, Some(ViewerTop::Edge));
+
+        // 下一次重繪前已拖完並放開，仍要使用放開時的座標。
+        let start = pos2(1000.0, 28.0);
+        frame(&mut chrome, start, None);
+        frame(&mut chrome, start, Some(true));
+        draw(
+            &mut chrome,
+            start - vec2(42.5, 0.0),
+            Some(false),
+            Some(start),
+        );
+        assert_eq!(chrome.rect.unwrap().center().x, 917.5);
+        assert!(chrome.take_toolbar_offset().is_some_and(|x| x < 0));
+    }
+
+    #[test]
+    fn mac_reveal_dwell_does_not_carry_across_the_rest_of_the_top_edge() {
+        let ctx = egui::Context::default();
+        let mut chrome = FullscreenChrome::default();
+        chrome.sync_mode(true, false);
+        let now = Instant::now();
+        let center = ctx.content_rect().center().x;
+        for (x, elapsed) in [(center, 0), (center + 460.0, 210), (center, 220)] {
+            chrome.macos_top(&ctx, 0.0, ViewerTop::Edge, x);
+            chrome.update_reveal(
+                &ctx,
+                chrome.menu_zone.unwrap(),
+                false,
+                false,
+                now + Duration::from_millis(elapsed),
+            );
+            assert!(!chrome.expanded);
+        }
+        chrome.update_reveal(
+            &ctx,
+            ViewerTop::Edge,
+            false,
+            false,
+            now + Duration::from_millis(421),
+        );
+        assert!(chrome.expanded);
+    }
+    #[cfg(target_os = "macos")]
+    #[test]
     fn mac_toolbar_fades_out_and_can_reverse_before_it_disappears() {
         let ctx = egui::Context::default();
         let mut chrome = FullscreenChrome::default();
         chrome.sync_mode(true, false);
-        chrome.macos_top(&ctx, 0.0, ViewerTop::Desktop);
+        chrome.macos_top(
+            &ctx,
+            0.0,
+            ViewerTop::Desktop,
+            ctx.content_rect().center().x * ctx.zoom_factor(),
+        );
         let mut time = 0.0;
         let mut frame = |chrome: &mut FullscreenChrome, events| {
             time += 0.02;
@@ -839,7 +1229,12 @@ mod tests {
             opacity
         };
         assert_eq!(frame(&mut chrome, vec![]), 0.0);
-        chrome.macos_top(&ctx, 0.0, ViewerTop::Edge);
+        chrome.macos_top(
+            &ctx,
+            0.0,
+            ViewerTop::Edge,
+            ctx.content_rect().center().x * ctx.zoom_factor(),
+        );
         chrome.edge_since = Some(Instant::now() - REVEAL_DELAY);
         frame(&mut chrome, vec![]);
         let opening = frame(&mut chrome, vec![]);
@@ -849,7 +1244,12 @@ mod tests {
         }
         assert_eq!(frame(&mut chrome, vec![]), 1.0);
         let center = chrome.rect.unwrap().center();
-        chrome.macos_top(&ctx, 0.0, ViewerTop::Desktop);
+        chrome.macos_top(
+            &ctx,
+            0.0,
+            ViewerTop::Desktop,
+            ctx.content_rect().center().x * ctx.zoom_factor(),
+        );
         chrome.last_used = Some(Instant::now() - LEAVE_DELAY);
         let first = frame(&mut chrome, vec![]);
         let second = frame(&mut chrome, vec![]);
@@ -870,7 +1270,12 @@ mod tests {
         let ctx = egui::Context::default();
         let mut chrome = FullscreenChrome::default();
         chrome.sync_mode(true, false);
-        chrome.macos_top(&ctx, 0.0, Edge);
+        chrome.macos_top(
+            &ctx,
+            0.0,
+            Edge,
+            ctx.content_rect().center().x * ctx.zoom_factor(),
+        );
         draw_strip(&ctx, &mut chrome, vec![], false);
         assert!(!chrome.expanded && chrome.rect.is_none() && chrome.ball_rect.is_none());
         let now = Instant::now();
@@ -885,13 +1290,23 @@ mod tests {
         }
         chrome.edge_since = Some(now - REVEAL_DELAY);
         draw_strip(&ctx, &mut chrome, vec![], false);
-        chrome.macos_top(&ctx, 0.0, Gap);
+        chrome.macos_top(
+            &ctx,
+            0.0,
+            Gap,
+            ctx.content_rect().center().x * ctx.zoom_factor(),
+        );
         draw_strip(&ctx, &mut chrome, vec![], false);
         let toolbar = chrome.rect.unwrap();
         assert_eq!(toolbar.top(), 6.0);
         assert!(outside_controls(&ctx, egui::pos2(400.0, 4.0)));
         assert_eq!(chrome.stream_menu_offset(&ctx), egui::vec2(-22.0, 58.0));
-        chrome.macos_top(&ctx, 0.0, Desktop);
+        chrome.macos_top(
+            &ctx,
+            0.0,
+            Desktop,
+            ctx.content_rect().center().x * ctx.zoom_factor(),
+        );
         draw_strip(
             &ctx,
             &mut chrome,
@@ -946,7 +1361,12 @@ mod tests {
                     .unwrap()
                     .native_pixels_per_point = Some(retina);
                 let mut output = ctx.run_ui(input, |ui| {
-                    chrome.macos_top(ui.ctx(), height, ViewerTop::Desktop);
+                    chrome.macos_top(
+                        ui.ctx(),
+                        height,
+                        ViewerTop::Desktop,
+                        ui.ctx().content_rect().center().x * ui.ctx().zoom_factor(),
+                    );
                     chrome.show(ui.ctx(), false, false, false, |ui| {
                         ui.set_min_height(theme::WINDOW_TITLE_CONTENT_HEIGHT);
                     });

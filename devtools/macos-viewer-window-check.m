@@ -166,8 +166,9 @@ int main(void) {
         assert(fw_top_zone(screen, NSMakePoint(-600, -80), 30) == 0);
         assert(fw_top_zone(screen, NSMakePoint(0, 0), 30) == -1);
         assert(fw_top_zone(screen, NSMakePoint(-600, 1), 30) == -1);
-        double inset;
-        assert(fw_viewer_top(view, &inset) == -1);
+        double inset, pointerX;
+        assert(fw_viewer_top(view, &inset, &pointerX) == -1);
+        assert(pointerX == 0);
         NSApplicationPresentationOptions previous =
             NSApplicationPresentationAutoHideDock | NSApplicationPresentationAutoHideMenuBar;
         app.probeOptions = previous;
@@ -189,7 +190,7 @@ int main(void) {
         NSApplicationPresentationOptions expected =
             NSApplicationPresentationHideDock | NSApplicationPresentationHideMenuBar;
         assert(app.probeOptions == expected);
-        fw_viewer_top(view, &inset);
+        fw_viewer_top(view, &inset, &pointerX);
         assert(inset == a.screen.safeAreaInsets.top);
         notify(a, NSWindowDidResignKeyNotification);
         assert(app.probeOptions == previous);

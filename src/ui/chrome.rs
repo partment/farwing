@@ -386,22 +386,22 @@ pub(crate) enum ViewerTop {
 }
 
 #[cfg(target_os = "macos")]
-pub(crate) fn viewer_top(window: &Window) -> (f32, ViewerTop) {
+pub(crate) fn viewer_top(window: &Window) -> (f32, ViewerTop, f32) {
     unsafe extern "C" {
-        fn fw_viewer_top(view: *mut std::ffi::c_void, inset: *mut f64) -> i32;
+        fn fw_viewer_top(view: *mut std::ffi::c_void, inset: *mut f64, x: *mut f64) -> i32;
     }
     let Some(view) = appkit_view(window) else {
-        return (0.0, ViewerTop::Inactive);
+        return (0.0, ViewerTop::Inactive, 0.0);
     };
-    let mut inset = 0.0;
-    // SAFETY: drawing a live viewer on the AppKit thread, with a valid output pointer.
-    let zone = match unsafe { fw_viewer_top(view.as_ptr(), &mut inset) } {
+    let (mut inset, mut x) = (0.0, 0.0);
+    // SAFETY: drawing a live viewer on the AppKit thread, with valid output pointers.
+    let zone = match unsafe { fw_viewer_top(view.as_ptr(), &mut inset, &mut x) } {
         0 => ViewerTop::Desktop,
         1 => ViewerTop::Gap,
         2 => ViewerTop::Edge,
         _ => ViewerTop::Inactive,
     };
-    (inset as f32, zone)
+    (inset as f32, zone, x as f32)
 }
 
 // macOS viewers fill their current screen without creating a native fullscreen
