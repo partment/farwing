@@ -37,6 +37,9 @@ impl DeviceCenterApp {
         }
         ui.ctx().request_repaint_after(REFRESH);
         let readable = matches!(state.startup, Some(Ok(_)));
+        #[cfg(target_os = "macos")]
+        let system_disabled = matches!(state.startup, Some(Ok(State::RequiresApproval)));
+        #[cfg(not(target_os = "macos"))]
         let system_disabled = matches!(state.startup, Some(Ok(State::DisabledByWindows)));
         let mut enabled = matches!(state.startup, Some(Ok(State::Enabled)));
         let unavailable = state.unavailable.clone();
@@ -83,6 +86,14 @@ impl DeviceCenterApp {
             Some(Err(error)) => {
                 ui.colored_label(AMBER, format!("无法读取开机自启设置：{error}"));
             }
+            #[cfg(target_os = "macos")]
+            Some(Ok(State::RequiresApproval)) => {
+                ui.colored_label(
+                    AMBER,
+                    "請在「系統設定 → 一般 → 登入項目與延伸功能」允許 OpenUUYC。",
+                );
+            }
+            #[cfg(not(target_os = "macos"))]
             Some(Ok(State::DisabledByWindows)) => {
                 ui.colored_label(
                     AMBER,

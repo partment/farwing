@@ -3,7 +3,10 @@
 //! top of whichever injector the session allows.
 use super::geometry::{Geometry, Rect, Screen};
 use super::wire::{Event, KeyOrButton};
+#[cfg(target_os = "linux")]
 use crate::platform::linux::input::{self as native, Injector, Lock};
+#[cfg(target_os = "macos")]
+use crate::platform::macos::input::{self as native, Injector, Lock};
 use crate::platform::{CompositorLayout, Rotation};
 use anyhow::{Result, ensure};
 use std::{
@@ -21,6 +24,79 @@ const BUTTONS: [(u8, u8, u8); 5] = [
     (64, 16, 9),
 ];
 
+#[cfg(target_os = "macos")]
+fn mac_input_allowed(console: crate::platform::capture::Console, event: &Event) -> bool {
+    use crate::platform::capture::Console;
+    match console {
+        Console::Away => false,
+        Console::Desktop => true,
+        Console::Locked => matches!(
+            event,
+            Event::Key { .. }
+                | Event::Button { .. }
+                | Event::Click { .. }
+                | Event::Absolute { .. }
+                | Event::Relative { .. }
+                | Event::RelativeScaled { .. }
+                | Event::Wheel { .. }
+                | Event::Heartbeat
+                | Event::Sync(_)
+        ),
+    }
+}
+
+#[cfg(all(test, target_os = "macos"))]
+#[test]
+fn mac_lock_screen_accepts_only_direct_pointer_and_keyboard_events() {
+    use crate::platform::capture::Console;
+    for event in [
+        Event::Key {
+            key: 0x10,
+            down: true,
+            interruptible: false,
+            toggle: None,
+        },
+        Event::Key {
+            key: 0x10,
+            down: false,
+            interruptible: false,
+            toggle: None,
+        },
+        Event::Absolute {
+            screen: None,
+            x: 0.5,
+            y: 0.5,
+        },
+        Event::Button {
+            button: 1,
+            down: true,
+        },
+        Event::Button {
+            button: 1,
+            down: false,
+        },
+        Event::Heartbeat,
+    ] {
+        assert!(mac_input_allowed(Console::Locked, &event));
+        assert!(!mac_input_allowed(Console::Away, &event));
+    }
+    for event in [
+        Event::Command(super::wire::Command::TaskView),
+        Event::Text(String::new()),
+        Event::Combination {
+            down: true,
+            keys: Vec::new(),
+        },
+        Event::Touch {
+            kind: 1,
+            points: Vec::new(),
+        },
+    ] {
+        assert!(!mac_input_allowed(Console::Locked, &event));
+        assert!(mac_input_allowed(Console::Desktop, &event));
+    }
+}
+
 pub(crate) struct Engine {
     injector: Injector,
     keys: BTreeSet<u16>,
@@ -29,7 +105,10 @@ pub(crate) struct Engine {
     parked: BTreeSet<u16>,
     buttons: u8,
     touch: Option<u32>,
+    #[cfg(target_os = "linux")]
     wheel: [i32; 2],
+    #[cfg(target_os = "macos")]
+    wheel: native::Wheel,
     geometry: Geometry,
     heartbeat: super::Heartbeats,
     last_input: Instant,
@@ -113,7 +192,7 @@ impl Engine {
             parked: BTreeSet::new(),
             buttons: 0,
             touch: None,
-            wheel: [0; 2],
+            wheel: Default::default(),
             geometry: Default::default(),
             heartbeat: super::Heartbeats::new(policy, now),
             last_input: now,
@@ -221,6 +300,8 @@ impl Engine {
     pub fn synchronize(&mut self, geometry: Geometry) -> Result<()> {
         if geometry != self.geometry {
             self.release()?;
+            #[cfg(target_os = "macos")]
+            self.injector.set_console(geometry.console);
             self.geometry = geometry;
         }
         self.observe_foreground();
@@ -272,6 +353,7 @@ impl Engine {
         let (px, py) = point_in(rect?, x, y);
         self.injector.move_to(px, py)
     }
+    #[cfg(target_os = "linux")]
     fn wheel(&mut self, horizontal: bool, delta: i32) -> Result<()> {
         // 120 units per notch as on Windows. X wheels only click, so partial
         // (touchpad) increments accumulate until they make a whole notch.
@@ -416,6 +498,10 @@ impl Engine {
         ensure!(permitted(), "被控输入许可已撤销");
         self.synchronize(geometry)?;
         ensure!(permitted(), "被控输入许可已撤销");
+        #[cfg(target_os = "macos")]
+        if !mac_input_allowed(self.geometry.console, &event) {
+            return Ok(());
+        }
         if matches!(event, Event::Heartbeat | Event::Sync(_)) {
             self.heartbeat.record(Instant::now());
             if let Event::Sync(state) = event {
@@ -448,8 +534,15 @@ impl Engine {
                 match command {
                     // Show the desktop / the window overview with the Super
                     // shortcuts GNOME and KDE bind by default.
+                    #[cfg(target_os = "linux")]
                     Command::Desktop => self.chord(&[0x5b, 0x44], permitted)?,
+                    #[cfg(target_os = "linux")]
                     Command::TaskView => self.chord(&[0x5b], permitted)?,
+                    // On macOS Super+D is Command+D (duplicate in Finder).
+                    #[cfg(target_os = "macos")]
+                    Command::Desktop => self.chord(&[0x7a], permitted)?,
+                    #[cfg(target_os = "macos")]
+                    Command::TaskView => native::mission_control()?,
                     Command::TaskManager => native::system_monitor()?,
                     Command::Lock => native::lock_session()?,
                 }
@@ -465,6 +558,10 @@ impl Engine {
                     // Win+L locks the session on Windows; do the same here.
                     self.release()?;
                     ensure!(permitted(), "被控输入许可已撤销");
+                    #[cfg(target_os = "macos")]
+                    if self.geometry.console != crate::platform::capture::Console::Desktop {
+                        return Ok(());
+                    }
                     return native::lock_session();
                 }
                 self.last_key = self.last_input;
@@ -495,12 +592,23 @@ impl Engine {
             }
             Event::RelativeScaled { screen, x, y } => {
                 let s = self.geometry.screen(screen)?;
+                let (width, height) = (s.width, s.height);
+                #[cfg(target_os = "macos")]
+                let (width, height) = s.logical.map_or((width, height), |r| {
+                    ((r.right - r.left) as u32, (r.bottom - r.top) as u32)
+                });
                 self.injector.move_by(
-                    (f64::from(s.width) * x).round() as i32,
-                    (f64::from(s.height) * y).round() as i32,
+                    (f64::from(width) * x).round() as i32,
+                    (f64::from(height) * y).round() as i32,
                 )?;
             }
             Event::Absolute { screen, x, y } => self.absolute(screen, x, y)?,
+            #[cfg(target_os = "macos")]
+            Event::Wheel { x, y } => {
+                let (dx, dy) = self.wheel.points(x, y, self.last_input);
+                self.injector.scroll(dx, dy)?;
+            }
+            #[cfg(target_os = "linux")]
             Event::Wheel { x, y } => {
                 let (horizontal, delta) = if x.unsigned_abs() > y.unsigned_abs() {
                     (true, x)
@@ -556,7 +664,7 @@ impl Engine {
         }
         self.touch = None;
         self.touch_route = None;
-        self.wheel = [0; 2];
+        self.wheel = Default::default();
         self.interruptible = false;
         self.backspace = false;
         self.injector.forget_aim();

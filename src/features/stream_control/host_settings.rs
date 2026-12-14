@@ -203,6 +203,43 @@ mod tests {
         Ok(action)
     }
 
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn mac_host_echo_enables_privacy_controls_on_the_viewer() -> Result<()> {
+        let profile = ConnectionMediaOptions::default().resolve(LocalDisplayInfo::FALLBACK)?;
+        let (handle, _outgoing, _) =
+            StreamControlHandle::new(profile, PerformanceMonitor::new("mac-host"));
+        handle.set_data_channel_open("CONTROL_DATA_CHANNEL", true);
+        handle.set_data_channel_open("TEXT_DATA_CHANNEL", true);
+        let echo = super::super::publisher::echo(1, 0, false);
+        let Some(PbPayload::SimpleAction(action)) =
+            PbControlMessage::decode(echo.as_slice())?.payload
+        else {
+            bail!("missing echo")
+        };
+        let Some(PbSimpleActionParams::FeatureFlag(flags)) = action.params else {
+            bail!("missing flags")
+        };
+        assert_eq!(
+            (
+                flags.private_screen,
+                flags.simple_action,
+                flags.system_metrics
+            ),
+            (1, 2, 3)
+        );
+        handle.handle_protocol_message(&echo, PbMessageSource::Control)?;
+        let snapshot = handle.snapshot();
+        assert!(snapshot.privacy.supported);
+        assert_eq!(snapshot.host_mute, Some(false));
+        assert_eq!(snapshot.host_auto_lock, Some(false));
+        lock(&handle.shared).assistance = true;
+        assert!(handle.set_host_mute(true).is_err());
+        assert!(handle.set_host_auto_lock(true).is_err());
+        assert!(handle.set_privacy_screen(true).is_err());
+        Ok(())
+    }
+
     #[test]
     fn host_settings_start_from_the_setting_metric() -> Result<()> {
         let profile = ConnectionMediaOptions::default().resolve(LocalDisplayInfo::FALLBACK)?;

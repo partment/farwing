@@ -515,6 +515,38 @@ impl AuthenticatedClient {
         self.device.identity().suggested_name()
     }
 
+    /// Repair the hostname used by early Mac builds. Device registration updates
+    /// the hardware name, but other clients display a separately stored alias.
+    #[cfg(target_os = "macos")]
+    pub async fn sync_mac_device_name(&self) -> Result<String> {
+        use crate::platform::device_profile;
+
+        let name = device_profile::computer_name()?;
+        let hostname = device_profile::legacy_hostname();
+        let groups = self.device_groups().await?;
+        let id = self.device_id();
+        let current = current_mac_alias(&groups, &id)?;
+        if current != name {
+            anyhow::ensure!(
+                hostname.ends_with(".local") && current == hostname,
+                "這台 Mac 已有自訂名稱，未覆蓋原有名稱"
+            );
+            let (actual, _) = self.rename_bound_device(&id, &name).await?;
+            anyhow::ensure!(actual == name, "伺服器回傳的名稱與這台 Mac 的名稱不符");
+        }
+        // Confirm both account management and the connection list. A second
+        // client may have the same name, so only compare the registered ID.
+        let groups = self.device_groups().await?;
+        let listed = self.list_devices().await?.current_device;
+        anyhow::ensure!(
+            current_mac_alias(&groups, &id)? == name
+                && listed.device_id == id
+                && listed.alias == name,
+            "伺服器的裝置清單尚未確認新名稱，未重送改名要求"
+        );
+        Ok(name)
+    }
+
     pub(crate) async fn rename_owned_device(
         &self,
         id: &str,
@@ -524,6 +556,10 @@ impl AuthenticatedClient {
         if !groups.entries().any(|(_, d)| d.device_id == id) {
             bail!("设备已不在本账号绑定列表中，未发送改名请求");
         }
+        self.rename_bound_device(id, alias).await
+    }
+
+    async fn rename_bound_device(&self, id: &str, alias: &str) -> Result<(String, String)> {
         let result = self
             .management_request(|api| async move { api.rename_device(id, alias).await })
             .await;
@@ -691,6 +727,42 @@ impl AuthenticatedClient {
         device.set_controllable(controllable).await?;
         Ok(())
     }
+}
+
+#[cfg(target_os = "macos")]
+fn current_mac_alias<'a>(
+    groups: &'a crate::account::api::DeviceGroups,
+    id: &str,
+) -> Result<&'a str> {
+    anyhow::ensure!(
+        !id.is_empty() && groups.current_device_id == id,
+        "伺服器與本機裝置識別碼不一致，未變更名稱"
+    );
+    groups
+        .desktop_devices
+        .iter()
+        .find(|device| device.device_id == id)
+        .map(|device| device.alias.as_str())
+        .context("找不到這台 Mac 的裝置記錄")
+}
+
+#[cfg(all(test, target_os = "macos"))]
+#[test]
+fn mac_alias_follows_the_registered_device_even_when_names_overlap() {
+    let groups = serde_json::from_value(serde_json::json!({
+        "current_device_id": "ours",
+        "desktop_devices": [
+            {"device_id": "other", "alias": "測試的Mac mini"},
+            {"device_id": "ours", "alias": "Test-Mac.local"}
+        ]
+    }))
+    .unwrap();
+    assert_eq!(
+        current_mac_alias(&groups, "ours").unwrap(),
+        "Test-Mac.local"
+    );
+    assert!(current_mac_alias(&groups, "other").is_err());
+    assert!(current_mac_alias(&groups, "").is_err());
 }
 
 impl Drop for AuthenticatedClient {

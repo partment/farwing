@@ -853,8 +853,10 @@ impl ControllerConnection {
             // microphone alive while screen-stop messages are backpressured.
             handle.set_viewing_enabled(false);
             if Arc::strong_count(&self.forwarder.session) > 1 {
-                for screen in handle.snapshot().screens {
-                    let _ = handle.set_screen_capture(screen.id, false).await;
+                // Per-screen action 7 preserves audio. Quit the shared media
+                // session even when the screen list is empty (audio-only).
+                if let Err(error) = handle.quit_capture().await {
+                    tracing::warn!(%error, "could not stop shared desktop media");
                 }
             }
         }

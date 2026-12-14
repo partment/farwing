@@ -1,0 +1,529 @@
+#import <AVFoundation/AVFoundation.h>
+#import <AppKit/AppKit.h>
+#import <ApplicationServices/ApplicationServices.h>
+#import <CoreText/CoreText.h>
+#import <IOKit/pwr_mgt/IOPMLib.h>
+#import <ImageIO/ImageIO.h>
+#import <QuartzCore/CAMetalLayer.h>
+#import <ServiceManagement/ServiceManagement.h>
+#import <SystemConfiguration/SystemConfiguration.h>
+#include <libproc.h>
+#include <stdbool.h>
+
+typedef struct {
+    uint32_t id;
+    int32_t left, top;
+    uint32_t width, height, hz, scale, primary;
+} FWDisplay;
+
+int fw_displays(FWDisplay *out, uint32_t capacity) {
+    CGDirectDisplayID list[32];
+    uint32_t n = 0;
+    // Sleeping displays remain online but disappear from the active list.
+    // Keep the same source ID while the console is waking.
+    if (CGGetOnlineDisplayList(MIN(32, capacity), list, &n) != kCGErrorSuccess)
+        return -1;
+    int count = 0;
+    for (uint32_t i = 0; i < n; i++) {
+        CGDirectDisplayID d = list[i];
+        if (!CGDisplayIsActive(d) && !CGDisplayIsAsleep(d))
+            continue;
+        if (CGDisplayIsInMirrorSet(d) && CGDisplayMirrorsDisplay(d) != kCGNullDirectDisplay)
+            continue;
+        CGRect r = CGDisplayBounds(d);
+        if (CGRectIsEmpty(r))
+            continue;
+        CGDisplayModeRef mode = CGDisplayCopyDisplayMode(d);
+        double hz = mode ? CGDisplayModeGetRefreshRate(mode) : 0;
+        // Mode sizes use the panel's native axes, even when Quartz has
+        // rotated the desktop. Apply the backing scale to the rotated bounds.
+        double scale = mode && CGDisplayModeGetWidth(mode)
+                           ? (double)CGDisplayModeGetPixelWidth(mode) / CGDisplayModeGetWidth(mode)
+                           : 1;
+        if (mode)
+            CGDisplayModeRelease(mode);
+        // CGEvent uses desktop points, including negative origins on external monitors.
+        out[count++] = (FWDisplay){d,
+                                   r.origin.x,
+                                   r.origin.y,
+                                   r.size.width,
+                                   r.size.height,
+                                   hz >= 1 ? round(hz) : 60,
+                                   round(scale * 100),
+                                   CGDisplayIsMain(d)};
+    }
+    return count;
+}
+
+uint64_t fw_birth(uint32_t pid) {
+    struct proc_bsdinfo info = {};
+    if (proc_pidinfo(pid, PROC_PIDTBSDINFO, 0, &info, sizeof(info)) != sizeof(info))
+        return 0;
+    return info.pbi_start_tvsec * 1000000 + info.pbi_start_tvusec;
+}
+
+// A switched-out session must never capture the next user's desktop.
+int fw_console_state(void) {
+    @autoreleasepool {
+        NSDictionary *session = CFBridgingRelease(CGSessionCopyCurrentDictionary());
+        NSNumber *user = session[(__bridge NSString *)kCGSessionUserIDKey];
+        if (!user || user.unsignedIntValue != getuid() ||
+            ![session[(__bridge NSString *)kCGSessionOnConsoleKey] boolValue])
+            return 0;
+        return [session[@"CGSSessionScreenIsLocked"] boolValue] ? 2 : 1;
+    }
+}
+bool fw_display_asleep(uint32_t display) {
+    return CGDisplayIsAsleep(display ? display : CGMainDisplayID());
+}
+bool fw_wake_display(void) {
+    if (!fw_console_state())
+        return false;
+    IOPMAssertionID activity = kIOPMNullAssertionID;
+    IOReturn status = IOPMAssertionDeclareUserActivity(CFSTR("OpenUUYC remote display"),
+                                                       kIOPMUserActiveRemote, &activity);
+    if (activity)
+        IOPMAssertionRelease(activity);
+    return status == kIOReturnSuccess;
+}
+uint32_t fw_power(bool viewing) {
+    IOPMAssertionID id = 0;
+    CFStringRef type = viewing ? kIOPMAssertionTypePreventUserIdleDisplaySleep
+                               : kIOPMAssertionTypePreventUserIdleSystemSleep;
+    return IOPMAssertionCreateWithName(type, kIOPMAssertionLevelOn, CFSTR("OpenUUYC"), &id) ==
+                   kIOReturnSuccess
+               ? id
+               : 0;
+}
+void fw_release_power(uint32_t id) { IOPMAssertionRelease(id); }
+
+int fw_startup(int action) {
+    @autoreleasepool {
+        if (@available(macOS 13.0, *)) {
+            if (![[NSBundle mainBundle].bundlePath.pathExtension isEqual:@"app"])
+                return -1;
+            SMAppService *service = SMAppService.mainAppService;
+            if (action == 1 && ![service registerAndReturnError:nil])
+                return -1;
+            if (action == 0 && ![service unregisterAndReturnError:nil])
+                return -1;
+            if (service.status == SMAppServiceStatusRequiresApproval)
+                return 2;
+            return service.status == SMAppServiceStatusEnabled ? 1 : 0;
+        }
+        return -1;
+    }
+}
+
+// Pass a private pasteboard name in integration tests. The application uses
+// the general pasteboard. Never interpret ordinary text as a file path.
+static NSPasteboard *filePasteboard(const char *name) {
+    return name ? [NSPasteboard pasteboardWithName:[NSString stringWithUTF8String:name]]
+                : NSPasteboard.generalPasteboard;
+}
+
+uint64_t fw_pasteboard_generation(const char *name) {
+    @autoreleasepool {
+        return (uint64_t)filePasteboard(name).changeCount;
+    }
+}
+
+bool fw_pasteboard_files(const char *name, void *context, void (*append)(void *, const char *)) {
+    @autoreleasepool {
+        NSPasteboard *board = filePasteboard(name);
+        if (![board.types containsObject:NSPasteboardTypeFileURL])
+            return true;
+        // Reading each advertised URL lets us reject an incomplete selection.
+        // Do not convert pasted strings or non-local URLs into filesystem paths.
+        NSArray<NSPasteboardItem *> *items = board.pasteboardItems;
+        if (!items.count || items.count > 100000)
+            return false;
+        for (NSPasteboardItem *item in items) {
+            NSString *value = [item stringForType:NSPasteboardTypeFileURL];
+            NSURL *url = value ? [NSURL URLWithString:value] : nil;
+            if (!url.isFileURL ||
+                (url.host.length && ![url.host.lowercaseString isEqualToString:@"localhost"]))
+                return false;
+            const char *path = url.fileSystemRepresentation;
+            if (!path || *path != '/')
+                return false;
+            append(context, path);
+        }
+        return true;
+    }
+}
+
+bool fw_pasteboard_put_files(const char *name, uint64_t expected, const char *const *paths, size_t count,
+                             uint64_t *stamp) {
+    @autoreleasepool {
+        NSPasteboard *board = filePasteboard(name);
+        NSMutableArray<NSURL *> *items = [NSMutableArray arrayWithCapacity:count];
+        for (size_t i = 0; i < count; ++i) {
+            NSString *path =
+                [NSFileManager.defaultManager stringWithFileSystemRepresentation:paths[i]
+                                                                          length:strlen(paths[i])];
+            if (!path.isAbsolutePath)
+                return false;
+            [items addObject:[NSURL fileURLWithPath:path]];
+        }
+        // Building the URLs can consult the filesystem. Check ownership again
+        // after that work, immediately before replacing the clipboard.
+        if (!items.count || (uint64_t)board.changeCount != expected)
+            return false;
+        [board clearContents];
+        if (![board writeObjects:items])
+            return false;
+        *stamp = (uint64_t)board.changeCount;
+        return true;
+    }
+}
+
+void fw_release_test_pasteboard(const char *name) {
+    @autoreleasepool {
+        if (name)
+            [filePasteboard(name) releaseGlobally];
+    }
+}
+
+bool fw_computer_name(char *name, size_t capacity) {
+    @autoreleasepool {
+        NSString *value = CFBridgingRelease(SCDynamicStoreCopyComputerName(NULL, NULL));
+        return value.length && [value getCString:name maxLength:capacity encoding:NSUTF8StringEncoding];
+    }
+}
+
+// Use the wallpaper file of the primary display. Never take a desktop screenshot.
+bool fw_wallpaper_path(char *path, size_t capacity) {
+    @autoreleasepool {
+        __block NSURL *url = nil;
+        void (^resolve)(void) = ^{
+            NSScreen *screen = NSScreen.screens.firstObject;
+            if (screen)
+                url = [NSWorkspace.sharedWorkspace desktopImageURLForScreen:screen];
+        };
+        if (NSThread.isMainThread) {
+            resolve();
+        } else {
+            // The publication worker can outlive the AppKit event loop on shutdown.
+            dispatch_semaphore_t ready = dispatch_semaphore_create(0);
+            dispatch_async(dispatch_get_main_queue(), ^{
+                resolve();
+                dispatch_semaphore_signal(ready);
+            });
+            if (dispatch_semaphore_wait(ready, dispatch_time(DISPATCH_TIME_NOW, 2 * NSEC_PER_SEC)))
+                return false;
+        }
+        return url.isFileURL && [url getFileSystemRepresentation:path maxLength:capacity];
+    }
+}
+
+// ImageIO also handles Apple's multi-image HEIC wallpapers. Render only a
+// bounded still frame in sRGB, with no EXIF data or embedded location metadata.
+bool fw_wallpaper_pixels(const uint8_t *bytes, size_t count, uint8_t *rgba, uint32_t limit,
+                         uint32_t *width, uint32_t *height) {
+    @autoreleasepool {
+        NSData *data = [NSData dataWithBytesNoCopy:(void *)bytes length:count freeWhenDone:NO];
+        CGImageSourceRef source = CGImageSourceCreateWithData((__bridge CFDataRef)data, NULL);
+        if (!source)
+            return false;
+        NSDictionary *options = @{
+            (__bridge NSString *)kCGImageSourceCreateThumbnailFromImageAlways : @YES,
+            (__bridge NSString *)kCGImageSourceCreateThumbnailWithTransform : @YES,
+            (__bridge NSString *)kCGImageSourceThumbnailMaxPixelSize : @(limit),
+        };
+        size_t index = CGImageSourceGetPrimaryImageIndex(source);
+        CGImageRef thumbnail =
+            CGImageSourceCreateThumbnailAtIndex(source, index, (__bridge CFDictionaryRef)options);
+        CFRelease(source);
+        if (!thumbnail)
+            return false;
+        size_t w = CGImageGetWidth(thumbnail), h = CGImageGetHeight(thumbnail);
+        if (!w || !h || w > limit || h > limit) {
+            CGImageRelease(thumbnail);
+            return false;
+        }
+        CGColorSpaceRef space = CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
+        CGContextRef ctx = CGBitmapContextCreate(
+            rgba, w, h, 8, w * 4, space, kCGBitmapByteOrder32Big | kCGImageAlphaPremultipliedLast);
+        CGColorSpaceRelease(space);
+        if (ctx) {
+            CGContextDrawImage(ctx, CGRectMake(0, 0, w, h), thumbnail);
+            CGContextRelease(ctx);
+            *width = (uint32_t)w;
+            *height = (uint32_t)h;
+        }
+        CGImageRelease(thumbnail);
+        return ctx != NULL;
+    }
+}
+
+// A TTC file contains multiple regional variants and weights. Return the
+// selected face as well as its URL so egui doesn't silently use face zero.
+bool fw_cjk_font(char *path, size_t capacity, uint32_t *index) {
+    @autoreleasepool {
+        NSString *name = @"PingFangSC-Regular";
+        CTFontRef font = CTFontCreateWithName((__bridge CFStringRef)name, 14, NULL);
+        if (!font)
+            return false;
+        NSURL *url = CFBridgingRelease(CTFontCopyAttribute(font, kCTFontURLAttribute));
+        CFRelease(font);
+        if (!url.isFileURL || ![url getFileSystemRepresentation:path maxLength:capacity])
+            return false;
+        NSArray *faces =
+            CFBridgingRelease(CTFontManagerCreateFontDescriptorsFromURL((__bridge CFURLRef)url));
+        for (NSUInteger i = 0; i < faces.count; ++i) {
+            CTFontDescriptorRef face = (__bridge CTFontDescriptorRef)faces[i];
+            NSString *faceName =
+                CFBridgingRelease(CTFontDescriptorCopyAttribute(face, kCTFontNameAttribute));
+            if ([name isEqualToString:faceName]) {
+                *index = (uint32_t)i;
+                return true;
+            }
+        }
+        return false;
+    }
+}
+
+// These tags are also used by permissions::Permission and the menu bar.
+enum {
+    FWScreenRecording = 1,
+    FWAccessibility = 2,
+    FWMicrophone = 3,
+    FWLocalNetwork = 4,
+    FWClipboard = 5,
+};
+
+bool fw_input_allowed(void) { return AXIsProcessTrusted() && CGPreflightPostEventAccess(); }
+
+int32_t fw_microphone_permission(void) {
+    @autoreleasepool {
+        return (int32_t)[AVCaptureDevice authorizationStatusForMediaType:AVMediaTypeAudio];
+    }
+}
+int32_t fw_pasteboard_permission(void) {
+    @autoreleasepool {
+        if (@available(macOS 15.4, *))
+            return (int32_t)NSPasteboard.generalPasteboard.accessBehavior;
+        return -1;
+    }
+}
+bool fw_network_privacy_available(void) {
+    if (@available(macOS 15.0, *))
+        return true;
+    return false;
+}
+
+// Called only for an explicit local click. Checking status must not prompt,
+// open a capture stream or use network traffic to infer LAN access.
+bool fw_manage_permission(uint32_t kind) {
+    @autoreleasepool {
+        NSString *pane;
+        NSString *settings = @"x-apple.systempreferences:com.apple.preference.security?";
+        switch (kind) {
+        case FWScreenRecording:
+            if (!CGPreflightScreenCaptureAccess() && CGRequestScreenCaptureAccess())
+                return true;
+            pane = @"Privacy_ScreenCapture";
+            break;
+        case FWAccessibility:
+            if (!AXIsProcessTrusted()) {
+                NSDictionary *opts = @{(__bridge NSString *)kAXTrustedCheckOptionPrompt : @YES};
+                if (AXIsProcessTrustedWithOptions((__bridge CFDictionaryRef)opts))
+                    return true;
+            } else if (!CGPreflightPostEventAccess() && CGRequestPostEventAccess()) {
+                return true;
+            }
+            pane = @"Privacy_Accessibility";
+            break;
+        case FWMicrophone:
+            if (fw_microphone_permission() == AVAuthorizationStatusNotDetermined) {
+                [AVCaptureDevice requestAccessForMediaType:AVMediaTypeAudio
+                                         completionHandler:^(BOOL granted) {
+                                             (void)granted;
+                                         }];
+                return true;
+            }
+            pane = @"Privacy_Microphone";
+            break;
+        case FWLocalNetwork:
+            if (!fw_network_privacy_available())
+                return false;
+            settings = @"x-apple.systempreferences:com.apple.settings.PrivacySecurity.extension?";
+            pane = @"privacy-localnetwork";
+            break;
+        case FWClipboard:
+            if (fw_pasteboard_permission() <= 0)
+                return false;
+            settings = @"x-apple.systempreferences:com.apple.settings.PrivacySecurity.extension?";
+            pane = @"privacy-pasteboard";
+            break;
+        default:
+            return false;
+        }
+        NSURL *url = [NSURL URLWithString:[settings stringByAppendingString:pane]];
+        return [NSWorkspace.sharedWorkspace openURL:url];
+    }
+}
+
+typedef void (*FWTrayCallback)(bool);
+@interface FWTray : NSObject
+@property(nonatomic, strong) NSStatusItem *item;
+@property(nonatomic) FWTrayCallback callback;
+@end
+@implementation FWTray
+- (void)select:(NSMenuItem *)sender {
+    if (sender.tag == 0 || sender.tag == 3) {
+        if (!sender.tag) {
+            if (@available(macOS 14.0, *))
+                [NSApp activate];
+            else
+                [NSApp activateIgnoringOtherApps:YES];
+        }
+        self.callback(sender.tag == 3);
+        return;
+    }
+    if (sender.tag == FWScreenRecording || sender.tag == FWAccessibility)
+        fw_manage_permission((uint32_t)sender.tag);
+}
+@end
+
+void *fw_tray(FWTrayCallback callback) {
+    if (![NSThread isMainThread])
+        return NULL;
+    FWTray *tray = [FWTray new];
+    tray.callback = callback;
+    tray.item = [NSStatusBar.systemStatusBar statusItemWithLength:NSVariableStatusItemLength];
+    NSMenu *menu = [[NSMenu alloc] initWithTitle:@"OpenUUYC"];
+    for (NSString *title in
+         @[ @"開啟 OpenUUYC", @"允許螢幕與系統音訊錄製…", @"允許鍵盤與滑鼠控制…", @"結束 OpenUUYC" ]) {
+        NSMenuItem *entry = [menu addItemWithTitle:title action:@selector(select:) keyEquivalent:@""];
+        entry.tag = menu.numberOfItems - 1;
+        entry.target = tray;
+    }
+    tray.item.button.title = @"UU";
+    tray.item.menu = menu;
+    return (__bridge_retained void *)tray;
+}
+void fw_tray_active(void *p, bool active) {
+    FWTray *tray = (__bridge FWTray *)p;
+    NSString *title = active ? @"UU ●" : @"UU";
+    if (![tray.item.button.title isEqual:title])
+        tray.item.button.title = title;
+}
+void fw_tray_close(void *p) {
+    FWTray *tray = CFBridgingRelease(p);
+    [NSStatusBar.systemStatusBar removeStatusItem:tray.item];
+}
+
+// Called by the AppKit thread once for each backing scale before hosting.
+// The pixels and hotspot are in the same space as the advertised display.
+void *fw_arrow(uint32_t scale, uint32_t *width, uint32_t *height, uint32_t *hotspot) {
+    @autoreleasepool {
+        if (!NSThread.isMainThread || (scale != 1 && scale != 2))
+            return NULL;
+        NSCursor *cursor = NSCursor.arrowCursor;
+        NSImage *image = cursor.image;
+        NSInteger w = lround(image.size.width * scale), h = lround(image.size.height * scale);
+        if (w <= 0 || h <= 0 || w > 256 || h > 256)
+            return NULL;
+        NSBitmapImageRep *bitmap =
+            [[NSBitmapImageRep alloc] initWithBitmapDataPlanes:NULL
+                                                    pixelsWide:w
+                                                    pixelsHigh:h
+                                                 bitsPerSample:8
+                                               samplesPerPixel:4
+                                                      hasAlpha:YES
+                                                      isPlanar:NO
+                                                colorSpaceName:NSDeviceRGBColorSpace
+                                                   bytesPerRow:0
+                                                  bitsPerPixel:0];
+        bitmap.size = image.size;
+        NSGraphicsContext *context = [NSGraphicsContext graphicsContextWithBitmapImageRep:bitmap];
+        if (!context)
+            return NULL;
+        [NSGraphicsContext saveGraphicsState];
+        NSGraphicsContext.currentContext = context;
+        [image drawInRect:(NSRect){NSZeroPoint, image.size}
+                 fromRect:NSZeroRect
+                operation:NSCompositingOperationCopy
+                 fraction:1];
+        [NSGraphicsContext restoreGraphicsState];
+        *width = (uint32_t)w;
+        *height = (uint32_t)h;
+        hotspot[0] = (uint32_t)lround(cursor.hotSpot.x * scale);
+        hotspot[1] = (uint32_t)lround(cursor.hotSpot.y * scale);
+        return (__bridge_retained void *)[bitmap representationUsingType:NSBitmapImageFileTypePNG
+                                                              properties:@{}];
+    }
+}
+
+void fw_layer_srgb(void *ptr) {
+    CAMetalLayer *layer = (__bridge CAMetalLayer *)ptr;
+    CGColorSpaceRef space = CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
+    if (space) {
+        layer.colorspace = space;
+        CGColorSpaceRelease(space);
+    }
+}
+
+bool fw_pointer(int32_t *x, int32_t *y) {
+    CGEventRef e = CGEventCreate(NULL);
+    if (!e)
+        return false;
+    CGPoint p = CGEventGetLocation(e);
+    *x = lround(p.x);
+    *y = lround(p.y);
+    CFRelease(e);
+    return true;
+}
+static bool sendEvent(CGEventRef event, int expected, bool release) {
+    if (!event)
+        return false;
+    // Match the console that produced this peer's last video frame. Only
+    // release owned holds across a transition within this user's session.
+    int current = fw_console_state();
+    bool allowed = current != 0 && (current == expected || release) && fw_input_allowed();
+    if (allowed)
+        CGEventPost(kCGHIDEventTap, event);
+    CFRelease(event);
+    return allowed;
+}
+bool fw_keyboard(int expected, uint16_t code, bool down, uint64_t flags, const uint16_t *text,
+                 size_t length) {
+    CGEventRef e = CGEventCreateKeyboardEvent(NULL, code, down);
+    if (!e)
+        return false;
+    CGEventSetFlags(e, flags);
+    if (text && length)
+        CGEventKeyboardSetUnicodeString(e, length, text);
+    return sendEvent(e, expected, !down && !length);
+}
+bool fw_mouse(int expected, uint32_t kind, int x, int y, uint32_t button, uint64_t flags, int clicks) {
+    CGEventRef e = CGEventCreateMouseEvent(NULL, (CGEventType)kind, CGPointMake(x, y), button);
+    if (!e)
+        return false;
+    CGEventSetFlags(e, flags);
+    if (clicks)
+        CGEventSetIntegerValueField(e, kCGMouseEventClickState, clicks);
+    return sendEvent(e, expected,
+                     kind == kCGEventLeftMouseUp || kind == kCGEventRightMouseUp ||
+                         kind == kCGEventOtherMouseUp);
+}
+bool fw_wheel(int expected, int x, int y, uint64_t flags) {
+    // Precise scrolling already has a distance. Deliver both axes together
+    // without asking the receiving app to scale a series of line events.
+    CGEventRef event = CGEventCreateScrollWheelEvent(NULL, kCGScrollEventUnitPixel, 2, y, x);
+    if (!event)
+        return false;
+    CGEventSetFlags(event, flags);
+    return sendEvent(event, expected, false);
+}
+bool fw_caps(void) {
+    return (CGEventSourceFlagsState(kCGEventSourceStateCombinedSessionState) &
+            kCGEventFlagMaskAlphaShift) != 0;
+}
+uint32_t fw_front(void) {
+    @autoreleasepool {
+        return NSWorkspace.sharedWorkspace.frontmostApplication.processIdentifier;
+    }
+}

@@ -55,6 +55,15 @@ fn runtime_dir() -> Result<PathBuf> {
 }
 
 /// Start time in clock ticks since boot, or `None` once the process is gone.
+#[cfg(target_os = "macos")]
+fn birth(pid: u32) -> Result<Option<u64>> {
+    unsafe extern "C" {
+        fn fw_birth(pid: u32) -> u64;
+    }
+    let value = unsafe { fw_birth(pid) };
+    Ok((value != 0).then_some(value))
+}
+#[cfg(target_os = "linux")]
 fn birth(pid: u32) -> Result<Option<u64>> {
     let stat = match std::fs::read_to_string(format!("/proc/{pid}/stat")) {
         Ok(stat) => stat,

@@ -288,7 +288,8 @@ impl Local {
         self.clipboard.set_enabled(ready)?;
         self.clipboard.set_files(policy.settings.files);
         self.clipboard.policy(ready, policy.settings.files);
-        let send_enabled = policy.official_drop && ready && policy.settings.files;
+        let send_enabled =
+            !cfg!(target_os = "macos") && policy.official_drop && ready && policy.settings.files;
         if send_enabled && self.send.borrow().is_none() && !self.send_failed.get() {
             match super::send::Sender::new() {
                 Ok(sender) => *self.send.borrow_mut() = Some(sender),

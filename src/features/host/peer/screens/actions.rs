@@ -183,7 +183,17 @@ impl Screens {
         height: u32,
     ) -> Result<i32> {
         let target = info.target.context("缺少真实显示目标")?;
-        if !self.displays.owns(&target.identity) {
+        // ScreenCaptureKit can stop the stream during a mode change.
+        // Reopen it on the same track after the new desktop is visible.
+        #[cfg(target_os = "macos")]
+        ensure!(
+            target
+                .modes
+                .iter()
+                .any(|m| (m.width, m.height) == (width, height)),
+            "Mac 顯示器不支援這個解析度"
+        );
+        if !cfg!(target_os = "macos") && !self.displays.owns(&target.identity) {
             self.displays.set_resolution(target, width, height).await?;
             self.refresh()?;
             return Ok(info.screen.id);

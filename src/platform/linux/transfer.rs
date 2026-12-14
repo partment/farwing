@@ -10,7 +10,7 @@ pub(crate) struct Delivery {
 pub(crate) enum Transfer {}
 impl Transfer {
     pub fn new(_source: &Device, _destination: &Device, _frame: &Frame) -> Result<Self> {
-        bail!("Linux 采集与编码共用同一设备，不需要跨设备传输")
+        bail!("采集与编码共用同一设备，不需要跨设备传输")
     }
     pub fn matches(&self, _source: &Device, _destination: &Device, _frame: &Frame) -> bool {
         match *self {}

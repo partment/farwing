@@ -304,7 +304,7 @@ impl DecoderPool {
                     }
                     // The VA-API backend reads surfaces back as 8-bit NV12.
                     #[cfg(not(windows))]
-                    DecoderCandidate::LinuxVaapi => {
+                    DecoderCandidate::NativeHardware => {
                         format.chroma_format_idc == 1
                             && format.bit_depth_luma == 8
                             && format.bit_depth_chroma == 8

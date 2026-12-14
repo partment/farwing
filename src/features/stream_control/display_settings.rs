@@ -561,3 +561,128 @@ impl StreamControlHandle {
             .retain(|id, _| state.screens.iter().any(|s| s.id == *id));
     }
 }
+
+#[cfg(all(test, target_os = "macos"))]
+#[test]
+fn mac_resolution_catalog_round_trip() {
+    use crate::features::host::peer::screens::ScreenInfo;
+    use crate::platform::display::topology::{Mode, Target};
+    use prost::Message;
+    let initial = crate::media::capture::Screen {
+        id: 7,
+        device_name: "42".into(),
+        display_name: "OpenUUYC 4K".into(),
+        width: 3840,
+        height: 2160,
+        left: 0,
+        top: 0,
+        primary: true,
+        fps: 60,
+        dpi_scale: Some(200),
+        hdr: false,
+        adapter: 0,
+        render_adapter: None,
+        identity: Some("mac/42".into()),
+    };
+    let sizes = [(1280, 720), (1920, 1080), (2560, 1440), (3840, 2160)];
+    let target = Target {
+        identity: "mac/42".into(),
+        name: initial.display_name.clone(),
+        source: "42".into(),
+        adapter: 0,
+        adapter_path: String::new(),
+        target: 42,
+        source_adapter: 0,
+        source_id: 7,
+        active: true,
+        available: true,
+        virtual_provider: None,
+        preferred_mode: Some((3840, 2160)),
+        dpi: None,
+        modes: sizes
+            .iter()
+            .map(|&(width, height)| Mode {
+                width,
+                height,
+                hz: 60,
+            })
+            .collect(),
+    };
+    let mut info = ScreenInfo {
+        modes_enumerated: true,
+        screen: initial.clone(),
+        initial,
+        target: Some(target),
+        kind: 0,
+        resolution_type: 3,
+    };
+    let tracks = BTreeMap::from([(7, 0)]);
+    for (width, height) in [
+        (3840, 2160),
+        (2560, 1440),
+        (1920, 1080),
+        (1280, 720),
+        (3840, 2160),
+    ] {
+        info.screen.width = width;
+        info.screen.height = height;
+        let bytes = publisher::screen_states(std::slice::from_ref(&info), &tracks, 7, false);
+        let Some(PbPayload::Screens(sources)) =
+            PbControlMessage::decode(bytes.as_slice()).unwrap().payload
+        else {
+            panic!("missing screen catalog")
+        };
+        assert_eq!(sources.current_screen_id, 7);
+        let screen = &sources.screens[0];
+        assert_eq!((screen.id, screen.video_track_index), (7, 0));
+        let display = RemoteDisplayInfo::from_screen(screen).unwrap();
+        assert_eq!(
+            display
+                .modes
+                .iter()
+                .map(|m| (m.width, m.height))
+                .collect::<Vec<_>>(),
+            sizes
+        );
+        assert_eq!(
+            (display.current.width, display.current.height),
+            (width, height)
+        );
+        assert_eq!(
+            resolve(&display, DisplayResolution::Initial).unwrap(),
+            (display.modes[3], 3)
+        );
+        for mode in &display.modes {
+            assert_eq!(
+                (mode.width, mode.height),
+                (mode.pixel_width, mode.pixel_height)
+            );
+            assert_eq!(
+                resolve(&display, DisplayResolution::Mode(*mode)).unwrap(),
+                (*mode, 4)
+            );
+        }
+        assert_eq!(
+            resolve(
+                &display,
+                DisplayResolution::FollowLocal {
+                    width: 2560,
+                    height: 1440
+                }
+            )
+            .unwrap(),
+            (display.modes[2], 2)
+        );
+        assert!(
+            resolve(
+                &display,
+                DisplayResolution::FollowLocal {
+                    width: 7680,
+                    height: 4320
+                }
+            )
+            .is_err()
+        );
+        info.resolution_type = 4;
+    }
+}

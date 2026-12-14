@@ -348,6 +348,8 @@ impl Playout {
     }
 }
 fn run(shared: Arc<Shared>, commands: mpsc::Receiver<Command>) {
+    // There is no virtual microphone driver thread to promote on macOS.
+    #[cfg(not(target_os = "macos"))]
     let _priority = crate::platform::virtual_audio::AudioPriority::enter()
         .map_err(|error| {
             tracing::warn!(%error,"virtual microphone multimedia scheduling unavailable");

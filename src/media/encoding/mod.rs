@@ -113,6 +113,8 @@ impl Color {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 pub(crate) enum Backend {
+    #[cfg(target_os = "macos")]
+    VideoToolbox,
     Nvidia,
     Amd,
     Intel,
@@ -123,6 +125,8 @@ impl Backend {
     /// no hardware meaning for are software.
     pub fn from_implementation(value: i32) -> Self {
         match value {
+            #[cfg(target_os = "macos")]
+            3 => Self::VideoToolbox,
             0 => Self::Nvidia,
             1 => Self::Amd,
             2 => Self::Intel,
@@ -131,6 +135,8 @@ impl Backend {
     }
     pub fn implementation(self) -> i32 {
         match self {
+            #[cfg(target_os = "macos")]
+            Self::VideoToolbox => 3,
             Self::Nvidia => 0,
             Self::Amd => 1,
             Self::Intel => 2,
@@ -139,6 +145,8 @@ impl Backend {
     }
     pub fn name(self) -> &'static str {
         match self {
+            #[cfg(target_os = "macos")]
+            Self::VideoToolbox => "Apple VideoToolbox",
             Self::Nvidia => "NVIDIA NVENC",
             Self::Amd => "AMD AMF",
             Self::Intel => "INTEL QSV",
@@ -148,6 +156,8 @@ impl Backend {
     // ReportQosStats carries a classification, not sender_para_info's name.
     pub fn qos_type(self) -> &'static str {
         match self {
+            #[cfg(target_os = "macos")]
+            Self::VideoToolbox => "hardware",
             Self::Software => "software",
             Self::Nvidia | Self::Amd | Self::Intel => "hardware",
         }
@@ -168,6 +178,12 @@ impl Backend {
         match self {
             // HEVC 44410 uses same-GPU planar CUDA input; AVC10 has no consumer.
             Self::Nvidia => !(format.depth == 10 && format.codec == Codec::H264),
+            #[cfg(target_os = "macos")]
+            Self::VideoToolbox => {
+                matches!(format.codec, Codec::H264 | Codec::H265)
+                    && format.depth == 8
+                    && format.chroma == 1
+            }
             Self::Software => format.software().can_encode(),
             Self::Amd | Self::Intel => true,
         }
@@ -221,5 +237,6 @@ pub(crate) struct FrameTiming {
     pub encode_finished: std::time::Instant,
 }
 
+#[cfg(not(target_os = "macos"))]
 pub(crate) mod nvenc;
 pub(crate) mod rate;

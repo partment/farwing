@@ -6,7 +6,7 @@ pub(crate) mod broker;
 pub(crate) mod config;
 #[cfg(windows)]
 mod engine;
-#[cfg(target_os = "linux")]
+#[cfg(not(windows))]
 #[path = "engine_linux.rs"]
 mod engine;
 mod geometry;
@@ -439,6 +439,14 @@ impl Receiver {
             geometry: (self.shared.geometry)(),
             queued_at: std::time::Instant::now(),
         };
+        #[cfg(target_os = "macos")]
+        if !item
+            .geometry
+            .console
+            .can_view(self.shared.lease.mac_lock_screen_allowed())
+        {
+            return;
+        }
         if !gate.position_current(position, &item.geometry) {
             return;
         }

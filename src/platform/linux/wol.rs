@@ -5,13 +5,18 @@
 //! physical Ethernet and Wi-Fi adapters only, ordered by the metric of their
 //! default route. Changes are noticed by comparing the inventory every two
 //! seconds rather than through a netlink subscription.
+#[cfg(target_os = "linux")]
+pub(crate) mod setup;
+#[cfg(target_os = "macos")]
+#[path = "../macos/wol_setup.rs"]
 pub(crate) mod setup;
 use crate::features::host::wol::packet::{LanInfo, mask, valid_ip};
 use anyhow::{Context, Result, ensure};
+#[cfg(target_os = "linux")]
+use std::path::Path;
 use std::{
     ffi::CStr,
     net::{Ipv4Addr, SocketAddrV4, UdpSocket},
-    path::Path,
     sync::{
         Arc,
         atomic::{AtomicBool, AtomicU64, Ordering},
@@ -45,6 +50,7 @@ impl Interface {
     }
 }
 
+#[cfg(target_os = "linux")]
 fn read(path: &Path) -> Option<String> {
     std::fs::read_to_string(path)
         .ok()
@@ -52,6 +58,7 @@ fn read(path: &Path) -> Option<String> {
 }
 
 /// A connected physical Ethernet or Wi-Fi adapter and its MAC address.
+#[cfg(target_os = "linux")]
 fn physical(name: &str) -> Option<[u8; 6]> {
     let device = Path::new("/sys/class/net").join(name);
     if !device.join("device").exists()
@@ -70,6 +77,7 @@ fn physical(name: &str) -> Option<[u8; 6]> {
 }
 
 /// The lowest metric of each interface's default routes.
+#[cfg(target_os = "linux")]
 fn default_metrics() -> std::collections::HashMap<String, u64> {
     let mut metrics = std::collections::HashMap::new();
     let Ok(routes) = std::fs::read_to_string("/proc/net/route") else {
@@ -93,8 +101,45 @@ fn default_metrics() -> std::collections::HashMap<String, u64> {
     metrics
 }
 
+#[cfg(target_os = "macos")]
+fn physical(name: &str) -> Option<[u8; 6]> {
+    if !name.starts_with("en") {
+        return None;
+    }
+    let mut addresses = std::ptr::null_mut();
+    if unsafe { libc::getifaddrs(&mut addresses) } != 0 {
+        return None;
+    }
+    let mut cursor = addresses;
+    let mut found = None;
+    while !cursor.is_null() {
+        let item = unsafe { &*cursor };
+        cursor = item.ifa_next;
+        if item.ifa_addr.is_null()
+            || i32::from(unsafe { (*item.ifa_addr).sa_family }) != libc::AF_LINK
+            || unsafe { CStr::from_ptr(item.ifa_name) }.to_bytes() != name.as_bytes()
+        {
+            continue;
+        }
+        let link = unsafe { &*item.ifa_addr.cast::<libc::sockaddr_dl>() };
+        let offset = link.sdl_nlen as usize;
+        if link.sdl_alen == 6 && offset + 6 <= link.sdl_data.len() {
+            let bytes: [u8; 6] = std::array::from_fn(|i| link.sdl_data[offset + i] as u8);
+            if bytes != [0; 6] && bytes[0] & 1 == 0 {
+                found = Some(bytes);
+            }
+        }
+        break;
+    }
+    unsafe { libc::freeifaddrs(addresses) };
+    found
+}
+
 pub(crate) fn inventory() -> Result<Vec<Interface>> {
+    #[cfg(target_os = "linux")]
     let metrics = default_metrics();
+    #[cfg(target_os = "macos")]
+    let metrics = std::collections::HashMap::<String, u64>::new();
     let mut addresses: *mut libc::ifaddrs = std::ptr::null_mut();
     ensure!(
         unsafe { libc::getifaddrs(&mut addresses) } == 0,

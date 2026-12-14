@@ -15,7 +15,14 @@ pub(crate) fn local_app_data() -> Option<PathBuf> {
             .map(PathBuf::from)
             .filter(|path| path.is_absolute())
     }
-    #[cfg(not(windows))]
+    #[cfg(target_os = "macos")]
+    {
+        std::env::var_os("HOME")
+            .map(PathBuf::from)
+            .filter(|p| p.is_absolute())
+            .map(|p| p.join("Library/Application Support"))
+    }
+    #[cfg(target_os = "linux")]
     {
         std::env::var_os("XDG_DATA_HOME")
             .map(PathBuf::from)
@@ -33,6 +40,6 @@ pub(crate) fn require_local_app_data() -> Result<PathBuf> {
     #[cfg(windows)]
     const MISSING: &str = "LOCALAPPDATA must be an absolute directory";
     #[cfg(not(windows))]
-    const MISSING: &str = "无法确定用户数据目录（需要 HOME 或 XDG_DATA_HOME）";
+    const MISSING: &str = "找不到使用者資料目錄";
     local_app_data().context(MISSING)
 }

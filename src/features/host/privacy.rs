@@ -11,15 +11,21 @@ use super::lock;
 use anyhow::{Context, Result};
 use std::{collections::BTreeSet, io::Write, path::PathBuf, sync::Mutex};
 
+#[cfg(all(target_os = "macos", not(test)))]
+use crate::platform::macos::privacy::{
+    default_speaker, lock_screen, set_speaker_mute, speaker_changes,
+};
 #[cfg(windows)]
 use crate::platform::windows::virtual_audio::{default_speaker, set_speaker_mute};
+#[cfg(all(target_os = "macos", test))]
+use isolated::{default_speaker, lock_screen, set_speaker_mute, speaker_changes};
 
-#[cfg(not(windows))]
+#[cfg(target_os = "linux")]
 fn default_speaker() -> Result<Option<(String, bool)>> {
     anyhow::bail!("此系统的被控端暂不支持静音")
 }
 
-#[cfg(not(windows))]
+#[cfg(target_os = "linux")]
 fn set_speaker_mute(_: &str, _: bool) -> Result<()> {
     anyhow::bail!("此系统的被控端暂不支持静音")
 }
@@ -30,7 +36,7 @@ fn lock_screen() -> Result<()> {
     Ok(())
 }
 
-#[cfg(not(windows))]
+#[cfg(target_os = "linux")]
 fn lock_screen() -> Result<()> {
     anyhow::bail!("此系统的被控端暂不支持远程结束后锁屏")
 }
@@ -73,7 +79,7 @@ pub(crate) struct Settings {
 
 struct State {
     holders: usize,
-    #[cfg(windows)]
+    #[cfg(any(windows, target_os = "macos"))]
     watcher: Option<std::sync::mpsc::Sender<()>>,
     mute_failed: bool,
     /// 进行中的被控连接，不含远程协助。
@@ -83,7 +89,7 @@ struct State {
 // 计数、设备调用和记录文件的改写都在这把锁里，恢复和新的静音不会交错。
 static STATE: Mutex<State> = Mutex::new(State {
     holders: 0,
-    #[cfg(windows)]
+    #[cfg(any(windows, target_os = "macos"))]
     watcher: None,
     mute_failed: false,
     controlled: 0,
@@ -95,7 +101,7 @@ pub(crate) struct Hold(());
 impl Hold {
     pub(crate) fn new() -> Result<Self> {
         let mut state = lock(&STATE);
-        #[cfg(windows)]
+        #[cfg(any(windows, target_os = "macos"))]
         if state.holders == 0 {
             let (tx, rx) = std::sync::mpsc::channel();
             std::thread::Builder::new()
@@ -106,7 +112,7 @@ impl Hold {
         if let Err(error) = mute() {
             state.mute_failed = true;
             if state.holders == 0 {
-                #[cfg(windows)]
+                #[cfg(any(windows, target_os = "macos"))]
                 state.watcher.take();
                 if let Err(error) = restore() {
                     tracing::warn!(%error, "host speaker rollback incomplete");
@@ -128,7 +134,7 @@ impl Drop for Hold {
         let mut state = lock(&STATE);
         state.holders -= 1;
         if state.holders == 0 {
-            #[cfg(windows)]
+            #[cfg(any(windows, target_os = "macos"))]
             state.watcher.take();
             state.mute_failed = false;
             if let Err(error) = restore() {
@@ -213,10 +219,13 @@ pub(crate) fn recover() -> Result<()> {
     Ok(())
 }
 
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "macos"))]
 fn follow_speaker(stop: std::sync::mpsc::Receiver<()>) {
     use std::sync::mpsc::{RecvTimeoutError, TryRecvError};
     use std::time::{Duration, Instant};
+    #[cfg(target_os = "macos")]
+    let changed = speaker_changes();
+    #[cfg(windows)]
     let changed = crate::platform::windows::virtual_audio::speaker_changes()
         .map_err(|error| tracing::warn!(%error, "speaker notifications unavailable"))
         .ok();
@@ -273,6 +282,16 @@ fn restore() -> Result<()> {
     failure.map_or(Ok(()), Err)
 }
 
+#[cfg(all(test, target_os = "macos"))]
+fn path() -> Result<PathBuf> {
+    static TEST_FILE: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
+    Ok(TEST_FILE
+        .get_or_init(|| {
+            std::env::temp_dir().join(format!("OpenUUYC-privacy-{}.json", uuid::Uuid::new_v4()))
+        })
+        .clone())
+}
+#[cfg(not(all(test, target_os = "macos")))]
 fn path() -> Result<PathBuf> {
     // 装成服务时和显示恢复记录一样，放在服务的受保护目录。
     if crate::platform::host_service::resident::is_owner()
@@ -318,4 +337,76 @@ fn speaker_recovery_accepts_old_records_and_retains_unavailable_endpoints() -> R
     assert!(recovered.restore.remove("speaker"));
     assert_eq!(recovered.restore, BTreeSet::from(["headset".to_owned()]));
     Ok(())
+}
+
+// Exercise the real policy, persistence and watcher without changing the
+// developer's speakers or actually locking their login session.
+#[cfg(all(test, target_os = "macos"))]
+mod isolated {
+    use super::*;
+    use std::sync::atomic::{AtomicUsize, Ordering::SeqCst};
+    static LOCKS: AtomicUsize = AtomicUsize::new(0);
+    static DEFAULT: AtomicUsize = AtomicUsize::new(0);
+    static MUTED: Mutex<[bool; 3]> = Mutex::new([false, true, false]);
+
+    pub(super) fn lock_screen() -> Result<()> {
+        LOCKS.fetch_add(1, SeqCst);
+        Ok(())
+    }
+    pub(super) fn default_speaker() -> Result<Option<(String, bool)>> {
+        let device = DEFAULT.load(SeqCst);
+        Ok(Some((device.to_string(), lock(&MUTED)[device])))
+    }
+    pub(super) fn set_speaker_mute(uid: &str, muted: bool) -> Result<()> {
+        lock(&MUTED)[uid.parse::<usize>()?] = muted;
+        Ok(())
+    }
+    pub(super) fn speaker_changes() -> Option<impl Fn() -> bool> {
+        let last = std::cell::Cell::new(DEFAULT.load(SeqCst));
+        Some(move || {
+            let now = DEFAULT.load(SeqCst);
+            last.replace(now) != now
+        })
+    }
+
+    #[test]
+    fn last_connection_restores_speakers_and_locks_exactly_once() -> Result<()> {
+        remember_auto_lock(true)?;
+        remember_private_screen(true)?;
+        remember_mute("one", true)?;
+        assert!(settings("one").keep_mute);
+        assert!(!settings("two").keep_mute);
+        assert!(settings("two").private_screen);
+        assert_eq!(LOCKS.load(SeqCst), 0);
+        let sessions = (Controlled::new(), Controlled::new());
+        let first = Hold::new()?;
+        assert_eq!(*lock(&MUTED), [true, true, false]);
+        DEFAULT.store(1, SeqCst);
+        let second = Hold::new()?;
+        DEFAULT.store(2, SeqCst);
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
+        while !lock(&MUTED)[2] {
+            assert!(
+                std::time::Instant::now() < deadline,
+                "new default output was not muted"
+            );
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+        drop((first, sessions.0));
+        assert_eq!(*lock(&MUTED), [true, true, true]);
+        assert_eq!(LOCKS.load(SeqCst), 0);
+        drop((second, sessions.1));
+        assert_eq!(*lock(&MUTED), [false, true, false]);
+        assert!(load()?.restore.is_empty());
+        assert_eq!(LOCKS.load(SeqCst), 1);
+        remember_auto_lock(false)?;
+        drop(Controlled::new());
+        assert_eq!(LOCKS.load(SeqCst), 1);
+        // Simulate a crash after the restore record was flushed.
+        mute()?;
+        recover()?;
+        assert_eq!(*lock(&MUTED), [false, true, false]);
+        std::fs::remove_file(path()?)?;
+        Ok(())
+    }
 }

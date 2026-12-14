@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "https://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>CFBundleDevelopmentRegion</key><string>zh_TW</string>
+    <key>CFBundleDisplayName</key><string>OpenUUYC</string>
+    <key>CFBundleExecutable</key><string>OpenUUYC</string>
+    <key>CFBundleIconFile</key><string>OpenUUYC.icns</string>
+    <key>CFBundleIdentifier</key><string>local.openuuyc.macos</string>
+    <key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
+    <key>CFBundleName</key><string>OpenUUYC</string>
+    <key>CFBundlePackageType</key><string>APPL</string>
+    <key>CFBundleShortVersionString</key><string>0.0.0</string>
+    <key>CFBundleVersion</key><string>0</string>
+    <key>LSMinimumSystemVersion</key><string>13.0</string>
+    <key>NSHighResolutionCapable</key><true/>
+    <key>NSPrincipalClass</key><string>NSApplication</string>
+    <key>NSMicrophoneUsageDescription</key>
+    <string>你開啟麥克風傳送後，遠端電腦才能收到你的語音。</string>
+    <key>NSAudioCaptureUsageDescription</key>
+    <string>讓你授權的遠端裝置聽見這台 Mac 的系統音訊。</string>
+    <key>NSLocalNetworkUsageDescription</key>
+    <string>在區域網路中與你選取的遠端裝置建立直接連線。</string>
+</dict>
+</plist>

@@ -192,7 +192,73 @@ mod timer {
     }
 }
 
-#[cfg(not(target_os = "windows"))]
+#[cfg(target_os = "macos")]
+mod timer {
+    use crate::platform::deadline::Timer;
+    use std::{sync::Arc, time::Instant};
+    use tokio::sync::Notify;
+
+    // The packet pacer and probe clock need sub-millisecond waits. Reuse
+    // the existing condition-variable timer rather than rounding each burst
+    // up to a Tokio tick. Cancellation can leave a wake permit behind.
+    #[derive(Default)]
+    pub(super) struct HighResTimer {
+        wake: Arc<Notify>,
+        timer: Option<Timer>,
+    }
+
+    impl HighResTimer {
+        pub(super) async fn sleep_until(&mut self, deadline: Instant) {
+            if deadline <= Instant::now() {
+                return;
+            }
+            if self.timer.is_none() {
+                self.timer = Timer::new(self.wake.clone()).ok();
+            }
+            if let Some(timer) = &mut self.timer
+                && timer.arm(deadline).is_ok()
+            {
+                while Instant::now() < deadline {
+                    self.wake.notified().await;
+                }
+            } else {
+                tokio::time::sleep_until(tokio::time::Instant::from_std(deadline)).await;
+            }
+        }
+    }
+
+    #[test]
+    fn cancelled_pacer_wait_cannot_wake_the_next_burst_early() {
+        use std::time::Duration;
+        let rt = tokio::runtime::Builder::new_current_thread()
+            .enable_time()
+            .build()
+            .unwrap();
+        rt.block_on(async {
+            let mut timer = HighResTimer::default();
+            timer.wake.notify_one();
+            let start = Instant::now();
+            for _ in 0..100 {
+                let deadline = Instant::now() + Duration::from_micros(400);
+                tokio::time::timeout(Duration::from_secs(1), timer.sleep_until(deadline))
+                    .await
+                    .unwrap();
+                assert!(Instant::now() >= deadline);
+            }
+            let precise = start.elapsed();
+            let start = Instant::now();
+            for _ in 0..100 {
+                tokio::time::sleep(Duration::from_micros(400)).await;
+            }
+            eprintln!(
+                "Mac pacing 100 x 400us, deadline {precise:?}, Tokio {:?}",
+                start.elapsed()
+            );
+        });
+    }
+}
+
+#[cfg(not(any(target_os = "windows", target_os = "macos")))]
 mod timer {
     use std::time::Instant;
 

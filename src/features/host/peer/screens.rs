@@ -123,7 +123,7 @@ impl Inventory {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct ScreenInfo {
-    pub(super) modes_enumerated: bool,
+    pub(crate) modes_enumerated: bool,
     pub screen: capture::Screen,
     pub initial: capture::Screen,
     pub target: Option<Target>,
@@ -141,6 +141,28 @@ pub(super) struct Reports {
     pub changed: watch::Sender<u64>,
 }
 impl Reports {
+    #[cfg(target_os = "macos")]
+    pub(super) fn input_console(&self, current: i32) -> capture::Console {
+        if !self.media_ready.load(Ordering::Acquire) {
+            return capture::Console::Away;
+        }
+        // Read only this peer's current video track. A closed watch can still
+        // contain the last frame of a disconnected capture worker.
+        self.publications
+            .iter()
+            .find_map(|slot| {
+                let slot = lock(slot);
+                let rx = slot.as_ref()?;
+                rx.has_changed().ok()?;
+                let video = rx.borrow();
+                (video.screen.id == current
+                    && video.capturing
+                    && video.visible
+                    && video.awaiting_frame.is_none())
+                .then_some(video.console)
+            })
+            .unwrap_or_default()
+    }
     pub fn notify(&self) {
         self.changed.send_modify(|v| *v = v.wrapping_add(1));
     }
@@ -151,6 +173,72 @@ impl Reports {
             .filter_map(|(index, rx)| lock(rx).as_ref().map(|rx| (index, rx.borrow().clone())))
             .collect()
     }
+}
+
+#[cfg(all(test, target_os = "macos"))]
+#[test]
+fn mac_input_waits_for_the_current_peers_new_console_frame() {
+    use capture::Console;
+    let (tx, rx) = watch::channel(Published {
+        screen: capture::Screen {
+            id: 1,
+            device_name: "1".into(),
+            display_name: "test".into(),
+            width: 3840,
+            height: 2160,
+            left: 0,
+            top: 0,
+            primary: true,
+            fps: 60,
+            dpi_scale: Some(200),
+            hdr: false,
+            adapter: 0,
+            render_adapter: None,
+            identity: None,
+        },
+        capturing: true,
+        visible: true,
+        console: Console::Locked,
+        awaiting_frame: Some(100),
+        quality: 6,
+        fps: 60,
+        format: crate::features::host::format::Format::AVC,
+        budget_size: (3840, 2160),
+        encoder: None,
+        capture: String::new(),
+    });
+    let reports = Reports {
+        media_ready: Arc::new(AtomicBool::new(true)),
+        capabilities: Mutex::new(None),
+        catalog: Mutex::default(),
+        current: AtomicI32::new(1),
+        sequence: Arc::default(),
+        publications: vec![Mutex::new(Some(rx))],
+        pointers: vec![Arc::default()],
+        changed: watch::channel(0).0,
+    };
+    assert_eq!(reports.input_console(1), Console::Away);
+    tx.send_if_modified(|s| s.frame_sent(99));
+    assert_eq!(reports.input_console(1), Console::Away);
+    tx.send_if_modified(|s| s.frame_sent(100));
+    assert_eq!(reports.input_console(2), Console::Away);
+    assert_eq!(reports.input_console(1), Console::Locked);
+    reports.media_ready.store(false, Ordering::Release);
+    assert_eq!(reports.input_console(1), Console::Away);
+    reports.media_ready.store(true, Ordering::Release);
+    tx.send_modify(|s| s.visible = false);
+    assert_eq!(reports.input_console(1), Console::Away);
+    tx.send_modify(|s| {
+        s.visible = true;
+        s.console = Console::Desktop;
+        s.awaiting_frame = Some(200);
+    });
+    tx.send_if_modified(|s| s.frame_sent(199));
+    assert_eq!(reports.input_console(1), Console::Away);
+    tx.send_if_modified(|s| s.frame_sent(200));
+    assert_eq!(reports.input_console(1), Console::Desktop);
+    drop(tx);
+    assert_eq!(reports.input_console(1), Console::Away);
 }
 
 pub(crate) struct Slot {
@@ -200,8 +288,8 @@ pub(crate) struct Screens {
     /// 启停请求，替它们预铺只是白占编码线程。
     prefill_tracks: bool,
     /// 主控开启的黑屏防护，随这次连接一起结束。
-    #[cfg(windows)]
-    privacy: Option<crate::platform::windows::privacy::Blackout>,
+    #[cfg(any(windows, target_os = "macos"))]
+    privacy: Option<crate::platform::privacy::Blackout>,
     /// 这条连接对被控端静音的持有。
     mute: Option<privacy::Hold>,
     /// 这条连接算不算被控连接（远程协助不算），最后一条结束时决定要不要锁屏。
@@ -337,23 +425,30 @@ impl Screens {
             ensure!(kind == 2, "被控端只支持黑屏防护");
         }
         self.blackout(enable)?;
-        tokio::task::spawn_blocking(move || privacy::remember_private_screen(enable)).await?
+        let saved =
+            tokio::task::spawn_blocking(move || privacy::remember_private_screen(enable)).await?;
+        // Do not leave the local screen covered after a failed enable.
+        #[cfg(target_os = "macos")]
+        if enable && saved.is_err() {
+            self.blackout(false)?;
+        }
+        saved
     }
     fn blackout(&mut self, enable: bool) -> Result<()> {
-        #[cfg(windows)]
+        #[cfg(any(windows, target_os = "macos"))]
         if !enable {
             self.privacy = None;
         } else if self.privacy.is_none() {
-            self.privacy = Some(crate::platform::windows::privacy::Blackout::new()?);
+            self.privacy = Some(crate::platform::privacy::Blackout::new()?);
         }
-        #[cfg(not(windows))]
+        #[cfg(target_os = "linux")]
         ensure!(!enable, "此系统的被控端暂不支持黑屏防护");
         Ok(())
     }
     pub(crate) fn privacy_enabled(&self) -> bool {
-        #[cfg(windows)]
+        #[cfg(any(windows, target_os = "macos"))]
         return self.privacy.is_some();
-        #[cfg(not(windows))]
+        #[cfg(target_os = "linux")]
         false
     }
     /// 主控开关被控端静音（官方 SimpleAction 14/16），被控端为这台主控记住。远程协助时被控端的人
@@ -376,6 +471,11 @@ impl Screens {
     /// 主控开关远程结束后锁屏（官方 SimpleAction 19），被控端全局记住。
     pub(crate) async fn set_auto_lock(&self, enable: bool) -> Result<()> {
         ensure!(!self.lease.is_assistance(), "远程协助不开放远程结束后锁屏");
+        #[cfg(target_os = "macos")]
+        ensure!(
+            !enable || crate::platform::privacy::lock_supported(),
+            "這台 Mac 無法在連線結束時鎖定螢幕"
+        );
         tokio::task::spawn_blocking(move || privacy::remember_auto_lock(enable)).await?
     }
     /// 被控连接开始时套用记住的隐私设置；远程协助时都不套用。黑屏失败也照样静音。
@@ -501,7 +601,7 @@ impl Screens {
             headless: Default::default(),
             terminal: crate::features::host::terminal::shared(),
             prefill_tracks,
-            #[cfg(windows)]
+            #[cfg(any(windows, target_os = "macos"))]
             privacy: None,
             mute: None,
             controlled: None,
@@ -860,6 +960,10 @@ impl Screens {
             // the controller's initial setting restoration.
             capturing: true,
             visible: false,
+            #[cfg(target_os = "macos")]
+            console: capture::Console::Away,
+            #[cfg(target_os = "macos")]
+            awaiting_frame: None,
             quality: 0,
             fps: config.fps,
             format: config.format,
@@ -1026,7 +1130,7 @@ impl Screens {
         Ok(())
     }
     pub(super) async fn close(&mut self) {
-        #[cfg(windows)]
+        #[cfg(any(windows, target_os = "macos"))]
         {
             self.privacy = None;
         }

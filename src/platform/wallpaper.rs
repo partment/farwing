@@ -22,7 +22,7 @@ pub(crate) fn card(bytes: Vec<u8>, logo: bool) -> Result<Vec<u8>> {
     compose(decoded, logo)
 }
 
-fn compose(decoded: image::DynamicImage, logo: bool) -> Result<Vec<u8>> {
+pub(super) fn compose(decoded: image::DynamicImage, logo: bool) -> Result<Vec<u8>> {
     // Device cards use 16:9: crop centrally without stretching the source.
     // Use integer 16x9 units so both the crop and output have the exact ratio.
     let units = (decoded.width() / 16).min(decoded.height() / 9);

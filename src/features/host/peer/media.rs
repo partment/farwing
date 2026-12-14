@@ -201,7 +201,11 @@ impl Worker {
         });
         // One frame in the sender plus one queued; the producer drops stale
         // frames instead of blocking capture on the network pacer.
+        // On Mac an in-flight VT callback reserves one of these two slots
+        // before submission. Pending and queued frames share a single bound.
         let (frames_tx, mut frames) = mpsc::channel::<encoder::Encoded>(2);
+        #[cfg(target_os = "macos")]
+        let input_video = publication.clone();
         let owner_cancel = cancel.clone();
         let owner_handle = handle.clone();
         let owner_keyframe = keyframe.clone();
@@ -273,6 +277,8 @@ impl Worker {
         let send_handle = handle.clone();
         let first_frame = Arc::new(AtomicBool::new(false));
         let sent_first_frame = first_frame.clone();
+        #[cfg(target_os = "macos")]
+        let capture_thread = capture.thread().clone();
         let sending = tokio::spawn(async move {
             let mut payloader = H264Payloader::default();
             let sequence = timeline.sequence.clone();
@@ -280,6 +286,19 @@ impl Worker {
             loop {
                 let value = tokio::select! {_ = send_cancel.cancelled()=>break,v=frames.recv()=>v};
                 let Some(frame) = value else { break };
+                #[cfg(target_os = "macos")]
+                capture_thread.unpark();
+                #[cfg(target_os = "macos")]
+                {
+                    let state = input_video.borrow();
+                    if !state.visible
+                        || state
+                            .awaiting_frame
+                            .is_some_and(|first| frame.timestamp_100ns < first)
+                    {
+                        continue;
+                    }
+                }
                 if !sending_formats.permits_format(frame.format) {
                     awaiting_keyframe = true;
                     sending_keyframe.store(true, Ordering::Release);
@@ -492,6 +511,10 @@ impl Worker {
                             "host first video frame submitted"
                         );
                     }
+                    // An encoded or queued frame may still fail to send. Only a
+                    // complete frame of the current console can enable input.
+                    #[cfg(target_os = "macos")]
+                    input_video.send_if_modified(|state| state.frame_sent(frame.timestamp_100ns));
                     send_handle.frame();
                 }
             }

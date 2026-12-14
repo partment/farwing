@@ -45,7 +45,7 @@ pub(crate) enum DecodedSurface {
     CpuNv12(Bytes),
 
     /// 解码器直接给的 dma-buf（Linux 的零拷贝）。
-    #[cfg(not(windows))]
+    #[cfg(target_os = "linux")]
     DmaBuf(crate::platform::decoder::DmaBufFrame),
 
     CpuI444(Bytes),
@@ -71,7 +71,7 @@ pub(crate) enum RenderSurface {
 
     /// 解码 surface 直接给的 dma-buf：连那一次上传都省了。渲染器把它导成两张
     /// 单平面纹理（Y 是 R8、色度是 R8G8），采样矩形由帧里的裁剪原点决定。
-    #[cfg(not(windows))]
+    #[cfg(target_os = "linux")]
     DmaBuf {
         /// 渲染端把它取走并持有（里面是解码 surface 的租约）；取走之后这里是 `None`。
         frame: Option<crate::platform::decoder::DmaBufFrame>,
@@ -108,7 +108,7 @@ impl DecodedSurface {
                 nv12_layout(width, height, &data)?;
                 Ok(RenderSurface::CpuNv12 { data, color })
             }
-            #[cfg(not(windows))]
+            #[cfg(target_os = "linux")]
             Self::DmaBuf(frame) => Ok(RenderSurface::DmaBuf {
                 frame: Some(frame),
                 color,
@@ -135,7 +135,7 @@ pub(crate) enum DecoderCandidate {
     },
     /// VA-API through the local driver: NVDEC, Intel or AMD.
     #[cfg(not(windows))]
-    LinuxVaapi,
+    NativeHardware,
 
     Software,
 }
@@ -154,7 +154,7 @@ impl DecoderCandidate {
         if preference.mode.hardware() {
             // VA-API decodes on the driver's device; there is no adapter list.
             #[cfg(not(windows))]
-            candidates.push(Self::LinuxVaapi);
+            candidates.push(Self::NativeHardware);
             #[cfg(windows)]
             {
                 if let Some(writer) = preferred {
@@ -289,7 +289,7 @@ impl NativeVideoDecoder {
         let chroma = format.map_or(1, |f| f.chroma_format_idc);
         match candidate {
             #[cfg(not(windows))]
-            DecoderCandidate::LinuxVaapi => {
+            DecoderCandidate::NativeHardware => {
                 let config = decoder_config(
                     codec,
                     width,
@@ -536,7 +536,7 @@ fn poll_platform_decoder(
                     _ => Err(anyhow!("GPU decoder output has no owning device")),
                 },
             ),
-            #[cfg(not(windows))]
+            #[cfg(target_os = "linux")]
             PlatformDecodedFrame::DmaBuf { pts, frame } => (
                 pts,
                 frame.width,
@@ -850,14 +850,18 @@ fn nv12_to_rgba_pixels(
 #[cfg(windows)]
 type PlatformDecoder = crate::platform::decoder::WindowsVideoDecoder;
 #[cfg(not(windows))]
-type PlatformDecoder = crate::platform::decoder::LinuxVideoDecoder;
+type PlatformDecoder = crate::platform::decoder::VideoDecoder;
 
 fn platform_label() -> &'static str {
     #[cfg(windows)]
     {
         "DXVA11"
     }
-    #[cfg(not(windows))]
+    #[cfg(target_os = "macos")]
+    {
+        "VideoToolbox"
+    }
+    #[cfg(target_os = "linux")]
     {
         "VA-API"
     }

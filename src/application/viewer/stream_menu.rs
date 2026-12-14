@@ -1048,6 +1048,15 @@ crate::ui::controls::observe_notice(ui.ctx(), "audio-output-disconnected", "音�
                                         .changed() {
                                         handle.set_clipboard_files(files);
                                     }
+                                    #[cfg(target_os = "macos")]
+                                    if files && clip.active {
+                                        if !clip.files_allowed {
+                                            ui.label(RichText::new("遠端尚未允許檔案複製").color(MUTED));
+                                        } else if matches!(clip.file_copy, Some(crate::features::clipboard::FileCopy::Receiving { .. })) {
+                                            ui.label(RichText::new("正在接收檔案，完成後即可在 Finder 貼上").color(MUTED));
+                                            ctx.request_repaint_after(std::time::Duration::from_millis(200));
+                                        }
+                                    }
                                     if let Some(reason) = snapshot.clipboard_wait {
                                         ui.label(RichText::new(reason).color(MUTED));
                                     }
@@ -1203,11 +1212,17 @@ crate::ui::controls::observe_notice(ui.ctx(), "audio-output-disconnected", "音�
                             (
                                 MouseMode::Smart,
                                 "智能鼠标",
+                                #[cfg(target_os = "macos")]
+                                "游標移入畫面就能操作，移出即可回到 Mac。",
+                                #[cfg(not(target_os = "macos"))]
                                 "根据远端光标和软件状态切换输入方式。",
                             ),
                             (
                                 MouseMode::Remote,
                                 "使用被控端鼠标",
+                                #[cfg(target_os = "macos")]
+                                "遊戲用，會鎖定 Mac 游標並傳送相對位移。使用「退出鍵鼠控制」快捷鍵解除。",
+                                #[cfg(not(target_os = "macos"))]
                                 "更好的兼容性，光标随视频显示，受网络延迟影响。",
                             ),
                             (

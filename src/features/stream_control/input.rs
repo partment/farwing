@@ -292,6 +292,11 @@ impl StreamControlHandle {
     /// 真的动过」，用来挡被控端打字时藏光标那一下；光标一露出来推断立刻作废，回到
     /// 绝对定位（见 `refresh_mouse_policy`）。
     pub(crate) fn pointer_moved(&self) {
+        // On macOS a hidden cursor is common while typing and during control
+        // handoff. Only an explicit Remote selection may detach the system cursor.
+        if cfg!(target_os = "macos") {
+            return;
+        }
         let mut state = lock(&self.shared);
         if state.guessed_relative
             || state.peer_mouse_relative.is_some()
@@ -494,6 +499,9 @@ fn game_took_pointer(state: &StreamControlState) -> bool {
 /// 这一局该怎么注入：第一个是「发相对位移吗」，第二个是「让被控端把它的指针
 /// 画进画面吗」。
 pub(super) fn mouse_policy(state: &StreamControlState, mode: MouseMode) -> (bool, bool) {
+    if cfg!(target_os = "macos") && matches!(mode, MouseMode::Smart | MouseMode::Local) {
+        return (false, false);
+    }
     let game = game_took_pointer(state);
     // 谁画指针：绝对定位时本机指针就代表远端指针，不用被控端画。推断出来的那一档
     // 不去动这个开关（官方在同样情形下也不 claim capture：那时光标本来就藏了，
@@ -580,6 +588,25 @@ mod tests {
         .0
     }
 
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn file_copy_switch_survives_suspension_and_device_restore() {
+        let handle = handle();
+        let changes = handle.device_preference_updates();
+        handle.set_clipboard_files(false);
+        assert!(!handle.clipboard().snapshot().files);
+        assert!(!changes.borrow().unwrap().clipboard_files);
+        handle.set_clipboard_files(true);
+        assert!(changes.borrow().unwrap().clipboard_files);
+        handle.clipboard().suspend();
+        assert!(handle.clipboard().snapshot().files);
+        let restored = self::handle();
+        restored.restore_device_preferences(changes.borrow().unwrap());
+        let clip = restored.clipboard().snapshot();
+        assert!(clip.files);
+        assert!(!clip.active);
+    }
+
     #[test]
     fn clipboard_waits_for_a_host_that_reports_readiness() {
         use super::super::{publisher, wire};
@@ -641,7 +668,7 @@ mod tests {
     /// 被控端点名要相对之后，「主控端鼠标」也得改成位移：三维游戏把指针锁走时绝对
     /// 定位一项也写不进去。游戏一走，它要回到自己的绝对定位。
     #[test]
-    fn a_game_scene_forces_relative_in_every_mode() {
+    fn remote_mode_locks_explicitly_and_desktop_modes_follow_platform_policy() {
         let handle = handle();
         let mut state = lock(&handle.shared);
         state.viewing_enabled = true;
@@ -651,8 +678,13 @@ mod tests {
         assert_eq!(mouse_policy(&state, MouseMode::View), (false, true));
 
         state.peer_mouse_relative = Some(true);
-        assert_eq!(mouse_policy(&state, MouseMode::Local), (true, false));
-        assert_eq!(mouse_policy(&state, MouseMode::Smart), (true, true));
+        let auto_lock = !cfg!(target_os = "macos");
+        assert_eq!(mouse_policy(&state, MouseMode::Local), (auto_lock, false));
+        assert_eq!(
+            mouse_policy(&state, MouseMode::Smart),
+            (auto_lock, auto_lock)
+        );
+        assert_eq!(mouse_policy(&state, MouseMode::Remote), (true, true));
 
         // 被控端说这个程序要绝对，比本地推断更权威。
         state.peer_mouse_relative = Some(false);
@@ -669,8 +701,9 @@ mod tests {
         let mut state = lock(&handle.shared);
         state.viewing_enabled = true;
         state.guessed_relative = true;
-        assert_eq!(mouse_policy(&state, MouseMode::Smart), (true, false));
-        assert_eq!(mouse_policy(&state, MouseMode::Local), (true, false));
+        let auto_lock = !cfg!(target_os = "macos");
+        assert_eq!(mouse_policy(&state, MouseMode::Smart), (auto_lock, false));
+        assert_eq!(mouse_policy(&state, MouseMode::Local), (auto_lock, false));
     }
 
     /// 远端光标一露出来就放开推断，回到绝对定位——官方也只有 `cursor_type == -1`
@@ -725,5 +758,55 @@ mod tests {
         drop(state);
         handle.pointer_moved();
         assert!(!lock(&handle.shared).guessed_relative);
+    }
+
+    #[cfg(target_os = "macos")]
+    #[tokio::test]
+    async fn hidden_cursor_during_control_does_not_swallow_absolute_motion() {
+        use crate::features::remote_cursor::encode_shape;
+        use crate::features::remote_input::{InputEvent, InputWork};
+        for mode in [MouseMode::Smart, MouseMode::Local] {
+            let handle = handle();
+            let mouse = handle.mouse();
+            mouse.set_ready(true);
+            mouse.enable(mode, false).unwrap();
+            mouse.confirm_neutral(mouse.activation_generation());
+            {
+                let mut state = lock(&handle.shared);
+                state.viewing_enabled = true;
+                state
+                    .remote_cursor
+                    .receive(&encode_shape(None, 0, [0.5, 0.5]))
+                    .unwrap();
+            }
+            handle.pointer_moved();
+            assert!(!lock(&handle.shared).guessed_relative);
+            assert!(!mouse.relative_mode());
+            mouse.absolute(7, 0, 0.25, 0.75);
+            let work = tokio::time::timeout(std::time::Duration::from_secs(1), mouse.next())
+                .await
+                .expect("cursor motion never reached the input queue");
+            let InputWork::Event(event) = work else {
+                panic!("unexpected recovery")
+            };
+            assert!(matches!(
+                event.event,
+                InputEvent::Absolute {
+                    screen: 0,
+                    x: 0.25,
+                    y: 0.75
+                }
+            ));
+            mouse.complete(&event, Ok(()));
+            mouse.button(7, 1, true);
+            assert!(mouse.owner_holds_left(7));
+            mouse.button(7, 1, false);
+            assert!(!mouse.owner_holds_left(7));
+            let mut state = lock(&handle.shared);
+            state.peer_mouse_relative = Some(true);
+            handle.refresh_mouse_policy(&mut state);
+            assert!(!mouse.relative_mode());
+            assert!(!state.cursor_desired_capture);
+        }
     }
 }

@@ -227,6 +227,10 @@ pub(crate) async fn receive_session(
                 return Ok(Received {
                     refresh_state: true,
                     media_active: (action.action == 8).then_some(true),
+                    resume_audio: action.action == 7
+                        && id == -1
+                        && args.get("audio_only").and_then(serde_json::Value::as_bool)
+                            == Some(true),
                     ..Default::default()
                 });
             }

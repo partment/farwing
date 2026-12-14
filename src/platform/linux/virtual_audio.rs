@@ -3,6 +3,9 @@
 //! be opened and changing default devices is refused with a reason.
 use anyhow::{Result, bail};
 
+#[cfg(target_os = "macos")]
+const UNSUPPORTED: &str = "Mac 被控端尚未支援虛擬麥克風";
+#[cfg(target_os = "linux")]
 const UNSUPPORTED: &str = "Linux 被控端暂不支持虚拟麦克风";
 
 /// No real-time audio class on Linux; the thread keeps its scheduling.

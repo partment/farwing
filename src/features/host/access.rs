@@ -1263,6 +1263,10 @@ impl Lease {
         lease.assistance = Some(self.handle.assistance.admission()?);
         Ok(lease)
     }
+    #[cfg(target_os = "macos")]
+    pub(crate) fn mac_lock_screen_allowed(&self) -> bool {
+        self.assistance.is_none() && !self.handle.guest && self.requested()
+    }
     pub(crate) fn is_assistance(&self) -> bool {
         self.assistance.is_some()
     }
@@ -1637,6 +1641,27 @@ impl Lease {
             state.status.error = Some(error);
         });
     }
+}
+
+#[cfg(all(test, target_os = "macos"))]
+#[test]
+fn mac_lock_screen_rejects_assistance_guests_and_expired_leases() -> anyhow::Result<()> {
+    for guest in [false, true] {
+        let mut handle = Handle::default();
+        handle.guest = guest;
+        lock(&handle.ownership).allowed = true;
+        let id = "0123456789abcdef";
+        let auth = handle.lease(&AccessRequest { generation: 0 }).admit(id)?;
+        let owner = auth.peer_lease(id, "client", 1)?;
+        assert_eq!(owner.mac_lock_screen_allowed(), !guest);
+        let mut assistance = owner.0.clone();
+        assistance.assistance = Some(tokio_util::sync::CancellationToken::new());
+        assert!(!assistance.mac_lock_screen_allowed());
+        let stale = owner.0.clone();
+        drop(owner);
+        assert!(!stale.mac_lock_screen_allowed());
+    }
+    Ok(())
 }
 
 #[test]

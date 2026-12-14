@@ -200,7 +200,7 @@ pub(super) fn local_time(value: u64) -> Option<std::time::SystemTime> {
     if value < SECONDS_CEILING {
         return UNIX_EPOCH.checked_add(std::time::Duration::from_secs(value));
     }
-    let ticks = value - FILETIME_EPOCH_TICKS;
+    let ticks = value.checked_sub(FILETIME_EPOCH_TICKS)?;
     let seconds = ticks / TICKS_PER_SECOND;
     if seconds == 0 {
         return None;
@@ -318,6 +318,7 @@ pub(super) fn canonical_dir(p: &Path) -> Result<PathBuf> {
     ensure!(not_link(p)?.is_dir(), "本地路径不是目录");
     Ok(dunce::canonicalize(p)?)
 }
+#[cfg(not(target_os = "macos"))]
 fn underneath(path: &Path, root: &Path) -> bool {
     let a = path
         .components()
@@ -344,14 +345,31 @@ fn check_handle(f: &File, root: &Path) -> Result<()> {
         ensure!(n > 0 && n < path.len(), "无法核对文件实际位置");
         PathBuf::from(String::from_utf16(&path[..n])?)
     };
-    // /proc/self/fd resolves the handle the same way, after every rename.
-    #[cfg(not(windows))]
+    #[cfg(target_os = "macos")]
+    let actual = {
+        use std::{
+            ffi::{CStr, OsStr},
+            os::unix::ffi::OsStrExt,
+        };
+        let mut bytes = [0u8; libc::PATH_MAX as usize];
+        // Darwin returns the path of the open descriptor, including after a rename.
+        if unsafe { libc::fcntl(f.as_raw_fd(), libc::F_GETPATH, bytes.as_mut_ptr()) } < 0 {
+            return Err(std::io::Error::last_os_error()).context("無法核對檔案實際位置");
+        }
+        PathBuf::from(OsStr::from_bytes(
+            CStr::from_bytes_until_nul(&bytes)?.to_bytes(),
+        ))
+    };
+    #[cfg(target_os = "linux")]
     let actual = std::fs::read_link(format!("/proc/self/fd/{}", f.as_raw_fd()))
         .context("无法核对文件实际位置")?;
-    ensure!(
-        underneath(dunce::simplified(&actual), root),
-        "文件实际位置超出已选择目录"
-    );
+    // The root was canonicalized before opening this file. Do not fold
+    // distinct sibling names together on case-sensitive APFS volumes.
+    #[cfg(target_os = "macos")]
+    let inside = actual.starts_with(root);
+    #[cfg(not(target_os = "macos"))]
+    let inside = underneath(dunce::simplified(&actual), root);
+    ensure!(inside, "文件实际位置超出已选择目录");
     Ok(())
 }
 pub(super) fn scan(
@@ -710,14 +728,39 @@ mod tests {
         // A wrapped pre-1970 time is unknown, never a stamp in 1601 or in a
         // year far past 9999.
         assert_eq!(local_time(18_446_744_062_065_078_195), None);
+        assert_eq!(local_time(SECONDS_CEILING), None);
+        assert_eq!(local_time(FILETIME_EPOCH_TICKS - 1), None);
         assert_eq!(local_time(u64::MAX), None);
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn mac_handle_follows_renames_and_rejects_a_move_outside_the_root() {
+        let parent = std::env::temp_dir()
+            .canonicalize()
+            .unwrap()
+            .join(uuid::Uuid::new_v4().to_string());
+        let root = parent.join("folder");
+        std::fs::create_dir_all(&root).unwrap();
+        let file = File::create_new(root.join("before")).unwrap();
+        check_handle(&file, &root).unwrap();
+        std::fs::rename(root.join("before"), root.join("after")).unwrap();
+        check_handle(&file, &root).unwrap();
+        std::fs::rename(root.join("after"), parent.join("outside")).unwrap();
+        assert!(check_handle(&file, &root).is_err());
+        drop(file);
+        std::fs::remove_dir_all(parent).unwrap();
     }
 
     #[cfg(not(windows))]
     #[test]
     fn unix_protocol_paths() {
         assert_eq!(local_path("/").unwrap(), PathBuf::from("/"));
-        assert_eq!(local_path("/tmp/").unwrap(), PathBuf::from("/tmp"));
+        // On macOS /tmp is a symlink. Keep rejecting symlinks, including that alias.
+        let temp = std::fs::canonicalize(std::env::temp_dir()).unwrap();
+        assert_eq!(local_path(&format!("{}/", temp.display())).unwrap(), temp);
+        #[cfg(target_os = "macos")]
+        assert!(local_path("/tmp/").is_err());
         assert!(local_path("relative/path").is_err());
         assert!(local_path("C:\\Users").is_err());
         assert!(local_path("/tmp/../etc").is_err());
@@ -730,8 +773,8 @@ mod tests {
             assert_eq!(wire_path(windows), windows);
         }
         assert_eq!(
-            local_path("\\home\\clansty\\Downloads").unwrap(),
-            PathBuf::from("/home/clansty/Downloads")
+            local_path(&wire_path(temp.to_str().unwrap())).unwrap(),
+            temp
         );
         assert_eq!(local_path("\\").unwrap(), PathBuf::from("/"));
     }

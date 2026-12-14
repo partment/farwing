@@ -1,7 +1,7 @@
 //! Device-scoped clipboard RPC with a process-wide platform adapter.
 pub(crate) mod drag;
 mod formats;
-#[cfg(not(windows))]
+#[cfg(target_os = "linux")]
 #[path = "fuse_linux.rs"]
 mod fuse;
 #[cfg(windows)]
@@ -10,13 +10,13 @@ mod native;
 #[path = "native_linux.rs"]
 mod native;
 mod protocol;
-#[cfg(not(windows))]
+#[cfg(target_os = "linux")]
 #[path = "watch_linux.rs"]
 mod watch;
-#[cfg(not(windows))]
+#[cfg(target_os = "linux")]
 #[path = "x11_offer_linux.rs"]
 mod x11_offer;
-#[cfg(not(windows))]
+#[cfg(target_os = "linux")]
 #[path = "x11_read_linux.rs"]
 mod x11_read;
 use anyhow::{Result, anyhow, bail, ensure};
@@ -53,7 +53,7 @@ pub(crate) fn shutdown() {
 }
 /// 程序一起来就开始记本机剪贴板是哪一刻变的（只记时刻，不读内容）。等会话接通才开始
 /// 记就晚了：接通之前复制的东西分不出和对面那份谁新。
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "macos"))]
 pub(crate) fn track() {
     if let Err(error) = native::start() {
         tracing::warn!(%error, "剪贴板变化记录没有启动");
@@ -95,10 +95,22 @@ struct Envelope {
 }
 #[derive(Clone)]
 pub(crate) struct Clipboard(Arc<Inner>);
+#[cfg(target_os = "macos")]
+#[derive(Clone, Copy)]
+pub(crate) enum FileCopy {
+    Receiving { bytes: u64, total: u64 },
+    Ready(Instant),
+    Failed(Instant),
+}
+
 pub(crate) struct Snapshot {
     pub enabled: bool,
     pub files: bool,
     pub active: bool,
+    #[cfg(target_os = "macos")]
+    pub files_allowed: bool,
+    #[cfg(target_os = "macos")]
+    pub file_copy: Option<FileCopy>,
     pub error: Option<String>,
 }
 struct Inner {
@@ -108,6 +120,8 @@ struct Inner {
     files: AtomicBool,
     active: AtomicBool,
     allowed_files: AtomicBool,
+    #[cfg(target_os = "macos")]
+    file_copy: Mutex<Option<FileCopy>>,
     epoch: AtomicU64,
     platform: AtomicI32,
     serial: AtomicU32,
@@ -294,6 +308,8 @@ impl Clipboard {
             enabled: AtomicBool::new(false),
             files: AtomicBool::new(true),
             active: AtomicBool::new(false),
+            #[cfg(target_os = "macos")]
+            file_copy: Mutex::new(None),
             allowed_files: AtomicBool::new(true),
             epoch: AtomicU64::new(1),
             platform: AtomicI32::new(1),
@@ -377,6 +393,10 @@ impl Clipboard {
             enabled: self.0.enabled.load(Ordering::Acquire),
             files: self.0.files.load(Ordering::Acquire),
             active: self.0.active.load(Ordering::Acquire),
+            #[cfg(target_os = "macos")]
+            files_allowed: self.0.file_allowed(),
+            #[cfg(target_os = "macos")]
+            file_copy: *lock(&self.0.file_copy),
             error: lock(&self.0.error).clone(),
         }
     }
@@ -423,6 +443,8 @@ impl Clipboard {
             self.0.explicit_drop.store(0, Ordering::Release);
             lock(&self.0.auto_save).take();
             self.0.cancel_pending();
+            #[cfg(target_os = "macos")]
+            lock(&self.0.file_copy).take();
             let _ = native::post(native::Command::Remove(self.0.id));
         }
     }
@@ -600,6 +622,7 @@ impl Clipboard {
                             "invalid file drop action"
                         );
                         if list.has_action != 0 {
+                            ensure!(!cfg!(target_os = "macos"), "macOS 不支援原生檔案拖放");
                             ensure!(
                                 self.0.file_offers.is_none() && self.0.file_allowed(),
                                 "file drop is not permitted"

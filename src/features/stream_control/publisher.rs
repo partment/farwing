@@ -306,8 +306,12 @@ fn flags() -> PbFeatureFlag {
         capture_setting: capture_setting(),
         clipboard: 3,
         openuuyc_clipboard_ready: true,
-        // FF_SYSTEM_METRICS_SETTING_PRIVATE_SCREEN：Windows 的 SettingMetric 还带记住的锁屏和黑屏。
-        system_metrics: if cfg!(windows) { 3 } else { 1 },
+        // Level 3 reports applied privacy settings through SettingMetric.
+        system_metrics: if cfg!(any(windows, target_os = "macos")) {
+            3
+        } else {
+            1
+        },
         file_transfer_ftp: 2,
         file_transfer_ftp2: 2,
         qos_stat: 1,
@@ -315,12 +319,18 @@ fn flags() -> PbFeatureFlag {
         // driver assertion. RpcRequest 11 retains its no-install support reply.
         virtual_mouse_device: 1,
         // FF_PRIVATE_SCREEN_SETTING_INIT_VERION：只有黑屏防护，没有关闭显示器的增强防护。
-        #[cfg(windows)]
-        private_screen: i32::from(crate::platform::windows::privacy::supported()),
+        #[cfg(any(windows, target_os = "macos"))]
+        private_screen: i32::from(crate::platform::privacy::supported()),
         // FF_SIMPLE_ACTION_AUTO_LOCK：主控可开关被控端静音（SimpleAction 14/16）和远程结束后
         // 锁屏（19）。
         #[cfg(windows)]
         simple_action: 2,
+        #[cfg(target_os = "macos")]
+        simple_action: if crate::platform::privacy::lock_supported() {
+            2
+        } else {
+            1
+        },
         ..Default::default()
     }
 }
@@ -475,6 +485,7 @@ pub(crate) struct Received {
     pub clipboard: Option<i32>,
     pub files: Option<crate::features::file_transfer::host::Capabilities>,
     pub media_active: Option<bool>,
+    pub resume_audio: bool,
 }
 impl From<Vec<Vec<u8>>> for Received {
     fn from(messages: Vec<Vec<u8>>) -> Self {

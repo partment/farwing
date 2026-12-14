@@ -67,6 +67,8 @@ pub(super) fn capture_loop(
     // 零拷贝这条路还值不值得试（建过一次失败就不再试）。
     let mut zero_copy_allowed = true;
     let mut metrics = metrics::Metrics::default();
+    #[cfg(target_os = "macos")]
+    let completed = Arc::new(Mutex::new(pipeline::Stats::default()));
     let mut paused_capture_at = None::<Instant>;
     // 采集线程注册 MMCSS，避免被同机编码/后台任务抢占；失败不影响采集。
     #[cfg(windows)]
@@ -132,7 +134,16 @@ pub(super) fn capture_loop(
         }
 
         let requested_hdr = wanted.color.is_hdr();
-        if desktop.is_none() && transport.media_ready() && wanted.sending && wanted.capturing {
+        // ScreenCaptureKit and the Mac display wake assertion must not be
+        // held while waiting for an initial or replacement control channel.
+        let can_prepare = !cfg!(target_os = "macos")
+            || (connected.load(Ordering::Acquire) && business_ready.load(Ordering::Acquire));
+        if can_prepare
+            && desktop.is_none()
+            && transport.media_ready()
+            && wanted.sending
+            && wanted.capturing
+        {
             // The authorized track is already negotiated. Prepare its native
             // capture while ICE/DTLS is still connecting; the gate below still
             // forbids frame acquisition/encoding/sending until transport is up.
@@ -204,6 +215,8 @@ pub(super) fn capture_loop(
             let stats = active.stats();
             metrics.absorb(stats);
         }
+        #[cfg(target_os = "macos")]
+        metrics.absorb(std::mem::take(&mut *lock(&completed)));
         metrics.report(wanted.fps, screen.adapter, candidate.capability.adapter);
         let maximum_quality = negotiated.maximum_quality(
             wanted.format,
@@ -257,7 +270,13 @@ pub(super) fn capture_loop(
             || !wanted.sending
             || !wanted.capturing
         {
-            if !wanted.capturing {
+            let release = !wanted.capturing || cfg!(target_os = "macos");
+            if release {
+                #[cfg(target_os = "macos")]
+                {
+                    frame_metadata.clear();
+                    next_frame_at = None;
+                }
                 if last_diagnostics.take().is_some() {
                     handle.video(None);
                 }
@@ -269,8 +288,10 @@ pub(super) fn capture_loop(
                 transfer = None;
                 encoding_device = None;
                 publication.send_if_modified(|state| {
-                    if state.capturing || state.visible {
-                        state.capturing = false;
+                    // A selected track must still be announced while the
+                    // controller handshake is pending, even with no SCStream.
+                    if state.capturing != wanted.capturing || state.visible {
+                        state.capturing = wanted.capturing;
                         state.visible = false;
                         true
                     } else {
@@ -279,7 +300,7 @@ pub(super) fn capture_loop(
                 });
             }
             cached = None;
-            if !wanted.capturing {
+            if release {
                 runtime.end_gpu_work();
             }
             last_frame = None;
@@ -575,6 +596,10 @@ pub(super) fn capture_loop(
                         screen: screen.clone(),
                         capturing: true,
                         visible: true,
+                        #[cfg(target_os = "macos")]
+                        console: capture::Console::Away,
+                        #[cfg(target_os = "macos")]
+                        awaiting_frame: None,
                         quality: wanted.quality,
                         fps: wanted.fps,
                         format: wanted.format,
@@ -608,6 +633,33 @@ pub(super) fn capture_loop(
             }
             continue;
         }
+        #[cfg(target_os = "macos")]
+        {
+            let source = desktop.as_mut().context("缺少擷取來源")?;
+            source.lock_screen_allowed = handle.mac_lock_screen_allowed();
+            // Leave the latest surface in ScreenCaptureKit while both slots
+            // are occupied. Receiving a packet wakes us immediately. Recheck
+            // the connection, console and cancellation even on a stalled link.
+            if sender.capacity() == 0
+                && !sender.is_closed()
+                && source.console == capture::Console::current()
+                && source.console.can_view(source.lock_screen_allowed)
+            {
+                if last_frame.is_some_and(|last| last.elapsed() > Duration::from_millis(250))
+                    && let Some(encoder::Encoder::Hardware(vt)) = encoder.as_mut()
+                    && vt.asynchronous()
+                    && vt.both_inputs_pending()
+                {
+                    // Only drain a stuck encoder, never a busy network queue.
+                    vt.finish_synchronously();
+                    need_keyframe(&keyframe, "vt_stalled");
+                } else {
+                    metrics.backpressure_waits += 1;
+                    std::thread::park_timeout(Duration::from_millis(u64::from(wait_ms.min(17))));
+                }
+                continue;
+            }
+        }
         let captured = desktop.as_mut().context("缺少采集源")?.next(
             wait_ms,
             wanted.quality,
@@ -620,6 +672,13 @@ pub(super) fn capture_loop(
         let capture_state = desktop.as_ref().context("缺少采集源")?;
         *lock(&pointer) = capture_state.cursor.clone();
         if generation != capture_state.generation {
+            #[cfg(target_os = "macos")]
+            {
+                // Retire pending callbacks before accepting another console.
+                encoder = None;
+                current = None;
+                publication.send_if_modified(|state| std::mem::replace(&mut state.visible, false));
+            }
             generation = capture_state.generation;
             // 丢弃所有旧帧。下一张新帧到达后由编码器核对设备，尝试复用会话。
             frame_metadata.clear();
@@ -716,6 +775,13 @@ pub(super) fn capture_loop(
         // 下游正在引用的参考帧，而主控那边没有 RTP 丢包、不会请求关键帧。队列
         // 只有这个线程往里放，编码期间容量只增不减，所以这里放行就不会再失败。
         anyhow::ensure!(!sender.is_closed(), "画面发送队列已关闭");
+        // The two shared slots already bound latency. A slow completion
+        // must not serialize the next half second of capture. Never let a
+        // cached keep-alive occupy the last slot ahead of real motion.
+        #[cfg(target_os = "macos")]
+        if !frame.is_new && sender.capacity() == 1 && !keyframe.load(Ordering::Acquire) {
+            continue;
+        }
         if sender.capacity() == 0 {
             metrics.send_drops += 1;
             continue;
@@ -810,6 +876,11 @@ pub(super) fn capture_loop(
                     // 这里只把「不再试」记下来：`zero_copy` 留着，下一轮开头才会
                     // 真的去让采集切回系统内存，`current` 也才认得出这个变化。
                     zero_copy_allowed = false;
+                    // The next Mac capture must reopen in BGRA before an
+                    // encoder with BGRA source attributes can consume it.
+                    #[cfg(target_os = "macos")]
+                    continue;
+                    #[cfg(not(target_os = "macos"))]
                     encoder::Encoder::hardware_format(
                         candidate.capability.backend,
                         &device,
@@ -901,14 +972,77 @@ pub(super) fn capture_loop(
             let force = keyframe.swap(false, Ordering::AcqRel);
             let encode_started = Instant::now();
             let timestamp = (frame.captured.duration_since(started).as_nanos() / 100) as i64;
+            // Keep the stream clock monotonic across idle repeats. For actual
+            // motion include WindowServer-to-consumer time in RTP video timing.
+            let captured = frame.captured;
+            #[cfg(target_os = "macos")]
+            let captured = if frame.is_new {
+                frame.displayed
+            } else {
+                captured
+            };
+            #[cfg(target_os = "macos")]
+            if !force
+                && last_frame.is_some()
+                && !needs_transfer
+                && matches!(frame.image, capture::Image::Surface { .. })
+                && last_diagnostics
+                    .as_ref()
+                    .is_some_and(|d| d.fps == wanted.fps && d.size == size)
+                && publication.borrow().quality == wanted.quality
+                && let encoder::Encoder::Hardware(vt) = active_encoder
+                && vt.asynchronous()
+            {
+                // The first frame and explicit keyframes take the synchronous
+                // path below, so publication still requires a verified picture.
+                // Each delta reserves capacity before touching reference state.
+                let slot = sender
+                    .clone()
+                    .try_reserve_owned()
+                    .map_err(|_| anyhow::anyhow!("畫面傳送佇列無法保留位置"))?;
+                let stats = completed.clone();
+                let keyframe = keyframe.clone();
+                let cancelled = encode_cancel.clone();
+                let is_new = frame.is_new;
+                vt.submit_delta(&frame.image, timestamp, move |result| {
+                    if cancelled.load(Ordering::Acquire) {
+                        return;
+                    }
+                    let Some(mut output) = result else {
+                        tracing::warn!(
+                            "VideoToolbox callback failed, reverting to synchronous encoding"
+                        );
+                        need_keyframe(&keyframe, "vt_async_failed");
+                        return;
+                    };
+                    let encode_finished = Instant::now();
+                    let elapsed = encode_finished.duration_since(encode_started);
+                    output.is_new = is_new;
+                    output.timing = Some(encoder::FrameTiming {
+                        captured,
+                        encode_started,
+                        encode_finished,
+                    });
+                    {
+                        let mut stats = lock(&stats);
+                        stats.encoded += 1;
+                        stats.encoded_bytes += output.data.len() as u64;
+                        stats.encode_count += 1;
+                        stats.encode_total += elapsed;
+                        stats.encode_max = stats.encode_max.max(elapsed);
+                        if output.keyframe {
+                            stats.keyframes += 1;
+                            stats.scene_keyframes += 1;
+                            stats.keyframe_bytes += output.data.len() as u64;
+                        }
+                    }
+                    slot.send(output);
+                })?;
+                return Ok((Vec::new(), false, Instant::now()));
+            }
             frame_metadata.insert(
                 timestamp,
-                (
-                    frame.captured,
-                    encode_started,
-                    frame.is_new,
-                    frame.hdr_metadata,
-                ),
+                (captured, encode_started, frame.is_new, frame.hdr_metadata),
             );
             while frame_metadata.len() > 2048 {
                 frame_metadata.pop_first();
@@ -993,6 +1127,15 @@ pub(super) fn capture_loop(
                 {
                     // T C2C610: disable the failed candidate. Do not endlessly
                     // reopen that same encoder after its consecutive failures.
+                    #[cfg(target_os = "macos")]
+                    if zero_copy && hardware {
+                        // Retry the same codec with BGRA once if VT accepted
+                        // the NV12 configuration but rejected its surfaces.
+                        zero_copy_allowed = false;
+                    } else {
+                        failed.insert(candidate_id);
+                    }
+                    #[cfg(not(target_os = "macos"))]
                     failed.insert(candidate_id);
                     encoder = None;
                     pipeline = None;
@@ -1055,6 +1198,10 @@ pub(super) fn capture_loop(
                 screen: screen.clone(),
                 capturing: true,
                 visible: true,
+                #[cfg(target_os = "macos")]
+                console: capture_state.console,
+                #[cfg(target_os = "macos")]
+                awaiting_frame: Some(encoded[0].timestamp_100ns),
                 quality: wanted.quality,
                 fps: wanted.fps,
                 format: wanted.format,
@@ -1063,6 +1210,16 @@ pub(super) fn capture_loop(
                 capture: desktop.as_ref().map_or("DXGI", |d| d.backend_name()).into(),
             };
             publication.send_if_modified(|old| {
+                #[cfg(target_os = "macos")]
+                let state =
+                    if old.visible && old.console == state.console && old.screen == state.screen {
+                        Published {
+                            awaiting_frame: old.awaiting_frame,
+                            ..state
+                        }
+                    } else {
+                        state
+                    };
                 if *old != state {
                     *old = state;
                     true

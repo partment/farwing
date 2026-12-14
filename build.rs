@@ -2,8 +2,8 @@ fn main() {
     let target_os = std::env::var("CARGO_CFG_TARGET_OS").unwrap_or_default();
     let windows = target_os == "windows";
     assert!(
-        windows || target_os == "linux",
-        "OpenUUYC supports Windows and Linux; {target_os} has no platform backend"
+        windows || matches!(target_os.as_str(), "linux" | "macos"),
+        "OpenUUYC supports Windows, Linux and macOS; {target_os} has no platform backend"
     );
     if windows {
         println!("cargo:rerun-if-changed=assets/windows.rc");
@@ -13,7 +13,42 @@ fn main() {
             .manifest_required()
             .expect("compile Windows application icon");
     }
-    build_neteq(windows);
+    if target_os == "macos" {
+        let mut native = cc::Build::new();
+        native.flag("-fobjc-arc").flag("-fblocks");
+        for file in [
+            "desktop.m",
+            "display_modes.m",
+            "privacy.m",
+            "stream.m",
+            "video.m",
+        ] {
+            let path = format!("src/platform/macos/{file}");
+            println!("cargo:rerun-if-changed={path}");
+            native.file(path);
+        }
+        native.compile("mac_desktop");
+        for framework in [
+            "AppKit",
+            "QuartzCore",
+            "AVFoundation",
+            "ImageIO",
+            "SystemConfiguration",
+            "ApplicationServices",
+            "IOKit",
+            "ScreenCaptureKit",
+            "CoreText",
+            "CoreAudio",
+            "CoreMedia",
+            "CoreVideo",
+            "VideoToolbox",
+            "AudioToolbox",
+            "ServiceManagement",
+        ] {
+            println!("cargo:rustc-link-lib=framework={framework}");
+        }
+    }
+    build_neteq(&target_os);
     build_fonts();
     // The virtual audio device is a Windows kernel driver package.
     if windows {
@@ -79,7 +114,8 @@ fn build_fonts() {
     }
 }
 
-fn build_neteq(windows: bool) {
+fn build_neteq(target_os: &str) {
+    let windows = target_os == "windows";
     let root = std::path::Path::new("vendor/webrtc_neteq");
     println!("cargo:rerun-if-changed=vendor/webrtc_neteq");
     println!("cargo:rerun-if-changed=src/media/audio/neteq_bridge.cc");
@@ -102,9 +138,14 @@ fn build_neteq(windows: bool) {
                 .define("NOMINMAX", None)
                 .define("WIN32_LEAN_AND_MEAN", None);
         } else {
-            build
-                .define("WEBRTC_POSIX", None)
-                .define("WEBRTC_LINUX", None);
+            build.define("WEBRTC_POSIX", None).define(
+                if target_os == "macos" {
+                    "WEBRTC_MAC"
+                } else {
+                    "WEBRTC_LINUX"
+                },
+                None,
+            );
         }
     }
     cpp.cpp(true).std("c++17");
@@ -128,6 +169,8 @@ fn build_neteq(windows: bool) {
     if windows {
         println!("cargo:rustc-link-lib=winmm");
         println!("cargo:rustc-link-lib=ws2_32");
+    } else if target_os == "macos" {
+        println!("cargo:rustc-link-lib=c++");
     } else {
         println!("cargo:rustc-link-lib=stdc++");
     }

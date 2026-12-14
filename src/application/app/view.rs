@@ -20,6 +20,8 @@ mod diagnostics_panel;
 mod host_assist;
 mod host_settings;
 mod logs;
+#[cfg(target_os = "macos")]
+mod macos_permissions;
 mod port_mapping;
 mod power;
 mod remote_diagnostics;
@@ -57,6 +59,7 @@ impl Page {
             Self::Favorites => "收藏设备",
             Self::Management => "全部设备",
             Self::DeviceDetails => "设备详情",
+            Self::Settings if cfg!(target_os = "macos") => "連線設定",
             Self::Settings => "连接设置",
             Self::Diagnostics => "本机诊断",
             Self::Shortcuts => "快捷键设置",
@@ -85,6 +88,8 @@ pub(super) struct CenterUi {
     wol_setup: wol_setup::ViewState,
     device_card: device_card::ViewState,
     startup: startup::ViewState,
+    #[cfg(target_os = "macos")]
+    macos_permissions: macos_permissions::ViewState,
     host_assist_password: Option<host_assist::PasswordEditor>,
     host_assist_settings_open: bool,
     host_assist_show_code: bool,
@@ -922,7 +927,7 @@ impl DeviceCenterApp {
                 if nav_item(
                     ui,
                     Icon::Settings,
-                    "连接设置",
+                    Page::Settings.title(),
                     None,
                     self.center_ui.page == Page::Settings,
                 ) {
@@ -1385,13 +1390,15 @@ impl DeviceCenterApp {
         let original_media = self.media;
         let original_window_mode = self.viewer_window_mode;
         ui.label(
-            RichText::new("连接设置")
+            RichText::new(Page::Settings.title())
                 .size(crate::ui::theme::TITLE)
                 .strong(),
         );
         ui.add_space(18.0);
         self.alert(ui);
         crate::ui::controls::page_scroll("center-settings-scroll").show(ui, |ui| {
+            #[cfg(target_os = "macos")]
+            self.center_ui.macos_permissions.show(ui);
             self.startup_settings(ui);
             self.host_settings(ui);
             self.device_card_settings(ui);

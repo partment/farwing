@@ -48,6 +48,10 @@ impl Screen {
 #[derive(Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) struct Geometry {
     pub current: i32,
+    // Captured locally. A wire message cannot grant access to a locked Mac.
+    #[cfg(target_os = "macos")]
+    #[serde(skip)]
+    pub console: crate::platform::capture::Console,
     pub screens: Vec<Screen>,
 }
 impl Geometry {

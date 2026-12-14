@@ -1,6 +1,6 @@
 //! Focus-owned controller sampling for a Linux viewer.
 use crate::features::remote_input::RemoteInput;
-use crate::platform::linux::gamepad::{MAX_GAMEPADS, Poller};
+use crate::platform::gamepad::{MAX_GAMEPADS, Poller};
 use crate::protocol::gamepad::{GamepadEvent, GamepadState};
 use std::time::{Duration, Instant};
 

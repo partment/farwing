@@ -3,6 +3,9 @@ use anyhow::Result;
 
 pub(crate) mod chrome;
 pub(crate) mod gfx;
+#[cfg(target_os = "macos")]
+#[path = "tray_macos.rs"]
+mod tray;
 
 #[cfg(windows)]
 mod tray;

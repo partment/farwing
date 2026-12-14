@@ -44,6 +44,12 @@ impl Session {
     }
     pub(crate) fn initial_screen(&self, screen: &capture::Screen) -> capture::Screen {
         let state = lock(&self.state);
+        #[cfg(target_os = "macos")]
+        if let Some(owner) = &state.virtual_display
+            && owner.initial.identity == screen.identity
+        {
+            return owner.initial.clone();
+        }
         let mut initial = screen.clone();
         if let Some(saved) = state
             .journal
@@ -134,6 +140,44 @@ impl State {
                 None
             });
         }
+        #[cfg(target_os = "macos")]
+        let mut options = options;
+        #[cfg(target_os = "macos")]
+        {
+            // Only an admitted video request reaches this point. Do not wake
+            // on device discovery, file/terminal access or audio-only sessions.
+            let locked = capture::session_locked() == Some(true);
+            ensure!(
+                capture::console_active() && (!locked || lease.mac_lock_screen_allowed()),
+                "目前無法觀看這個 Mac 使用者的鎖定畫面"
+            );
+            if lease.requested() && !capture::needs_consent() {
+                crate::platform::power_request::wake(0);
+            }
+        }
+        #[cfg(target_os = "macos")]
+        if !options.force_virtual && lease.display_expansion_allowed() {
+            let screens = capture::screens()?;
+            if let [source] = screens.as_slice()
+                && (options.screen_id == -1 || options.screen_id == source.id)
+            {
+                match crate::platform::virtual_display::Session::headless(source, || {
+                    lease.requested()
+                }) {
+                    Ok(Some(owner)) => {
+                        options.screen_id = owner.initial.id;
+                        self.virtual_display = Some(owner);
+                    }
+                    Ok(None) => {}
+                    Err(error) => {
+                        ensure!(lease.requested(), "顯示操作已取消");
+                        // The restored placeholder can be assigned a new ID.
+                        options.screen_id = -1;
+                        tracing::warn!(%error,"using the original Mac desktop");
+                    }
+                }
+            }
+        }
         // Linux 上零输出时枚举会直接报错（`capture::screens` 把「一块屏都没有」当
         // 异常），而兜底屏要的正是这个状态，所以先按拓扑判断有没有屏。
         let targets = Topology::query(true)?.metadata()?;
@@ -189,7 +233,11 @@ impl State {
             #[cfg(not(windows))]
             ensure!(
                 !options.force_virtual,
-                "Linux 被控端还不支持「只用虚拟屏启动」：物理显示器没法下线，请改用普通连接"
+                if cfg!(target_os = "macos") {
+                    "Mac 不支援只用虛擬螢幕啟動，請使用一般連線"
+                } else {
+                    "Linux 被控端还不支持「只用虚拟屏启动」：物理显示器没法下线，请改用普通连接"
+                }
             );
             let result = validate_modes(&[virtual_size]).and_then(|()| {
                 self.create(
@@ -309,7 +357,31 @@ impl State {
                 .iter()
                 .any(|m| m.width == width && m.height == height)
             {
+                #[cfg(target_os = "macos")]
+                {
+                    tracing::warn!(
+                        width,
+                        height,
+                        "initial resolution unavailable on Mac, retaining the current desktop"
+                    );
+                    return Ok(selected);
+                }
+                #[cfg(not(target_os = "macos"))]
                 return self.enter_super(width, height, 0, false, lease);
+            }
+            #[cfg(target_os = "macos")]
+            if self
+                .virtual_display
+                .as_ref()
+                .is_some_and(|owner| owner.display_id() == target.target)
+            {
+                if let Err(error) = target.set_resolution(width, height, || lease.requested()) {
+                    ensure!(lease.requested(), "顯示操作已取消");
+                    tracing::warn!(%error, width, height, "retaining current Mac desktop mode");
+                    return find_screen(&target.identity);
+                }
+                self.remember_physical(&target.identity, Some(choice))?;
+                return find_screen(&target.identity);
             }
             self.begin()?;
             let changed = self.initial_resolution(&target, width, height, lease)?;

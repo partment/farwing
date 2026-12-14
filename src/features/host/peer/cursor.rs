@@ -58,6 +58,12 @@ pub(super) async fn run(
         // see a Wayland compositor's pointer, is still the shape the controller
         // should be showing. Reporting it as hidden instead leaves the picture
         // with no pointer at all.
+        // A Mac stream can briefly have no sample during setup or a mode
+        // change. Sending "hidden" here would switch smart mouse mode twice.
+        #[cfg(target_os = "macos")]
+        if pointer.is_none() {
+            continue;
+        }
         let at = pointer.as_ref().and_then(|p| p.position);
         let screen = at.and_then(|(x, y)| {
             lock(&reports.catalog)

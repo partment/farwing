@@ -72,8 +72,6 @@ egui = { version = "0.36.1", default-features = false, features = ["bytemuck"] }
 flate2 = "1.1.10"
 futures-util = "0.3.34"
 goog_cc = { path = "vendor/goog_cc" }
-# NVENC hardware encoding for the host role (driver library loaded at run time).
-openuuyc-nvenc-sys = { path = "vendor/nvenc-sys" }
 hmac = "0.12.1"
 hyper = { version = "1.11.1", default-features = false }
 image = { version = "0.25.10", default-features = false, features = ["png", "jpeg", "bmp", "tiff"] }
@@ -125,6 +123,9 @@ cc = "1.2"
 embed-resource = "3.0.11"
 epaint_default_fonts = "=0.36.1"
 flate2 = "1.1.10"
+
+[target.'cfg(any(windows, target_os = "linux"))'.dependencies]
+openuuyc-nvenc-sys = { path = "vendor/nvenc-sys" }
 
 [target.'cfg(windows)'.dependencies]
 openuuyc-bootstrap = { path = "crates/bootstrap" }
@@ -238,10 +239,11 @@ wayland-protocols-wlr = { version = "0.3", features = ["client"] }
 # Windows 目标根本不会解析这个依赖。只用 avcodec，不用 filter graph。
 ffmpeg-sys-next = "9.0"
 
-# Only the host terminal exists on macOS so far. It needs no driver, no
-# display server and no encoder — a pty is the whole requirement — so libc
-# is the entire dependency set until the rest of the platform lands.
 [target.'cfg(target_os = "macos")'.dependencies]
+egui-wgpu = { version = "0.36.1", default-features = false }
+wgpu = { version = "30.0", default-features = false, features = ["metal", "wgsl"] }
+pollster = "0.4"
+arboard = { version = "3.6.1", default-features = false, features = ["image-data"] }
 libc = "0.2"
 
 [patch.crates-io]

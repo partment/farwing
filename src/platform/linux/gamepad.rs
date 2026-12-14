@@ -101,6 +101,10 @@ impl Api {
     fn load() -> Result<Self> {
         // No bundled SDL or video subsystem is needed. SteamOS supplies SDL2,
         // and SDL2-compatible distributions expose the same soname.
+        #[cfg(target_os = "macos")]
+        let library =
+            unsafe { libloading::Library::new("libSDL2-2.0.0.dylib") }.context("找不到 SDL2")?;
+        #[cfg(target_os = "linux")]
         let library = unsafe { libloading::Library::new("libSDL2-2.0.so.0") }
             .or_else(|_| unsafe { libloading::Library::new("libSDL2.so") })
             .context("SDL2 game controller support is unavailable")?;

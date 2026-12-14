@@ -85,7 +85,7 @@ pub(crate) fn resolve_shell(requested: &str) -> String {
 
 /// A shell running on a pty, with the master side owned by this process.
 pub(crate) struct Session {
-    master: OwnedFd,
+    master: Option<OwnedFd>,
     child: Child,
     shell: String,
 }
@@ -168,7 +168,7 @@ impl Session {
 
         set_nonblocking(master_raw)?;
         Ok(Self {
-            master,
+            master: Some(master),
             child,
             shell: shell.to_owned(),
         })
@@ -229,7 +229,7 @@ impl Session {
         // is valid for writes of its own length.
         let read = unsafe {
             libc::read(
-                self.master.as_raw_fd(),
+                self.master.as_ref().expect("live terminal").as_raw_fd(),
                 buffer.as_mut_ptr().cast(),
                 buffer.len(),
             )
@@ -248,8 +248,13 @@ impl Session {
     /// Writes keyboard input to the shell.
     pub(crate) fn write(&self, data: &[u8]) -> Result<usize> {
         // SAFETY: as `read`, with a slice valid for reads of its own length.
-        let written =
-            unsafe { libc::write(self.master.as_raw_fd(), data.as_ptr().cast(), data.len()) };
+        let written = unsafe {
+            libc::write(
+                self.master.as_ref().expect("live terminal").as_raw_fd(),
+                data.as_ptr().cast(),
+                data.len(),
+            )
+        };
         if written < 0 {
             let error = std::io::Error::last_os_error();
             match error.raw_os_error() {
@@ -273,7 +278,7 @@ impl Session {
         // SAFETY: the descriptor is open and `size` is a live winsize.
         let applied = unsafe {
             libc::ioctl(
-                self.master.as_raw_fd(),
+                self.master.as_ref().expect("live terminal").as_raw_fd(),
                 libc::TIOCSWINSZ as libc::c_ulong,
                 &size,
             )
@@ -421,6 +426,10 @@ impl Drop for Session {
         }
         // While the child is unreaped its pid, and so its process group id,
         // cannot be reused, so both signals reach only the shell's group.
+        // Darwin's tty drain can block even process teardown until the master
+        // closes. Drop it before waiting for a detached shell with unread output.
+        #[cfg(target_os = "macos")]
+        drop(self.master.take());
         let group = -(self.child.id() as i32);
         // SAFETY: kill takes no pointers; `group` is our unreaped child's
         // process group, which it leads since it called `setsid()`.

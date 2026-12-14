@@ -1034,6 +1034,18 @@ impl Sessions {
             if !session.output.is_empty() {
                 continue;
             }
+            // Darwin waits for the PTY master to drain before completing tcsetattr.
+            // Keep the replay screen current even while the terminal has no viewer.
+            #[cfg(target_os = "macos")]
+            {
+                session.flush_pending();
+                let mut buf = [0; 8192];
+                if let Ok(Some(n)) = session.pty.read(&mut buf)
+                    && n != 0
+                {
+                    session.record(&without_alternate_scroll(&buf[..n]));
+                }
+            }
             if session.pty.exited() {
                 exited.push(key.clone());
             } else if key.0 != LOCAL_OWNER

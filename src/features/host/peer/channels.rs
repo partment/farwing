@@ -350,6 +350,8 @@ pub(super) async fn bind_channel(
                     if let Some(active) = responses.media_active {
                         audio.set_media_allowed(active);
                         annotation.viewing(active);
+                    } else if responses.resume_audio {
+                        audio.set_media_allowed(true);
                     }
                     report_target.send_if_modified(|routes| routes.received(&responses));
                     if let Some(channel) = weak.upgrade() {
@@ -534,6 +536,8 @@ pub(super) async fn publish_state(
         // S547AF0: initial state is published after the peer answers our PB
         // handshake, not merely when DCEP opens. Otherwise the controller can
         // consume a catalog before its connection-success initialization.
+        #[cfg(target_os = "macos")]
+        audio.set_control_ready(routes.handshake_complete && routes.handshake_answered);
         if !routes.handshake_complete || !routes.handshake_answered {
             reports.media_ready.store(false, Ordering::Release);
             continue;

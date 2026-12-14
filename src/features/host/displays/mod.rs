@@ -613,11 +613,17 @@ impl Session {
         _dpi: u32,
         _use_saved: bool,
     ) -> Result<capture::Screen> {
+        #[cfg(target_os = "macos")]
+        anyhow::bail!("Mac 不支援超級螢幕，請從解析度清單選擇可用模式");
+        #[cfg(not(target_os = "macos"))]
         anyhow::bail!("Linux 被控端暂不支持超级屏，请用扩展模式添加虚拟屏")
     }
 
     #[cfg(not(windows))]
     pub(crate) async fn quit_super(&self) -> Result<()> {
+        #[cfg(target_os = "macos")]
+        anyhow::bail!("Mac 不支援超級螢幕，請從解析度清單選擇可用模式");
+        #[cfg(not(target_os = "macos"))]
         anyhow::bail!("Linux 被控端暂不支持超级屏，请用扩展模式添加虚拟屏")
     }
 
@@ -687,6 +693,17 @@ impl Session {
             if fallback::identity().as_deref() == Some(target.identity.as_str()) {
                 ensure!(lease.requested(), "显示操作已取消");
                 return fallback::resize(&target.identity, width, height);
+            }
+            #[cfg(target_os = "macos")]
+            if state
+                .virtual_display
+                .as_ref()
+                .is_some_and(|owner| owner.display_id() == target.target)
+            {
+                // This display is removed with the last owner. Never replay
+                // its temporary mode onto a later physical display.
+                target.set_resolution(width, height, || lease.requested())?;
+                return find_screen(&target.identity);
             }
             state.begin()?;
             let previous = state.journal.mode_changes.clone();
@@ -759,6 +776,9 @@ impl Session {
     /// Linux 上不报 DPI，主控也就不会给出这个选项；真收到了就直说做不到。
     #[cfg(not(windows))]
     pub(crate) async fn set_dpi(&self, _target: Target, _dpi: u32) -> Result<()> {
+        #[cfg(target_os = "macos")]
+        anyhow::bail!("請在 Mac 顯示器設定調整縮放比例");
+        #[cfg(not(target_os = "macos"))]
         anyhow::bail!("Linux 被控端不能改显示器的 DPI")
     }
 
@@ -1127,6 +1147,12 @@ impl State {
                     .iter()
                     .find(|t| t.identity == change.identity);
                 if let (Some(expected), Some(observed)) = (&change.after, observed) {
+                    #[cfg(target_os = "macos")]
+                    if expected.native_mode != observed.native_mode {
+                        // Another writer selected the same pixels with a different scaling.
+                        change.pending = false;
+                        continue;
+                    }
                     if (
                         expected.width,
                         expected.height,
@@ -1563,6 +1589,8 @@ impl State {
             });
         let mut desired = before;
         desired.targets.push(SavedTarget {
+            #[cfg(target_os = "macos")]
+            native_mode: None,
             identity: target.identity.clone(),
             source_group: format!("virtual/{}", spec.guid),
             left: i32::try_from(left)?,

@@ -124,6 +124,29 @@ pub(crate) fn set_taskbar_icon(window: &winit::window::Window) {
 #[cfg(target_os = "linux")]
 pub(crate) const LINUX_APP_ID: &str = "openuuyc";
 
+#[cfg(target_os = "macos")]
+pub(crate) fn viewer_attributes(
+    attributes: winit::window::WindowAttributes,
+) -> winit::window::WindowAttributes {
+    use winit::platform::macos::WindowAttributesExtMacOS as _;
+    attributes
+        .with_decorations(true)
+        .with_fullsize_content_view(true)
+        .with_titlebar_transparent(true)
+        .with_title_hidden(true)
+        .with_titlebar_buttons_hidden(true)
+        .with_visible(true)
+}
+
+#[cfg(target_os = "linux")]
+pub(crate) fn viewer_attributes(
+    attributes: winit::window::WindowAttributes,
+) -> winit::window::WindowAttributes {
+    with_linux_app_id(attributes)
+        .with_visible(false)
+        .with_decorations(false)
+}
+
 /// 写入 Wayland `app_id` 与 X11 `WM_CLASS`：winit 在 Wayland 下默认不发送 `set_app_id`，
 /// 不显式设置会导致合成器和任务栏无法将窗口关联到 `openuuyc.desktop` 与应用图标。
 #[cfg(target_os = "linux")]

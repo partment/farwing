@@ -192,11 +192,57 @@ enum Stage {
 }
 
 /// 窗口在第二条 Wayland 拖放通道上的表面登记，由 `Shell` 持有以确保切标签时不误注销。
+#[cfg(target_os = "linux")]
 struct LinkedWatch {
+    #[cfg(target_os = "linux")]
     linked: Arc<crate::platform::linux::drag_drop::linked::Linked>,
     owner: u64,
 }
 
+#[cfg(target_os = "macos")]
+fn show_file_copy(
+    ctx: &egui::Context,
+    bounds: egui::Rect,
+    copy: Option<crate::features::clipboard::FileCopy>,
+) {
+    use crate::features::clipboard::FileCopy;
+    use crate::ui::theme;
+    let message = match copy {
+        Some(FileCopy::Receiving { total: 0, .. }) => "正在接收剪貼簿檔案…".to_owned(),
+        Some(FileCopy::Receiving { bytes, total }) => {
+            format!("正在接收剪貼簿檔案  {}%", (bytes * 100 / total).min(99))
+        }
+        Some(FileCopy::Ready(at)) if at.elapsed().as_secs() < 3 => {
+            "檔案已就緒，可以在 Finder 貼上".to_owned()
+        }
+        Some(FileCopy::Failed(at)) if at.elapsed().as_secs() < 5 => {
+            "未收到完整檔案，請查看剪貼簿設定".to_owned()
+        }
+        _ => return,
+    };
+    // A passive painting layer never intercepts a click on the remote desktop.
+    let painter = ctx.layer_painter(egui::LayerId::new(
+        egui::Order::Foreground,
+        egui::Id::new("mac-file-copy"),
+    ));
+    let label = painter.layout(
+        message,
+        egui::FontId::proportional(theme::BODY),
+        theme::TEXT,
+        (bounds.width() - 48.0).max(80.0),
+    );
+    let center = bounds.center_bottom() - egui::vec2(0.0, 32.0 + label.size().y / 2.0);
+    let rect = egui::Rect::from_center_size(center, label.size());
+    painter.rect_filled(
+        rect.expand2(egui::vec2(12.0, 8.0)),
+        theme::PANEL_RADIUS,
+        theme::SURFACE,
+    );
+    painter.galley(rect.min, label, theme::TEXT);
+    ctx.request_repaint_after(std::time::Duration::from_millis(150));
+}
+
+#[cfg(target_os = "linux")]
 impl Drop for LinkedWatch {
     fn drop(&mut self) {
         self.linked.unwatch(self.owner);
@@ -209,7 +255,11 @@ struct Shell {
     input: egui_winit::State,
     presenter: UiPresenter,
     shortcuts: Option<super::linux_shortcuts::Shortcuts>,
-    #[allow(dead_code, reason = "Owned for its surface watch registration and Drop.")]
+    #[allow(
+        dead_code,
+        reason = "Owned for its surface watch registration and Drop."
+    )]
+    #[cfg(target_os = "linux")]
     linked: Option<LinkedWatch>,
     move_state: WindowMoveState,
     resize_state: WindowResizeState,
@@ -248,11 +298,9 @@ impl ConnectingWindowsRunner {
             LogicalSize::new(f64::from(w), f64::from(h))
         });
         Self {
-            attributes: crate::ui::branding::with_linux_app_id(WindowAttributes::default())
-                .with_visible(false)
+            attributes: crate::ui::branding::viewer_attributes(WindowAttributes::default())
                 .with_title(format!("{}{}", crate::VIEWER_TITLE_PREFIX, config.alias))
                 .with_window_icon(Some(crate::ui::branding::window_icon()))
-                .with_decorations(false)
                 .with_inner_size(initial_logical)
                 .with_min_inner_size(LogicalSize::new(760.0, 520.0)),
             alias: config.alias.clone(),
@@ -495,6 +543,7 @@ impl ConnectingWindowsRunner {
         );
         let graphics = crate::ui::gfx::create_device(event_loop, window)?;
         let presenter = UiPresenter::new(window.clone(), &graphics)?;
+        #[cfg(target_os = "linux")]
         let linked = match crate::platform::linux::drag_drop::linked::Linked::attach(window) {
             Ok(linked) => match linked.watch(window) {
                 Ok(owner) => Some(LinkedWatch { linked, owner }),
@@ -514,6 +563,7 @@ impl ConnectingWindowsRunner {
                 input,
                 presenter,
                 shortcuts: super::linux_shortcuts::Shortcuts::new(window),
+                #[cfg(target_os = "linux")]
                 linked,
                 move_state: WindowMoveState::default(),
                 resize_state: WindowResizeState::default(),
@@ -693,11 +743,9 @@ impl ConnectingWindowsRunner {
         };
         let source_window = self.window.clone().context("观看窗口已关闭")?;
         let target_saved = saved_size.map(crate::features::viewing_settings::clamp_window_size);
-        let mut attributes = crate::ui::branding::with_linux_app_id(WindowAttributes::default())
-            .with_visible(false)
+        let mut attributes = crate::ui::branding::viewer_attributes(WindowAttributes::default())
             .with_title(format!("{}{}", crate::VIEWER_TITLE_PREFIX, alias))
             .with_window_icon(Some(crate::ui::branding::window_icon()))
-            .with_decorations(false)
             .with_min_inner_size(LogicalSize::new(760.0, 520.0));
         if let Some((width, height)) = target_saved {
             attributes =
@@ -836,10 +884,8 @@ impl ConnectingWindowsRunner {
             connections: new_connections,
             stored: HashMap::new(),
             requested_connection: None,
-            attributes: crate::ui::branding::with_linux_app_id(WindowAttributes::default())
-                .with_visible(false)
+            attributes: crate::ui::branding::viewer_attributes(WindowAttributes::default())
                 .with_window_icon(Some(crate::ui::branding::window_icon()))
-                .with_decorations(false)
                 .with_inner_size(new_window.inner_size())
                 .with_min_inner_size(LogicalSize::new(760.0, 520.0)),
             shell: Some(new_shell),
@@ -1441,11 +1487,9 @@ impl ConnectingWindowsRunner {
             .find(|screen| screen.id == screen_id)
             .map_or_else(String::new, |screen| screen.label(&catalog));
 
-        let attributes = crate::ui::branding::with_linux_app_id(WindowAttributes::default())
-            .with_visible(false)
+        let attributes = crate::ui::branding::viewer_attributes(WindowAttributes::default())
             .with_title(format!("{}{}", crate::VIEWER_TITLE_PREFIX, self.alias))
             .with_window_icon(Some(crate::ui::branding::window_icon()))
-            .with_decorations(false)
             .with_inner_size(source.inner_size())
             .with_min_inner_size(LogicalSize::new(760.0, 520.0));
         let window = Arc::new(
@@ -2460,6 +2504,17 @@ impl Drop for PendingScreen {
     }
 }
 
+// macOS detaches the system pointer when grabbed. Release even if a
+// disconnected viewer disappears without another focus event or draw pass.
+struct PointerLock(Arc<Window>);
+
+impl Drop for PointerLock {
+    fn drop(&mut self) {
+        let _ = self.0.set_cursor_grab(winit::window::CursorGrabMode::None);
+        self.0.set_cursor_visible(true);
+    }
+}
+
 /// The playing half of the window: video, input forwarding and the menus.
 struct Player {
     /// Reloads shortcut settings changed in the control center while playing.
@@ -2519,15 +2574,14 @@ struct Player {
     /// Entering control waits for this to empty before the remote accepts input.
     physical_keys: Vec<u16>,
     physical_buttons: u8,
-    /// Pixels per point of the last frame, for pointer mapping.
-    scale: f32,
     /// 待显示的错误 `(标题, 正文)`。取走时做成可关闭的弹窗：顶栏那一格是留给
     /// 屏标签的，一条常驻的红色文字能把它挤没。
     error: Option<(&'static str, String)>,
     /// The remote cursor shape, decoded once per distinct image.
+    #[cfg(target_os = "linux")]
     cursor: Option<(usize, egui::TextureHandle, [u32; 2], [u32; 2])>,
     /// Whether the pointer is currently locked to the window for raw motion.
-    pointer_locked: bool,
+    pointer_lock: Option<PointerLock>,
     /// The compositor only lets a focused window hold the pointer.
     focused: bool,
     /// 本机菜单、输入框或模态窗口暂时占着输入。
@@ -2541,13 +2595,17 @@ struct Player {
     polling_origin: Instant,
     /// Throttles the pointer diagnostics, which stay off unless
     /// `openuuyc::viewer::input` is enabled at debug.
+    #[cfg(target_os = "linux")]
     diagnostics_at: [Option<Instant>; 2],
     /// When the remote first said its pointer was hidden, for [`CURSOR_HIDE_GRACE`].
+    #[cfg(target_os = "linux")]
     hidden_since: Option<Instant>,
     /// Files dropped on the window, and drags carried out of it.
+    #[cfg(target_os = "linux")]
     drag: super::linux_drag::WindowDrag,
     /// 拖放借用的第二条 Wayland 通道（serial 与拖动落点都只有它给得了）。
     /// X11 会话里没有，拖放退回 winit + X 服务器那套。
+    #[cfg(target_os = "linux")]
     linked: Option<Arc<crate::platform::linux::drag_drop::linked::Linked>>,
     /// Mouse mode of the previous frame, to notice control being dropped.
     last_mouse_mode: MouseMode,
@@ -2588,7 +2646,9 @@ impl Player {
         let window_id = window.id();
         let wake = FrameWakeBridge::install(&session, proxy.clone(), window_id)?;
         // 表面登记由所属窗口的 `Shell` 持有，这里只取共享客户端句柄用于读写与泵送。
+        #[cfg(target_os = "linux")]
         let linked = crate::platform::linux::drag_drop::linked::Linked::attach(window).ok();
+        #[cfg(target_os = "linux")]
         let drag =
             super::linux_drag::WindowDrag::new(owner, &session.stream_control, linked.clone());
         let gamepad = super::linux_gamepad::GamepadCapture::new(
@@ -2596,7 +2656,9 @@ impl Player {
             owner,
         );
         Ok(Self {
+            #[cfg(target_os = "linux")]
             drag,
+            #[cfg(target_os = "linux")]
             linked,
             _shortcuts: crate::application::viewer_shortcuts::Watcher::new()?,
             session,
@@ -2629,17 +2691,19 @@ impl Player {
             held_keys: Vec::new(),
             physical_keys: Vec::new(),
             physical_buttons: 0,
-            scale: window.scale_factor() as f32,
             error: None,
+            #[cfg(target_os = "linux")]
             cursor: None,
-            pointer_locked: false,
+            pointer_lock: None,
             focused: window.has_focus(),
             local_input_blocked: false,
             frame_paused: false,
             motion_remainder: [0.0, 0.0],
             polling: Default::default(),
             polling_origin: Instant::now(),
+            #[cfg(target_os = "linux")]
             diagnostics_at: [None; 2],
+            #[cfg(target_os = "linux")]
             hidden_since: None,
             last_mouse_mode: MouseMode::View,
             alias,
@@ -2828,7 +2892,10 @@ impl Player {
         self.unpresented_video = None;
         self.video_size = None;
         self.video_rect = None;
-        self.cursor = None;
+        #[cfg(target_os = "linux")]
+        {
+            self.cursor = None;
+        }
         // 对端按「选中」的那块屏送指针与输入，换屏就得告诉它。
         self.screens.focus(screen_id);
         Ok(())
@@ -3297,7 +3364,6 @@ impl Player {
         }
         self.video_rect = None;
         let scale = ui.ctx().pixels_per_point();
-        self.scale = scale;
         let placement = self.display_size().map(|(width, height)| {
             let available = content.size();
             let video_aspect = (width as f32).max(1.0) / (height as f32).max(1.0);
@@ -3388,32 +3454,65 @@ impl Player {
             "linux-player",
         );
         if self.focused && !self.stream_control_ui.open {
+            #[cfg(target_os = "macos")]
+            show_file_copy(
+                ui.ctx(),
+                ui.available_rect_before_wrap(),
+                self.session.stream_control.clipboard().snapshot().file_copy,
+            );
             super::polling_warning::show(
                 ui.ctx(),
                 self.session.stream_control.mouse(),
                 ui.available_rect_before_wrap(),
             );
         }
-        let available = !self.stream_control_ui.open && window.is_minimized() != Some(true);
-        let map = self.point_mapper(ui.ctx());
-        self.drag
-            .tick(window, ui.ctx(), available, |position| map(position, false));
-        self.drag.show(ui.ctx());
+        #[cfg(target_os = "linux")]
+        {
+            let available = !self.stream_control_ui.open && window.is_minimized() != Some(true);
+            let map = self.point_mapper(ui.ctx());
+            self.drag
+                .tick(window, ui.ctx(), available, |position| map(position, false));
+            self.drag.show(ui.ctx());
+        }
         self.update_input_gate(ui.ctx(), window);
         self.restore_control(ui.ctx(), window);
+        #[cfg(target_os = "macos")]
+        {
+            self.pointer_in_video = self.pointer_on_video(ui.ctx());
+        }
         self.update_pointer_lock(window);
         self.draw_remote_cursor(ui, window);
         placement
     }
 
+    // AppKit moves the native cursor without waiting for another video frame.
+    // Let egui restore the regular UI cursor as soon as the pointer leaves.
+    #[cfg(target_os = "macos")]
+    fn draw_remote_cursor(&self, ui: &mut egui::Ui, _window: &Arc<Window>) {
+        let ctx = ui.ctx();
+        if self.pointer_lock.is_some() {
+            ctx.set_cursor_icon(egui::CursorIcon::None);
+        } else if self.focused
+            && !self.local_input_blocked
+            && !self.switching()
+            && self.pointer_on_video(ctx)
+            && self.input().mode() != MouseMode::View
+            && !self.input().relative_mode()
+            && !self.control().force_local_cursor()
+        {
+            let kind = self.control().remote_cursor().map(|c| c.image.system_type);
+            ctx.set_cursor_icon(mac_cursor_icon(kind));
+        }
+    }
+
+    #[cfg(target_os = "linux")]
     /// Paint the remote pointer over the video and hide the local one.
     ///
     /// In absolute mode the local pointer already stands for the remote one, so
     /// the shape is drawn where the local pointer is rather than at the position
     /// the remote sampled with it.
     fn draw_remote_cursor(&mut self, ui: &mut egui::Ui, window: &Arc<Window>) {
-        if self.pointer_locked {
-            // The remote draws its own pointer into the video in this mode.
+        if self.pointer_lock.is_some() {
             self.cursor_note("locked");
             return;
         }
@@ -4015,12 +4114,10 @@ impl Player {
         }
     }
 
-    fn release_pointer(&mut self, window: &Arc<Window>) {
-        if self.pointer_locked {
-            let _ = window.set_cursor_grab(winit::window::CursorGrabMode::None);
-            window.set_cursor_visible(true);
-            self.pointer_locked = false;
-        }
+    fn release_pointer(&mut self, _window: &Arc<Window>) {
+        self.pointer_lock = None;
+        #[cfg(target_os = "macos")]
+        _window.set_cursor_visible(true);
     }
 
     /// Raw pointer motion, used while the remote drives its own cursor.
@@ -4056,20 +4153,17 @@ impl Player {
                 self.input().warn_high_polling(hz);
             }
         }
-        if !relative {
+        if !relative || (cfg!(target_os = "macos") && self.pointer_lock.is_none()) {
             return false;
         }
         // Whole pixels go out now; the fraction waits for the next event so slow
         // movement is not rounded away.
-        let x = delta.0 + self.motion_remainder[0];
-        let y = delta.1 + self.motion_remainder[1];
-        self.motion_remainder = [x.fract(), y.fract()];
-        let (x, y) = (x.trunc(), y.trunc());
-        if x == 0.0 && y == 0.0 {
-            return false;
-        }
-        self.input().relative(self.owner, x as i32, y as i32);
-        true
+        forward_relative(
+            self.session.stream_control.mouse(),
+            self.owner,
+            &mut self.motion_remainder,
+            *delta,
+        )
     }
 
     /// Keep the pointer inside the window while the remote owns it, so the
@@ -4078,11 +4172,17 @@ impl Player {
         let input = self.input();
         // 切屏/切设备期间不再把指针锁回来：`select` 换轨前已经把它交回本地。
         let wanted = self.focused
+            && (!cfg!(target_os = "macos")
+                || (self.video_rect.is_some()
+                    && !self.frame_paused
+                    && !self.session_failed
+                    && !input.waiting_for_neutral()
+                    && (self.pointer_lock.is_some() || self.pointer_in_video)))
             && !self.switching()
             && !self.local_input_blocked
             && input.relative_mode()
             && input.mode() != MouseMode::View;
-        if wanted == self.pointer_locked {
+        if wanted == self.pointer_lock.is_some() {
             return;
         }
         if wanted {
@@ -4093,7 +4193,7 @@ impl Player {
             match locked {
                 Ok(()) => {
                     window.set_cursor_visible(false);
-                    self.pointer_locked = true;
+                    self.pointer_lock = Some(PointerLock(window.clone()));
                     // 相对位移这一段没有绝对坐标，别把交还时那个旧点留着。
                     self.released_position = None;
                 }
@@ -4108,9 +4208,7 @@ impl Player {
                 }
             }
         } else {
-            let _ = window.set_cursor_grab(winit::window::CursorGrabMode::None);
-            window.set_cursor_visible(true);
-            self.pointer_locked = false;
+            self.release_pointer(window);
             self.motion_remainder = [0.0, 0.0];
             // 记下它停在哪儿：接下来那条 CursorMoved 会把这个点再报一次。
             self.released_position = self.last_position;
@@ -4121,7 +4219,9 @@ impl Player {
     /// 地方（Wayland 没法把指针挪回去），所以**不能拿它在本机 UI 上做命中判定**——
     /// 那个位置可能正压在工具栏按钮上，一次点击就把控制退掉、或者把设置菜单重新点开。
     fn remote_owns_pointer(&self) -> bool {
-        self.input().relative_mode() && self.input().mode() != MouseMode::View
+        (!cfg!(target_os = "macos") || self.pointer_lock.is_some())
+            && self.input().relative_mode()
+            && self.input().mode() != MouseMode::View
     }
 
     /// The remote refuses input until every key and button held when control
@@ -4144,6 +4244,13 @@ impl Player {
 
     fn on_focus_changed(&mut self, window: &Arc<Window>, focused: bool) {
         self.focused = focused;
+        #[cfg(target_os = "macos")]
+        if !focused {
+            self.release_pointer(window);
+            self.pointer_in_video = false;
+            self.last_position = None;
+            self.released_position = None;
+        }
         if !focused {
             self.gamepad.pause();
         }
@@ -4155,6 +4262,7 @@ impl Player {
         if !focused {
             // Reports resume from a fresh window after focus returns.
             self.polling.interrupt();
+            #[cfg(target_os = "linux")]
             self.release_pointer(window);
             // A key released while another window has focus never reaches us.
             self.release_keys();
@@ -4192,6 +4300,7 @@ impl Player {
         consumed_by_ui: bool,
     ) -> bool {
         self.update_input_gate(context, window);
+        #[cfg(target_os = "linux")]
         if self.drag.event(event) {
             return false;
         }
@@ -4298,10 +4407,17 @@ impl Player {
                 if dragging || self.reverse_drag(window, context, *position) {
                     return false;
                 }
-                self.send_position(*position);
+                self.send_position(context, *position);
                 false
             }
             WindowEvent::CursorLeft { .. } => {
+                #[cfg(target_os = "macos")]
+                if self.pointer_lock.is_none() {
+                    window.set_cursor_visible(true);
+                    // A release outside the NSWindow may never reach winit.
+                    release_mouse_buttons(self.input(), self.owner);
+                    self.physical_buttons = 0;
+                }
                 self.pointer_in_video = false;
                 self.last_position = None;
                 false
@@ -4339,7 +4455,10 @@ impl Player {
                     self.input().button(self.owner, code, false);
                     return true;
                 }
-                if dragging || self.local_input_blocked || self.input().mode() == MouseMode::View
+                if (cfg!(target_os = "macos") && !self.focused)
+                    || dragging
+                    || self.local_input_blocked
+                    || self.input().mode() == MouseMode::View
                 {
                     return false;
                 }
@@ -4350,13 +4469,26 @@ impl Player {
                 if !self.remote_owns_pointer() && (!self.pointer_in_video || ui_dragging) {
                     return false;
                 }
+                #[cfg(target_os = "macos")]
+                if !self.remote_owns_pointer() {
+                    // A fresh click deliberately targets the current point, even if
+                    // it was the last point before releasing a relative grab.
+                    self.released_position = None;
+                    let Some(position) = self.last_position else {
+                        return false;
+                    };
+                    if self.input().relative_mode() || !self.send_position(context, position) {
+                        return false;
+                    }
+                }
                 self.input().button(self.owner, code, true);
                 true
             }
             WindowEvent::MouseWheel { delta, .. } => {
                 self.pointer_in_video = self.pointer_on_video(context);
                 let owns_pointer = self.remote_owns_pointer();
-                if self.switching()
+                if (cfg!(target_os = "macos") && !self.focused)
+                    || self.switching()
                     || dragging
                     || self.local_input_blocked
                     || (!owns_pointer && !self.pointer_in_video)
@@ -4418,6 +4550,7 @@ impl Player {
 
     /// True at most once every half second, so a diagnostic on a per-frame path
     /// does not flood the log. `slot` keeps the callers independent.
+    #[cfg(target_os = "linux")]
     fn diagnose(&mut self, slot: usize) -> bool {
         if !tracing::enabled!(target: "openuuyc::viewer::input", tracing::Level::DEBUG) {
             return false;
@@ -4436,13 +4569,14 @@ impl Player {
     /// `draw_remote_cursor` names itself here: the two ways this goes wrong --
     /// no pointer at all, and a pointer that does not aim where it looks -- are
     /// indistinguishable from a screenshot.
+    #[cfg(target_os = "linux")]
     fn cursor_note(&mut self, outcome: &str) {
         if !self.diagnose(0) {
             return;
         }
         tracing::debug!(target: "openuuyc::viewer::input",
             outcome,
-            locked = self.pointer_locked,
+            locked = self.pointer_lock.is_some(),
             relative = self.input().relative_mode(),
             relative_available = self.input().relative_available(),
             mode = ?self.input().mode(),
@@ -4489,7 +4623,7 @@ impl Player {
         let screen = self.control().mouse_screen(self.session.track_index);
         move |position, dragging| {
             let rect = rect?;
-            let (screen, remote_width, remote_height) = screen?;
+            let screen = screen?;
             let scale = f64::from(context.pixels_per_point().max(0.1));
             let logical = egui::pos2((position.x / scale) as f32, (position.y / scale) as f32);
             if !dragging
@@ -4500,20 +4634,7 @@ impl Player {
             {
                 return None;
             }
-            let width = f64::from(rect.width());
-            let height = f64::from(rect.height());
-            if width <= 0.0 || height <= 0.0 {
-                return None;
-            }
-            let local_x = f64::from(logical.x - rect.min.x);
-            let local_y = f64::from(logical.y - rect.min.y);
-            Some(crate::protocol::drag_drop::Point {
-                screen,
-                x: (local_x.clamp(0.0, width - 1.0) / width)
-                    .min(1.0 - 1.0 / f64::from(remote_width.max(1))),
-                y: (local_y.clamp(0.0, height - 1.0) / height)
-                    .min(1.0 - 1.0 / f64::from(remote_height.max(1))),
-            })
+            video_point(rect, context.pixels_per_point(), position, screen)
         }
     }
 
@@ -4561,24 +4682,24 @@ impl Player {
         false
     }
 
-    fn send_position(&mut self, position: PhysicalPosition<f64>) {
+    fn send_position(&mut self, context: &egui::Context, position: PhysicalPosition<f64>) -> bool {
         // 失焦时继续转发，会把 owner 从别的观看窗口手里抢回来。
         if !self.focused || self.switching() || self.local_input_blocked {
-            return;
+            return false;
         }
         // 刚从相对位移切回绝对定位时，第一条位置事件报的还是指针锁着时停住的那个
         // 点（合成器锁着也一直报它）。那不是用户移动，发出去只会让被控端指针跳到
         // 本机指针停着的地方；等真的动了再开始报。
         if self.repeats_the_released_point(position) {
-            return;
+            return false;
         }
         let input = self.input();
         if input.mode() == MouseMode::View || input.waiting_for_neutral() {
-            return;
+            return false;
         }
         let dragging = input.owner_holds_buttons(self.owner);
         if !dragging && !self.pointer_in_video {
-            return;
+            return false;
         }
         // 远端光标不见了、人还在画面上动鼠标：那就是三维游戏把指针锁走了。立刻切，
         // 不等遮挡用的 `CURSOR_HIDE_GRACE`——游戏里开一次背包（指针交还、光标又出现）
@@ -4586,41 +4707,84 @@ impl Player {
         // （见 `StreamControlHandle::pointer_moved`。）
         self.control().pointer_moved();
         let Some(rect) = self.video_rect else {
-            return;
+            return false;
         };
-        let Some((screen, remote_width, remote_height)) =
-            self.control().mouse_screen(self.session.track_index)
-        else {
-            return;
+        let Some(screen) = self.control().mouse_screen(self.session.track_index) else {
+            return false;
         };
-        let local_x = (position.x / f64::from(self.scale_factor())) - f64::from(rect.min.x);
-        let local_y = (position.y / f64::from(self.scale_factor())) - f64::from(rect.min.y);
-        let width = f64::from(rect.width());
-        let height = f64::from(rect.height());
-        if width <= 0.0 || height <= 0.0 {
-            return;
-        }
-        // The host multiplies by the screen size and rounds, so the last
-        // physical pixel must stay inside the screen.
-        let x = (local_x.clamp(0.0, width - 1.0) / width)
-            .min(1.0 - 1.0 / f64::from(remote_width.max(1)));
-        let y = (local_y.clamp(0.0, height - 1.0) / height)
-            .min(1.0 - 1.0 / f64::from(remote_height.max(1)));
-        input.absolute(self.owner, screen, x, y);
-    }
-
-    fn scale_factor(&self) -> f32 {
-        self.scale.max(0.1)
+        let Some(point) = video_point(rect, context.pixels_per_point(), position, screen) else {
+            return false;
+        };
+        input.absolute(self.owner, point.screen, point.x, point.y);
+        true
     }
 }
 
 impl Player {
     /// 把拖放通道上已经读到的事件分发给它自己的队列。
     pub(super) fn pump_drag(&self) {
+        #[cfg(target_os = "linux")]
         if let Some(linked) = &self.linked {
             linked.pump();
         }
     }
+}
+
+#[cfg(target_os = "macos")]
+fn release_mouse_buttons(input: &crate::features::remote_input::RemoteInput, owner: u64) {
+    // RemoteInput only releases buttons that this window actually pressed.
+    for button in crate::features::remote_input::BUTTONS {
+        input.button(owner, button, false);
+    }
+}
+
+fn forward_relative(
+    input: &crate::features::remote_input::RemoteInput,
+    owner: u64,
+    remainder: &mut [f64; 2],
+    delta: (f64, f64),
+) -> bool {
+    let (x, y) = (delta.0 + remainder[0], delta.1 + remainder[1]);
+    *remainder = [x.fract(), y.fract()];
+    let (x, y) = (x as i32, y as i32);
+    if x == 0 && y == 0 {
+        return false;
+    }
+    input.relative(owner, x, y);
+    true
+}
+
+fn video_point(
+    rect: egui::Rect,
+    scale: f32,
+    position: PhysicalPosition<f64>,
+    (screen, width, height): (i32, u32, u32),
+) -> Option<crate::protocol::drag_drop::Point> {
+    if !rect.is_positive() || scale <= 0.0 {
+        return None;
+    }
+    let axis = |position: f64, start: f32, size: f32, remote: u32| {
+        let scale = f64::from(scale);
+        let offset = position / scale - f64::from(start);
+        let size = f64::from(size);
+        let last = 1.0 - 1.0 / f64::from(remote.max(1));
+        // A Retina point spans multiple physical pixels. Keep the last one
+        // reachable even when the remote desktop is larger than this window.
+        if cfg!(target_os = "macos") && offset > 0.0 && offset >= size - 1.0 / scale {
+            return last;
+        }
+        let limit = if cfg!(target_os = "macos") {
+            size
+        } else {
+            (size - 1.0).max(0.0)
+        };
+        (offset.clamp(0.0, limit) / size).min(last)
+    };
+    Some(crate::protocol::drag_drop::Point {
+        screen,
+        x: axis(position.x, rect.left(), rect.width(), width),
+        y: axis(position.y, rect.top(), rect.height(), height),
+    })
 }
 
 impl Drop for Player {
@@ -4883,6 +5047,27 @@ fn toggle_fullscreen(window: &Arc<Window>) {
     }
 }
 
+/// Standard system cursor IDs in the desktop protocol.
+#[cfg(target_os = "macos")]
+fn mac_cursor_icon(kind: Option<i32>) -> egui::CursorIcon {
+    use egui::CursorIcon;
+    match kind {
+        Some(32513) => CursorIcon::Text,
+        Some(32514) => CursorIcon::Wait,
+        Some(32515) => CursorIcon::Crosshair,
+        Some(32642) => CursorIcon::ResizeNwSe,
+        Some(32643) => CursorIcon::ResizeNeSw,
+        Some(32644) => CursorIcon::ResizeHorizontal,
+        Some(32645) => CursorIcon::ResizeVertical,
+        Some(32646) => CursorIcon::Move,
+        Some(32648) => CursorIcon::NotAllowed,
+        Some(32649) => CursorIcon::PointingHand,
+        Some(32650) => CursorIcon::Progress,
+        Some(32651) => CursorIcon::Help,
+        _ => CursorIcon::Default,
+    }
+}
+
 /// The wire codes `RemoteInput` accepts, which are not the 1..=6 numbering the
 /// plugin hotkeys use.
 fn mouse_button(button: MouseButton) -> Option<u32> {
@@ -4924,9 +5109,11 @@ fn viewer_shortcut(
 /// How long the remote has to keep saying its pointer is hidden before this
 /// client believes it. Long enough to swallow the flap a desktop produces while
 /// someone types, short enough that a real hide still feels immediate.
+#[cfg(target_os = "linux")]
 const CURSOR_HIDE_GRACE: Duration = Duration::from_millis(600);
 
 /// Decode the remote cursor PNG into a texture, with its size and hotspot.
+#[cfg(target_os = "linux")]
 fn decode_cursor(
     ctx: &egui::Context,
     image: &crate::features::remote_cursor::CursorImage,
@@ -4979,7 +5166,7 @@ fn restore_video_window_constraints(window: &Window) {
 
 /// 把解码出的最新一帧上传给视频层，并在真正画到屏幕上之前记下它以确认拓扑恢复。
 fn upload_player_frame(
-    presenter: &mut crate::platform::linux::graphics::UiPresenter,
+    presenter: &mut crate::platform::graphics::UiPresenter,
     player: &mut Player,
     drawing: bool,
 ) -> Result<()> {
@@ -4992,6 +5179,7 @@ fn upload_player_frame(
         match &mut frame.surface {
             // 零拷贝：整个 dma-buf（连同解码 surface 的租约）交给视频层持有，
             // 直到这一帧被下一帧换掉。
+            #[cfg(target_os = "linux")]
             RenderSurface::DmaBuf {
                 frame: dmabuf,
                 color,
@@ -5061,6 +5249,79 @@ fn device_key(device: DeviceId) -> usize {
 mod screen_tests {
     use super::*;
     use crate::features::stream_control::{RemoteDisplayInfo, RemoteDisplayMode};
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn retina_input_maps_the_video_including_its_last_pixel() {
+        let rect = egui::Rect::from_min_size(egui::pos2(100.0, 40.0), egui::vec2(800.0, 450.0));
+        let map =
+            |x, y| video_point(rect, 2.0, PhysicalPosition::new(x, y), (3, 3840, 2160)).unwrap();
+        let point = map(1000.0, 530.0);
+        assert_eq!((point.screen, point.x, point.y), (3, 0.5, 0.5));
+        let min = map(200.0, 80.0);
+        assert_eq!((min.x, min.y), (0.0, 0.0));
+        let last = map(1799.0, 979.0);
+        assert_eq!((last.x, last.y), (3839.0 / 3840.0, 2159.0 / 2160.0));
+        let beyond = map(-50.0, 1300.0);
+        assert_eq!((beyond.x, beyond.y), (0.0, last.y));
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn desktop_cursor_is_visible_without_a_shape() {
+        assert_eq!(mac_cursor_icon(None), egui::CursorIcon::Default);
+        assert_eq!(mac_cursor_icon(Some(32513)), egui::CursorIcon::Text);
+        assert_eq!(mac_cursor_icon(Some(32649)), egui::CursorIcon::PointingHand);
+    }
+
+    #[cfg(target_os = "macos")]
+    #[tokio::test]
+    async fn leaving_the_window_ends_its_drag_and_manual_motion_keeps_fractions() {
+        use crate::features::remote_input::{InputEvent, InputWork, RemoteInput};
+        let input = RemoteInput::default();
+        input.set_ready(true);
+        input.enable(MouseMode::Smart, false).unwrap();
+        input.confirm_neutral(input.activation_generation());
+        input.button(7, 1, true);
+        let next = || tokio::time::timeout(Duration::from_secs(1), input.next());
+        let InputWork::Event(down) = next().await.unwrap() else {
+            panic!()
+        };
+        assert!(matches!(
+            down.event,
+            InputEvent::Button {
+                button: 1,
+                down: true
+            }
+        ));
+        input.complete(&down, Ok(()));
+        release_mouse_buttons(&input, 8);
+        assert!(input.owner_holds_left(7));
+        release_mouse_buttons(&input, 7);
+        assert!(!input.owner_holds_buttons(7));
+        let InputWork::Event(up) = next().await.unwrap() else {
+            panic!()
+        };
+        assert!(matches!(
+            up.event,
+            InputEvent::Button {
+                button: 1,
+                down: false
+            }
+        ));
+        input.complete(&up, Ok(()));
+        input.enable(MouseMode::Remote, true).unwrap();
+        let mut remainder = [0.0, 0.0];
+        assert!(!forward_relative(&input, 7, &mut remainder, (0.5, -0.25)));
+        assert!(forward_relative(&input, 7, &mut remainder, (0.5, -0.75)));
+        let InputWork::Event(motion) = next().await.unwrap() else {
+            panic!()
+        };
+        assert!(matches!(motion.event, InputEvent::Relative { x: 1, y: -1 }));
+        input.complete(&motion, Ok(()));
+        input.set_ready(false);
+        assert_eq!(input.mode(), MouseMode::View);
+    }
 
     fn screen(id: i32, track: i32, screen_type: i32) -> RemoteScreen {
         let mode = RemoteDisplayMode {

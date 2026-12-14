@@ -95,13 +95,21 @@ fn create_graphics(event_loop: &ActiveEventLoop, window: &Window) -> Result<Grap
     let mut desc = wgpu::InstanceDescriptor::new_with_display_handle_from_env(Box::new(
         event_loop.owned_display_handle(),
     ));
-    desc.backends = wgpu::Backends::VULKAN | wgpu::Backends::GL;
+    #[cfg(target_os = "macos")]
+    {
+        desc.backends = wgpu::Backends::METAL;
+    }
+    #[cfg(target_os = "linux")]
+    {
+        desc.backends = wgpu::Backends::VULKAN | wgpu::Backends::GL;
+    }
     // Haswell/Broadwell 的 HasVK 驱动上报 conformance_version.major == 0（未通过
     // Vulkan 认证），wgpu 会据此把整个适配器藏起来，request_adapter 便静默回落到
     // llvmpipe 软渲染：Haswell 上空闲就烧掉一整个核心，8 个 llvmpipe 线程。除非
     // 显式要求恢复 wgpu 默认行为，否则允许使用未认证的适配器，优先走硬件。
     // 这里逐位改 flags，而不是给 flags 赋一个新值：基础描述符已经按环境变量
     // 派生出 WGPU_DEBUG / WGPU_VALIDATION 等位，整段替换会把它们丢掉。
+    #[cfg(target_os = "linux")]
     match std::env::var("WGPU_ALLOW_UNDERLYING_NONCOMPLIANT_ADAPTER").as_deref() {
         // with_env 只把 "0" 当假，"false" 会被它认成真并置位，所以这里要主动清掉。
         Ok("0") | Ok("false") => {
@@ -122,7 +130,7 @@ fn create_graphics(event_loop: &ActiveEventLoop, window: &Window) -> Result<Grap
         compatible_surface: Some(&probe),
         ..Default::default()
     }))
-    .context("没有能在这个窗口上绘制的 GPU 适配器（需要 Vulkan 或 OpenGL）")?;
+    .context("没有能在这个窗口上绘制的 GPU 适配器")?;
     drop(probe);
     let info = adapter.get_info();
     tracing::info!(
@@ -137,8 +145,10 @@ fn create_graphics(event_loop: &ActiveEventLoop, window: &Window) -> Result<Grap
             label: Some("openuuyc-ui"),
             // 解码端零拷贝要把 dma-buf 导成纹理，需要这个特性；适配器不支持就不申请
             // （申请一个不支持的特性会让设备创建直接失败，GL 后端更是没有）。
-            required_features: adapter.features()
-                & wgpu::Features::VULKAN_EXTERNAL_MEMORY_DMA_BUF,
+            #[cfg(target_os = "macos")]
+            required_features: wgpu::Features::empty(),
+            #[cfg(target_os = "linux")]
+            required_features: adapter.features() & wgpu::Features::VULKAN_EXTERNAL_MEMORY_DMA_BUF,
             // The UI stays within the baseline limits; video upload does too.
             required_limits: wgpu::Limits::downlevel_defaults()
                 .using_resolution(adapter.limits())
@@ -249,6 +259,7 @@ impl UiPresenter {
     }
 
     /// Replace it with a decoded frame's dma-buf, imported as NV12 textures.
+    #[cfg(target_os = "linux")]
     pub(crate) fn upload_video_dmabuf(
         &mut self,
         frame: super::decoder::DmaBufFrame,
@@ -283,7 +294,7 @@ impl UiPresenter {
         };
         self.config.width = size.width;
         self.config.height = size.height;
-        surface.configure(&self.device, &self.config);
+        configure_surface(surface, &self.device, &self.config);
         self.size = size;
         self.configured = true;
         Ok(())
@@ -314,7 +325,7 @@ impl UiPresenter {
             wgpu::CurrentSurfaceTexture::Outdated | wgpu::CurrentSurfaceTexture::Lost => {
                 // The compositor dropped the swap chain, commonly on a monitor
                 // or scale change. Reconfigure and draw on the next repaint.
-                surface.configure(&self.device, &self.config);
+                configure_surface(surface, &self.device, &self.config);
                 self.pending_output = Some(output);
                 self.flush_writes();
                 context.request_repaint();
@@ -446,6 +457,26 @@ impl Drop for UiPresenter {
     }
 }
 
+fn configure_surface(
+    surface: &wgpu::Surface<'_>,
+    device: &wgpu::Device,
+    config: &wgpu::SurfaceConfiguration,
+) {
+    surface.configure(device, config);
+    // wgpu clears the CAMetalLayer color tag for sRGB on every configure.
+    // Tag the gamma-encoded egui pixels explicitly, including after resize,
+    // so capture and on-screen composition use the same color transform.
+    #[cfg(target_os = "macos")]
+    if let Some(metal) = unsafe { surface.as_hal::<wgpu::hal::api::Metal>() } {
+        unsafe extern "C" {
+            fn fw_layer_srgb(layer: *const std::ffi::c_void);
+        }
+        let layer = metal.render_layer().lock();
+        // Borrow the configured layer only while the Metal guard is held.
+        unsafe { fw_layer_srgb(std::ptr::from_ref(&**layer).cast()) };
+    }
+}
+
 /// 一个新窗口的绘制表面与配置。
 fn create_surface(
     window: &Arc<Window>,
@@ -475,7 +506,7 @@ fn create_surface(
         color_space: wgpu::SurfaceColorSpace::Auto,
         view_formats: Vec::new(),
     };
-    surface.configure(&graphics.device, &config);
+    configure_surface(&surface, &graphics.device, &config);
     Ok((surface, config))
 }
 

@@ -260,12 +260,14 @@ impl Endpoint {
         notify();
     }
     pub fn host_policy(&self, token: u64, enabled: bool, screens: Vec<Screen>) {
+        let enabled = enabled && !cfg!(target_os = "macos");
         self.shared.token.store(token, Ordering::Release);
         self.shared.enabled.store(enabled, Ordering::Release);
         *lock(&self.shared.screens) = screens;
         let _ = self.input.try_send(Command::Policy);
     }
     pub fn enable(&self, enabled: bool) {
+        let enabled = enabled && !cfg!(target_os = "macos");
         if self.shared.enabled.swap(enabled, Ordering::AcqRel) != enabled {
             let _ = self.input.try_send(Command::Policy);
         }

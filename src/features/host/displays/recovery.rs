@@ -54,6 +54,10 @@ fn record_changes(changes: &mut Vec<ModeChange>, current: &SavedTopology, desire
 }
 
 fn same_mode(a: &SavedTarget, b: &SavedTarget) -> bool {
+    #[cfg(target_os = "macos")]
+    if a.native_mode != b.native_mode {
+        return false;
+    }
     (
         a.width,
         a.height,
@@ -247,6 +251,8 @@ impl State {
             .iter_mut()
             .find(|t| t.identity == identity)
             .context("显示目标已断开")?;
+        #[cfg(target_os = "macos")]
+        target.prepare_mode(width, height)?;
         target.width = width;
         target.height = height;
         // Compare one snapshot with its one-target edit. A second inventory
@@ -341,4 +347,38 @@ pub(crate) fn recover_abandoned() -> Result<()> {
         recover(&path)?;
     }
     Ok(())
+}
+
+#[cfg(all(test, target_os = "macos"))]
+#[test]
+fn mac_recovery_relinquishes_a_manually_changed_hidpi_mode() {
+    let mut layout = SavedTopology {
+        targets: vec![SavedTarget {
+            native_mode: Some(0),
+            identity: "mac/4".into(),
+            source_group: "4".into(),
+            left: 0,
+            top: 0,
+            width: 3840,
+            height: 2160,
+            rotation: 0,
+            refresh_numerator: 60,
+            refresh_denominator: 1,
+            scan_line_ordering: 0,
+        }],
+    };
+    let original = layout.clone();
+    layout.targets[0].width = 1920;
+    layout.targets[0].height = 1080;
+    layout.targets[0].native_mode = Some(1);
+    let mut changes = vec![];
+    record_changes(&mut changes, &original, &layout);
+    assert_eq!(changes.len(), 1);
+    assert_eq!(changes[0].before.as_ref().unwrap().native_mode, Some(0));
+    let saved: SavedTopology =
+        serde_json::from_slice(&serde_json::to_vec(&layout).unwrap()).unwrap();
+    assert_eq!(layout, saved);
+    layout.targets[0].native_mode = Some(2);
+    record_changes(&mut changes, &layout, &layout);
+    assert!(changes.is_empty());
 }

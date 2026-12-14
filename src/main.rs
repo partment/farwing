@@ -183,6 +183,12 @@ enum Commands {
     Login,
     /// 以适合脚本处理的文本格式列出设备
     Devices,
+    /// 將本機舊版的 .local 裝置別名更新為 macOS 電腦名稱，保留自訂別名
+    #[cfg(target_os = "macos")]
+    SyncDeviceName,
+    /// 檢查 Mac 主螢幕是否能喚醒並提供影格，不儲存或傳送影像
+    #[cfg(target_os = "macos")]
+    CheckMacDisplay,
     /// 打开指定设备的观看窗口，关闭窗口或按 Ctrl+C 退出
     Connect {
         /// 设备的完整名称（必须唯一且完全匹配）
@@ -432,12 +438,30 @@ fn main() -> Result<()> {
             alias,
             terminal_first,
             with_files,
-        } => tokio::runtime::Runtime::new()?
-            .block_on(openuuyc::debug_dual_probe(&alias, terminal_first, with_files)),
-        Commands::NetTest { url, size, rounds } => tokio::runtime::Runtime::new()?.block_on(
-            openuuyc::features::network_proxy::speed_test(&url, cli.socks5.as_deref(), size, rounds),
-        ),
+        } => tokio::runtime::Runtime::new()?.block_on(openuuyc::debug_dual_probe(
+            &alias,
+            terminal_first,
+            with_files,
+        )),
+        Commands::NetTest { url, size, rounds } => {
+            tokio::runtime::Runtime::new()?.block_on(openuuyc::features::network_proxy::speed_test(
+                &url,
+                cli.socks5.as_deref(),
+                size,
+                rounds,
+            ))
+        }
         Commands::Devices => tokio::runtime::Runtime::new()?.block_on(print_devices()),
+        #[cfg(target_os = "macos")]
+        Commands::CheckMacDisplay => openuuyc::application::check_mac_display(),
+        #[cfg(target_os = "macos")]
+        Commands::SyncDeviceName => tokio::runtime::Runtime::new()?.block_on(async {
+            let client = AuthenticatedClient::from_saved_session()?;
+            let result = client.sync_mac_device_name().await;
+            client.close().await;
+            println!("已確認 UU 帳號和裝置清單的本機名稱為「{}」", result?);
+            Ok(())
+        }),
         Commands::Connect {
             device,
             device_id,

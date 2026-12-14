@@ -477,13 +477,21 @@ mod platform {
                     super::Activation::Quiet => {
                         eprintln!("OpenUUYC 已在运行，请勿重复启动。");
                     }
-                    super::Activation::Show => {
+                    super::Activation::Show =>
+                    {
+                        #[cfg(target_os = "linux")]
                         if crate::ui::control::activate().is_err() {
                             eprintln!("OpenUUYC 已在运行，请勿重复启动。");
                         }
                     }
                     // 链接是用户点出来的，接不过去就得说出来，不能一声不吭。
                     super::Activation::Link(uri) => {
+                        #[cfg(target_os = "macos")]
+                        {
+                            let _ = uri;
+                            eprintln!("OpenUUYC 已在執行，請在主視窗開啟協助連結。");
+                        }
+                        #[cfg(target_os = "linux")]
                         if crate::ui::control::open_link(uri).is_err() {
                             eprintln!("协助链接没能交给已经在运行的 OpenUUYC。");
                         }

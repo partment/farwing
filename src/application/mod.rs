@@ -113,6 +113,50 @@ pub fn purge_machine_data() -> anyhow::Result<()> {
     crate::platform::windows::components::application::purge_machine_data()
 }
 
+/// Local diagnostic. Only aggregate capture health is returned.
+#[cfg(target_os = "macos")]
+pub fn check_mac_display() -> anyhow::Result<()> {
+    println!("{}", mac_display_result()?);
+    Ok(())
+}
+
+#[cfg(target_os = "macos")]
+pub(crate) fn mac_display_result() -> anyhow::Result<String> {
+    use crate::platform::capture;
+    use anyhow::{Context, ensure};
+    use std::time::{Duration, Instant};
+    ensure!(!capture::needs_consent(), "OpenUUYC 未取得螢幕錄製權限");
+    ensure!(capture::console_active(), "沒有可用的本機桌面");
+    let screen = capture::screens()?
+        .into_iter()
+        .find(|s| s.primary)
+        .context("找不到主螢幕")?;
+    let mut desktop = capture::Desktop::open_selected(&screen)?;
+    desktop.lock_screen_allowed = true;
+    desktop.hardware_images(true);
+    let until = Instant::now() + Duration::from_secs(6);
+    let mut frames = 0;
+    while Instant::now() < until && frames < 30 {
+        if let Some(frame) = desktop.next(100, 2, false, false, (640, 360))? {
+            frames += 1;
+            if frame.has_content() {
+                let state = if capture::session_locked() == Some(true) {
+                    "已鎖定"
+                } else {
+                    "已解鎖"
+                };
+                return Ok(format!(
+                    "主螢幕 {} × {}，{state}，已收到非全黑影格",
+                    screen.width, screen.height
+                ));
+            }
+        } else {
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    }
+    anyhow::bail!("未收到可見影格，收到的影格數為 {frames}")
+}
+
 /// Internal crash-recovery role of the same executable.
 pub fn display_recovery(token: &str) -> anyhow::Result<()> {
     crate::features::host::displays::recovery::watch(token)

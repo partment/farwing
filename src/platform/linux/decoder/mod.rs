@@ -7,9 +7,15 @@ use crate::media::VideoCodec;
 use crate::media::decode_api::{DecodeError, DecoderMode, DecoderNotification, VideoDecoderConfig};
 use bytes::Bytes;
 
+#[cfg(target_os = "linux")]
 mod vaapi;
-pub(crate) use vaapi::{DmaBufFrame, DmaBufPlane};
+#[cfg(target_os = "linux")]
+use self::vaapi as hardware;
+#[cfg(target_os = "macos")]
+use crate::platform::macos::videotoolbox as hardware;
 use std::collections::VecDeque;
+#[cfg(target_os = "linux")]
+pub(crate) use vaapi::{DmaBufFrame, DmaBufPlane};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CpuFormat {
@@ -32,21 +38,25 @@ pub(crate) type GpuDevice = std::convert::Infallible;
 pub enum PlatformDecodedFrame {
     Cpu(CpuVideoFrame),
     /// 解码 surface 直接导出的 dma-buf：渲染器自己导成纹理，不再经 CPU。
-    DmaBuf { pts: i64, frame: DmaBufFrame },
+    #[cfg(target_os = "linux")]
+    DmaBuf {
+        pts: i64,
+        frame: DmaBufFrame,
+    },
 }
 
 /// Whether the local VA-API driver decodes this format in hardware.
 pub fn probe_hardware(codec: VideoCodec, width: u32, height: u32, depth: u8, chroma: u8) -> bool {
-    vaapi::probe(codec, width, height, depth, chroma)
+    hardware::probe(codec, width, height, depth, chroma)
 }
 
 enum Backend {
     /// VA-API, which decodes one access unit per call.
-    Hardware(Box<vaapi::Session>),
+    Hardware(Box<hardware::Session>),
     Software(Box<openuuyc_codec::decoder::Decoder>),
 }
 
-pub struct LinuxVideoDecoder {
+pub struct VideoDecoder {
     backend: Backend,
     pending: VecDeque<PlatformDecodedFrame>,
     notification: DecoderNotification,
@@ -66,11 +76,11 @@ fn software_error(error: openuuyc_codec::decoder::Error) -> DecodeError {
     }
 }
 
-impl LinuxVideoDecoder {
+impl VideoDecoder {
     pub fn open(config: &VideoDecoderConfig) -> Result<Self, DecodeError> {
         let backend = match config.mode {
             // Hardware surfaces still come back on the CPU.
-            DecoderMode::Hardware => Backend::Hardware(Box::new(vaapi::Session::open(config)?)),
+            DecoderMode::Hardware => Backend::Hardware(Box::new(hardware::Session::open(config)?)),
             DecoderMode::Software => {
                 if config.width == 0
                     || config.height == 0
@@ -100,7 +110,7 @@ impl LinuxVideoDecoder {
         depth: u8,
         chroma: u8,
     ) -> bool {
-        vaapi::probe(codec, width, height, depth, chroma)
+        hardware::probe(codec, width, height, depth, chroma)
     }
 
     pub fn poll_owned_frame(&mut self) -> Result<Option<PlatformDecodedFrame>, DecodeError> {
@@ -127,7 +137,7 @@ impl LinuxVideoDecoder {
     }
 }
 
-impl LinuxVideoDecoder {
+impl VideoDecoder {
     pub fn set_notification(&mut self, notification: DecoderNotification) {
         if let Backend::Software(decoder) = &mut self.backend {
             decoder.set_cancellation(notification.shared_cancellation());
@@ -142,7 +152,7 @@ impl LinuxVideoDecoder {
         let decoder = match &mut self.backend {
             Backend::Hardware(session) => {
                 match session.decode(payload, self.notification.cancellation())? {
-                    vaapi::Output::Cpu(frame) => {
+                    hardware::Output::Cpu(frame) => {
                         self.pending
                             .push_back(PlatformDecodedFrame::Cpu(CpuVideoFrame {
                                 pts: token,
@@ -152,7 +162,8 @@ impl LinuxVideoDecoder {
                                 data: Bytes::from(frame.data),
                             }));
                     }
-                    vaapi::Output::DmaBuf(frame) => {
+                    #[cfg(target_os = "linux")]
+                    hardware::Output::DmaBuf(frame) => {
                         self.pending
                             .push_back(PlatformDecodedFrame::DmaBuf { pts: token, frame });
                     }
@@ -187,13 +198,13 @@ impl LinuxVideoDecoder {
     }
 }
 
-impl Drop for LinuxVideoDecoder {
+impl Drop for VideoDecoder {
     fn drop(&mut self) {
         self.pending.clear();
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, target_os = "linux"))]
 mod tests {
     use super::*;
 
@@ -246,7 +257,7 @@ mod tests {
             gpu_device: None,
             extra_data: Bytes::new(),
         };
-        let mut decoder = match LinuxVideoDecoder::open(&config) {
+        let mut decoder = match VideoDecoder::open(&config) {
             Ok(decoder) => decoder,
             Err(error) => {
                 eprintln!("跳过 {codec:?} 硬件解码：{error:?}");

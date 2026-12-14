@@ -9,7 +9,7 @@ use std::time::{Duration, Instant};
 use winit::application::ApplicationHandler;
 use winit::dpi::{PhysicalPosition, PhysicalSize};
 use winit::event::WindowEvent;
-#[cfg(target_os = "linux")]
+#[cfg(not(windows))]
 use winit::event::{DeviceEvent, DeviceId};
 use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop, EventLoopProxy};
 #[cfg(windows)]
@@ -85,7 +85,7 @@ fn sync_tray(tray: Option<&super::tray::Tray>, controlled: bool) {
 /// 图形会话还在不在。合成器没了的时候窗口建不出来，而 [`Runner::create`] 的失败
 /// 会连着应用一起析构，那条路可能僵在后台 worker 的收尾上，所以建窗口之前先看一眼。
 /// 看的是窗口系统自己的连接点，不是 D-Bus 上的服务。
-#[cfg(unix)]
+#[cfg(target_os = "linux")]
 fn graphical_session_ready() -> bool {
     use std::os::unix::fs::FileTypeExt;
     fn is_socket(path: &std::path::Path) -> bool {
@@ -107,7 +107,7 @@ fn graphical_session_ready() -> bool {
     std::env::var_os("DISPLAY").is_some()
 }
 
-#[cfg(not(unix))]
+#[cfg(not(target_os = "linux"))]
 fn graphical_session_ready() -> bool {
     true
 }
@@ -526,7 +526,18 @@ impl Runner {
             size.y += caption_height;
         }
         let min_inner_size = viewport_builder.min_inner_size;
+        #[cfg(not(target_os = "macos"))]
         let viewport_builder = viewport_builder.with_visible(false).with_decorations(false);
+        // Keep the AppKit titled style. Otherwise winit toggles it on every
+        // is_maximized() call, which schedules another resize and repaint.
+        #[cfg(target_os = "macos")]
+        let viewport_builder = viewport_builder
+            .with_visible(false)
+            .with_decorations(true)
+            .with_fullsize_content_view(true)
+            .with_title_shown(false)
+            .with_titlebar_shown(false)
+            .with_titlebar_buttons_shown(false);
         // A window rebuilt for a second start takes that start's token. The
         // first control center window takes the token its launcher left in
         // the environment, so it gets focus and the launch feedback ends. The
@@ -678,6 +689,12 @@ impl Runner {
             crate::application::bootstrap::ready();
         }
         let state = self.state.as_mut().expect("created desktop state");
+        // Metal can report an occluded surface indefinitely for a hidden NSWindow.
+        #[cfg(target_os = "macos")]
+        if state.show_after_present {
+            state.window.set_visible(true);
+            state.show_after_present = false;
+        }
         state.render()?;
         state.app.0.on_focus_changed(state.window.has_focus());
         self.finish_close(event_loop);
@@ -1155,6 +1172,8 @@ impl Windows {
 }
 impl ApplicationHandler<Event> for Windows {
     fn resumed(&mut self, event_loop: &ActiveEventLoop) {
+        #[cfg(target_os = "macos")]
+        crate::platform::cursor_shape::prepare();
         self.main.resumed(event_loop);
     }
     fn window_event(&mut self, event_loop: &ActiveEventLoop, id: WindowId, event: WindowEvent) {
@@ -1177,7 +1196,7 @@ impl ApplicationHandler<Event> for Windows {
         self.adopt_detached_viewers();
         self.retire(event_loop);
     }
-    #[cfg(target_os = "linux")]
+    #[cfg(not(windows))]
     fn device_event(&mut self, event_loop: &ActiveEventLoop, device: DeviceId, event: DeviceEvent) {
         // 原始运动事件没有 WindowId，只能派给有焦点的那个观看窗口；广播出去会
         // 让多个远端的指针一起动。

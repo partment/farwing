@@ -7,7 +7,9 @@
 //!
 //! The quad is letterboxed into the content area and can be rotated by the
 //! multiples of 90 degrees the remote display reports.
-use anyhow::{Context, Result};
+#[cfg(target_os = "linux")]
+use anyhow::Context;
+use anyhow::Result;
 use wgpu::util::DeviceExt;
 
 /// Where the video sits inside the window, in physical pixels.
@@ -63,6 +65,7 @@ struct Frame {
     /// 而且要一直握着 `dmabuf`——里面的 surface 租约决定了解码器什么时候能再拿这张
     /// surface 去解下一帧。
     imported: bool,
+    #[cfg(target_os = "linux")]
     dmabuf: Option<crate::platform::decoder::DmaBufFrame>,
 }
 
@@ -170,6 +173,7 @@ impl VideoLayer {
                 height,
                 source: FULL_SOURCE,
                 imported: false,
+                #[cfg(target_os = "linux")]
                 dmabuf: None,
             });
         }
@@ -251,6 +255,7 @@ impl VideoLayer {
                 height,
                 source: FULL_SOURCE,
                 imported: false,
+                #[cfg(target_os = "linux")]
                 dmabuf: None,
             });
         }
@@ -281,6 +286,7 @@ impl VideoLayer {
     ///
     /// `initial_state` 必须填与用途相同的值：填 `UNINITIALIZED` 会被当成「内容可以
     /// 丢弃」，第一次转换就把 VA-API 已经写好的画面丢了。
+    #[cfg(target_os = "linux")]
     pub(crate) fn import_nv12(
         &mut self,
         device: &wgpu::Device,

@@ -1,4 +1,5 @@
-//! Linux clipboard adapter for X11 and Wayland.
+//! Shared Unix clipboard worker. Linux mounts remote offers with FUSE.
+//! macOS stages a complete copy before publishing native file URLs to Finder.
 //!
 //! Differences from the Windows/OLE adapter this replaces:
 //! * X11 and Wayland have no delayed rendering across processes, so an offer
@@ -21,13 +22,22 @@ pub(super) use super::formats::safe_name;
 
 /// Anything larger is a transfer, not a clipboard paste.
 const MAX_CLIP: usize = 32 * 1024 * 1024;
+#[cfg(target_os = "linux")]
 const POLL: Duration = Duration::from_millis(400);
+#[cfg(target_os = "macos")]
+const POLL: Duration = Duration::from_millis(80);
 
 /// 双方约定的剪贴板文件任务号。官方 Windows 客户端用它来发文件相关的请求，两个
 /// 方向都用这一个号，登记与查表必须一致。
 const CLIPBOARD_TASK: u32 = 0;
 
+#[cfg(target_os = "macos")]
+#[path = "files_macos.rs"]
+mod mac_files;
+
 pub(super) enum Command {
+    #[cfg(target_os = "macos")]
+    FilesReady(mac_files::Ready),
     Activate(Weak<Inner>),
     DropFiles(
         Arc<super::drag::Submission>,
@@ -127,18 +137,24 @@ fn file_summary<'a>(
 /// How long a drop target may go without reading before the transfer is
 /// called off. A file manager asking whether to replace a file stops reading
 /// until the user answers.
+#[cfg(target_os = "linux")]
 const DROP_IDLE: Duration = Duration::from_secs(300);
 /// How long a mounted drop outlives its offer, for a target still creating
 /// the empty files and folders it has already listed.
+#[cfg(not(all(test, target_os = "macos")))]
 const MOUNT_GRACE: Duration = Duration::from_secs(30);
+#[cfg(all(test, target_os = "macos"))]
+const MOUNT_GRACE: Duration = Duration::from_millis(200);
 
 /// What a drop target has read of each offered file.
+#[cfg(target_os = "linux")]
 struct Progress {
     sizes: Vec<u64>,
     reached: Mutex<Vec<u64>>,
     bytes: AtomicU64,
     last: Mutex<Instant>,
 }
+#[cfg(target_os = "linux")]
 impl Progress {
     fn record(&self, index: u32, offset: u64, length: usize) {
         self.bytes.fetch_add(length as u64, Ordering::AcqRel);
@@ -164,6 +180,7 @@ pub(super) struct RemoteOffer {
     descriptors: Mutex<Option<Vec<ClipboardFileDescriptor>>>,
     reading: Mutex<()>,
     dragging: AtomicBool,
+    #[cfg(target_os = "linux")]
     mount: Mutex<Option<(Arc<super::fuse::Mount>, Arc<Progress>)>>,
 }
 #[derive(Clone)]
@@ -177,6 +194,7 @@ impl FileOffer {
         file_summary(self.0.list()?.iter())
     }
     /// The offered files as local paths for a drag source, mounted on first use.
+    #[cfg(target_os = "linux")]
     pub fn object(&self) -> Result<crate::platform::drag_drop::Files> {
         self.0.valid()?;
         let mut slot = lock(&self.0.mount);
@@ -232,6 +250,7 @@ impl FileOffer {
     }
     pub fn dragging(&self, value: bool) {
         self.0.dragging.store(value, Ordering::Release);
+        #[cfg(target_os = "linux")]
         if !value && let Some((_, progress)) = lock(&self.0.mount).as_ref() {
             // The idle clock starts at the drop, not at the first hover.
             *lock(&progress.last) = Instant::now();
@@ -260,6 +279,7 @@ impl FileOffer {
         )
     }
     /// A drop is complete once the target has read every file to its end.
+    #[cfg(target_os = "linux")]
     pub fn status(&self) -> FileOfferStatus {
         let mount = lock(&self.0.mount);
         let Some((_, progress)) = mount.as_ref() else {
@@ -293,6 +313,7 @@ impl RemoteOffer {
             descriptors: Mutex::new(None),
             reading: Mutex::new(()),
             dragging: AtomicBool::new(false),
+            #[cfg(target_os = "linux")]
             mount: Mutex::new(None),
         }
     }
@@ -345,6 +366,7 @@ impl RemoteOffer {
 impl Drop for RemoteOffer {
     fn drop(&mut self) {
         self.cancel();
+        #[cfg(target_os = "linux")]
         if let Some((mount, _)) = lock(&self.mount).take() {
             std::thread::spawn(move || {
                 std::thread::sleep(MOUNT_GRACE);
@@ -371,6 +393,8 @@ struct LocalFile {
     /// The copied item this entry was reached through; contents are refused if
     /// the path stops resolving inside it.
     root: PathBuf,
+    #[cfg(target_os = "macos")]
+    identity: (u64, u64),
 }
 
 /// A flattened snapshot of everything one local copy put on the clipboard.
@@ -507,6 +531,8 @@ fn collect_file(path: &Path, root: &Path, name: &str, items: &mut Vec<LocalFile>
         },
         path: (!meta.is_dir()).then(|| canonical.clone()),
         root: root.to_path_buf(),
+        #[cfg(target_os = "macos")]
+        identity: (meta.dev() as u64, meta.ino()),
     });
     if meta.is_dir() {
         let mut entries: Vec<_> = std::fs::read_dir(&canonical)?
@@ -532,6 +558,11 @@ fn collect_file(path: &Path, root: &Path, name: &str, items: &mut Vec<LocalFile>
 fn collect_files(paths: &[PathBuf]) -> Result<LocalFiles> {
     let mut items = Vec::new();
     for path in paths {
+        #[cfg(target_os = "macos")]
+        ensure!(
+            !std::fs::symlink_metadata(path)?.is_symlink(),
+            "不傳輸符號連結"
+        );
         let root = std::fs::canonicalize(path)?;
         let name = root
             .file_name()
@@ -571,6 +602,20 @@ impl LocalFiles {
             std::fs::canonicalize(path)?.starts_with(&file.root),
             "文件超出原始复制范围"
         );
+        #[cfg(target_os = "macos")]
+        let verify = |handle: &std::fs::File| -> Result<()> {
+            let meta = handle.metadata()?;
+            ensure!(
+                meta.is_file()
+                    && (meta.dev() as u64, meta.ino()) == file.identity
+                    && meta.len() == file.desc.file_size
+                    && filetime(&meta) == file.desc.last_write_time,
+                "來源檔案已變更，請重新複製"
+            );
+            Ok(())
+        };
+        #[cfg(target_os = "macos")]
+        verify(&handle)?;
         let length =
             (u64::from(ask.requested_len)).min(file.desc.file_size.saturating_sub(ask.pos_offset));
         if length == 0 {
@@ -586,6 +631,8 @@ impl LocalFiles {
                 n => filled += n,
             }
         }
+        #[cfg(target_os = "macos")]
+        verify(&handle)?;
         data.truncate(filled);
         Ok(data)
     }
@@ -601,7 +648,9 @@ struct State {
     /// 上一次在 Wayland 那一侧看到的、以及上一次在 X11 那一侧看到的。两座孤岛各记
     /// 各的——共用一个的话，刚发布完 X11 那侧的内容，下一轮就会被 Wayland 那侧的
     /// 旧内容顶掉。
+    #[cfg(target_os = "linux")]
     wayland: LocalSnapshot,
+    #[cfg(target_os = "linux")]
     x11: LocalSnapshot,
     /// File lists handed out per session and task, kept until the clipboard
     /// changes so a slow remote can keep reading the copy it started on.
@@ -615,8 +664,10 @@ struct State {
     local_files: Option<Arc<LocalFiles>>,
     /// The remote copy currently published locally, mounted for as long as the
     /// clipboard points at it.
+    #[cfg(target_os = "linux")]
     mounted: Option<super::fuse::Mount>,
     /// 我们替这次复制持有的 X11 选择区（远端发来的文件、或者远端发来的文本）。
+    #[cfg(target_os = "linux")]
     offer: Option<super::x11_offer::Offer>,
     /// Files offered to one session for a drag or a drop rather than through
     /// the clipboard: a drop's list is handed out once, to the descriptor
@@ -637,14 +688,23 @@ struct State {
     remote: bool,
     /// 本地剪贴板的「写次数」通道：内容没变但有人重新复制过时，只有它看得出来。
     /// `0` 表示没接上（合成器没这个协议），那时退回按内容判断。
+    #[cfg(target_os = "linux")]
     watch: Option<super::watch::Watch>,
     /// 我们已知的这份剪贴板内容对应的写次数。
     own_generation: u64,
+    #[cfg(target_os = "macos")]
+    mac_files: mac_files::Copies,
 }
 
 impl State {
     /// 本地剪贴板这一份到此为止：发出去的文件清单和展开出来的树都跟着重来。
     fn retire(&mut self) {
+        #[cfg(target_os = "macos")]
+        {
+            self.mac_files.cancel();
+            self.mac_files.retry.clear();
+            self.mac_files.read_started = None;
+        }
         self.published.clear();
         self.tasks.clear();
         self.local_files = None;
@@ -699,15 +759,35 @@ pub(super) fn shutdown() {
     let Some(Ok(worker)) = WORKER.get() else {
         return;
     };
-    // Dropping every sender ends the receive loop; the clone here is the last one.
     let thread = lock(&worker.thread).take();
     if let Some(thread) = thread {
+        #[cfg(target_os = "macos")]
+        {
+            // Drain private copies on normal exit, but do not hang on a
+            // clipboard request still waiting for its peer.
+            let until = Instant::now() + Duration::from_secs(1);
+            while let Err(std::sync::mpsc::TrySendError::Full(_)) =
+                worker.sender.try_send(Command::Remove(u64::MAX))
+            {
+                if Instant::now() >= until {
+                    return;
+                }
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            while !thread.is_finished() && Instant::now() < until {
+                std::thread::sleep(Duration::from_millis(5));
+            }
+        }
+        #[cfg(target_os = "linux")]
         let _ = worker.sender.try_send(Command::Remove(u64::MAX));
         drop(thread);
     }
 }
 
 fn run(receiver: Receiver<Command>) {
+    #[cfg(all(test, target_os = "macos"))]
+    let clipboard = None;
+    #[cfg(not(all(test, target_os = "macos")))]
     let clipboard = match arboard::Clipboard::new() {
         Ok(clipboard) => Some(clipboard),
         Err(error) => {
@@ -720,37 +800,59 @@ fn run(receiver: Receiver<Command>) {
         clipboard,
         sessions: HashMap::new(),
         published: HashMap::new(),
+        #[cfg(target_os = "linux")]
         wayland: LocalSnapshot::default(),
+        #[cfg(target_os = "linux")]
         x11: LocalSnapshot::default(),
         local: LocalSnapshot::default(),
         copied_at: None,
         tasks: HashMap::new(),
         local_files: None,
+        #[cfg(target_os = "linux")]
         mounted: None,
+        #[cfg(target_os = "linux")]
         offer: None,
         drag_files: HashMap::new(),
         drag_tasks: HashMap::new(),
         writing: false,
         remote: false,
+        #[cfg(target_os = "linux")]
         watch: Some(super::watch::Watch::start()),
         own_generation: 0,
+        #[cfg(target_os = "macos")]
+        mac_files: Default::default(),
     };
+    let mut last_poll = Instant::now();
     loop {
-        match state.receiver.recv_timeout(POLL) {
+        let timeout = POLL.saturating_sub(last_poll.elapsed());
+        match state.receiver.recv_timeout(timeout) {
             Ok(command) => {
                 if matches!(command, Command::Remove(u64::MAX)) {
                     break;
                 }
                 process(&mut state, command);
             }
-            Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {
-                if !state.sessions.is_empty()
-                    && let Err(error) = poll_local(&mut state)
-                {
-                    tracing::debug!(%error, "读取本地剪贴板失败");
-                }
-            }
+            Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {}
             Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => break,
+        }
+        if last_poll.elapsed() >= POLL {
+            #[cfg(target_os = "macos")]
+            state.mac_files.maintain();
+            #[cfg(target_os = "macos")]
+            let active = state
+                .sessions
+                .values()
+                .filter_map(Weak::upgrade)
+                .any(|session| {
+                    session.file_offers.is_none()
+                        && session.valid(session.epoch.load(Ordering::Acquire))
+                });
+            #[cfg(target_os = "linux")]
+            let active = !state.sessions.is_empty();
+            if active && let Err(error) = poll_local(&mut state) {
+                tracing::debug!(%error, "讀取本機剪貼簿失敗");
+            }
+            last_poll = Instant::now();
         }
     }
 }
@@ -778,14 +880,18 @@ fn process(state: &mut State, command: Command) {
         }
     }
     match command {
+        #[cfg(target_os = "macos")]
+        Command::FilesReady(ready) => ready.publish(state),
         Command::Activate(weak) => {
             if let Some(session) = weak.upgrade() {
                 // 先刷新本地副本，新会话单独报一次。已有会话不重复收清单。
                 if session.file_offers.is_none()
                     && session.valid(session.epoch.load(Ordering::Acquire))
                 {
+                    #[cfg(target_os = "linux")]
                     let first = sessions(state).is_empty();
                     let result = poll_local(state).and_then(|()| {
+                        #[cfg(target_os = "linux")]
                         if first {
                             // 第一次观察到的内容没有可靠的复制时间。
                             state.copied_at = None;
@@ -809,12 +915,27 @@ fn process(state: &mut State, command: Command) {
             }
         }
         Command::Remove(id) => {
+            #[cfg(target_os = "macos")]
+            state.mac_files.remove_session(id);
             state.sessions.remove(&id);
             state.published.remove(&id);
+            state.tasks.retain(|(owner, _), _| *owner != id);
             state.drag_files.remove(&id);
             state.drag_tasks.retain(|(session, _), _| *session != id);
         }
         Command::Offer(weak, epoch, formats, drop, age) => {
+            #[cfg(target_os = "macos")]
+            if drop.is_none()
+                && weak
+                    .upgrade()
+                    .is_some_and(|s| s.file_offers.is_none() && s.valid(epoch))
+            {
+                // A local copy may have arrived between polls. Account for it
+                // before comparing ages or starting a receive at this generation.
+                if let Err(error) = poll_local(state) {
+                    tracing::debug!(%error, "無法更新本機剪貼簿");
+                }
+            }
             if let Some(session) = weak.upgrade().filter(|session| session.valid(epoch))
                 && let Err(error) = if drop.is_some() || session.file_offers.is_some() {
                     // A dropped, auto-saved or dragged file list is not a
@@ -905,6 +1026,9 @@ fn process(state: &mut State, command: Command) {
                     session.platform.load(Ordering::Acquire),
                     true,
                 );
+                // A clipboard peer reuses task zero for the next copy. Keep
+                // distinct in-flight drag tasks, but retire this old manifest.
+                state.drag_tasks.remove(&(session.id, CLIPBOARD_TASK));
                 state
                     .drag_files
                     .insert(session.id, (Arc::new(files.files), None));
@@ -941,6 +1065,8 @@ fn accept_offer(
     epoch: u64,
     offered: Vec<ClipboardFormat>,
 ) -> Result<()> {
+    #[cfg(target_os = "macos")]
+    state.mac_files.cancel();
     if offered.is_empty() {
         return Ok(());
     }
@@ -962,7 +1088,13 @@ fn accept_offer(
     else {
         return Ok(());
     };
+    #[cfg(target_os = "macos")]
+    let stamp = mac_files::generation();
     let data = session.data(epoch, &format.wire)?;
+    #[cfg(target_os = "macos")]
+    if stamp != mac_files::generation() || !session.valid(epoch) {
+        return Ok(());
+    }
     ensure!(data.len() <= MAX_CLIP, "剪贴板内容过大");
     let data = formats::convert(data, &format, platform, false)?;
     match format.local {
@@ -1034,6 +1166,7 @@ fn offer_files(
 ///
 /// Only the list is fetched here. The contents follow one read at a time,
 /// through the filesystem, if and when something actually opens them.
+#[cfg(target_os = "linux")]
 fn accept_files(state: &mut State, session: &Arc<Inner>, epoch: u64) -> Result<()> {
     // The task id the official Windows client uses for an inbound offer.
     let descriptors = session.descriptors(epoch, CLIPBOARD_TASK)?;
@@ -1109,7 +1242,10 @@ fn write_text(state: &mut State, text: &str) -> Result<()> {
     // 出来。所以文本也像文件那样自己挂一份到 X11 上——`x11_read::wanted` 说的正是「这
     // 个会话里 arboard 落在 Wayland 那一侧、而且另有一座 X11 孤岛」，也只有那时才需
     // 要（它落回 X11 时，上面那次 `set_text` 写的就是 X11）。
-    state.offer = None;
+    #[cfg(target_os = "linux")]
+    {
+        state.offer = None;
+    }
     state.local = LocalSnapshot {
         text: Some(text.to_owned()),
         ..Default::default()
@@ -1119,7 +1255,11 @@ fn write_text(state: &mut State, text: &str) -> Result<()> {
     // 比像是「变了」，会把它当成本地复制发回去，顶掉对端随后收到的那份；Wayland 那一
     // 侧读到的是用户复制的东西，而它要是恰好和旧记录一样（同一份又复制了一遍），就会
     // 被当成「没变」吞掉。
-    state.wayland = state.local.clone();
+    #[cfg(target_os = "linux")]
+    {
+        state.wayland = state.local.clone();
+    }
+    #[cfg(target_os = "linux")]
     if super::x11_read::wanted() {
         match super::x11_offer::Offer::publish_text(text.to_owned()) {
             Ok(offer) => {
@@ -1129,9 +1269,16 @@ fn write_text(state: &mut State, text: &str) -> Result<()> {
             Err(error) => tracing::debug!(error = format!("{error:#}"), "接管 X11 剪贴板失败"),
         }
     }
+    #[cfg(target_os = "macos")]
+    {
+        state.own_generation = mac_files::generation();
+    }
     state.remote = true;
     state.retire();
-    state.mounted = None;
+    #[cfg(target_os = "linux")]
+    {
+        state.mounted = None;
+    }
     Ok(())
 }
 
@@ -1139,6 +1286,7 @@ fn write_text(state: &mut State, text: &str) -> Result<()> {
 /// copy this adapter put there so the poll does not announce them back.
 ///
 /// Which clipboard that is takes some care: see `publish_files`.
+#[cfg(target_os = "linux")]
 fn write_files(state: &mut State, paths: &[PathBuf]) -> Result<()> {
     state.writing = true;
     let result = publish_files(state, paths);
@@ -1173,6 +1321,7 @@ fn write_files(state: &mut State, paths: &[PathBuf]) -> Result<()> {
 /// 就落在 X11 上，这时不能让它抢先——它只会挂 `text/uri-list` 一个名字，而
 /// GNOME 的文件管理器只认 `x-special/gnome-copied-files`，多个名字只有 X11
 /// 的 offer 给得出。
+#[cfg(target_os = "linux")]
 fn publish_files(state: &mut State, paths: &[PathBuf]) -> Result<Published> {
     let wayland = std::env::var_os("WAYLAND_DISPLAY").is_some();
     let mut published = Published::default();
@@ -1206,6 +1355,7 @@ fn publish_files(state: &mut State, paths: &[PathBuf]) -> Result<Published> {
 
 /// `publish_files` 写成了哪几侧。
 #[derive(Clone, Copy, Default)]
+#[cfg(target_os = "linux")]
 struct Published {
     /// arboard 那一侧（`read_wayland` 读的那一侧）挂上了这一份。
     arboard: bool,
@@ -1216,6 +1366,7 @@ struct Published {
 /// 让 arboard 挂上这一批文件：Wayland 会话里它写 Wayland 那一侧，X11 会话里它就在
 /// X11 上——而那时它一次只挂 `text/uri-list` 一个名字，GNOME 的文件管理器只认
 /// `x-special/gnome-copied-files`，所以它排在 X11 那条 offer 后面。
+#[cfg(target_os = "linux")]
 fn arboard_files(state: &mut State, paths: &[PathBuf]) -> Result<()> {
     let clipboard = state.clipboard.as_mut().context("系统剪贴板不可用")?;
     clipboard
@@ -1241,10 +1392,20 @@ fn write_image(state: &mut State, dib: &[u8]) -> Result<()> {
         ..Default::default()
     };
     // 同上：图片也没有记号，作废会把这张图原样发回去。
+    #[cfg(target_os = "macos")]
+    {
+        state.own_generation = mac_files::generation();
+    }
     state.remote = true;
     state.retire();
-    state.mounted = None;
-    state.offer = None;
+    #[cfg(target_os = "linux")]
+    {
+        state.mounted = None;
+    }
+    #[cfg(target_os = "linux")]
+    {
+        state.offer = None;
+    }
     Ok(())
 }
 
@@ -1254,6 +1415,7 @@ fn write_image(state: &mut State, dib: &[u8]) -> Result<()> {
 /// file manager here writes, but the parser these paths come from splits on the
 /// line feed alone and leaves the carriage return on the end of the name. The
 /// path then resolves to nothing and the copy looks empty.
+#[cfg(target_os = "linux")]
 fn trim_uri_path(path: PathBuf) -> PathBuf {
     use std::os::unix::ffi::{OsStrExt as _, OsStringExt as _};
     let bytes = path.as_os_str().as_bytes();
@@ -1267,10 +1429,27 @@ fn trim_uri_path(path: PathBuf) -> PathBuf {
     PathBuf::from(std::ffi::OsString::from_vec(bytes[..trimmed].to_vec()))
 }
 
-/// Read the local clipboard and, when it changed, announce the new formats.
-///
-/// 两个剪贴板都要读。X11 与 Wayland 在这里互不相通（见 `publish_files`）：XWayland
-/// 里的程序复制时 Wayland 那一侧什么都不会变，光看 Wayland 就等于看不见它们。
+#[cfg(target_os = "macos")]
+fn accept_files(state: &mut State, session: &Arc<Inner>, epoch: u64) -> Result<()> {
+    state.mac_files.start(session, epoch)
+}
+#[cfg(target_os = "macos")]
+use mac_files::poll_local;
+#[cfg(target_os = "macos")]
+impl FileOffer {
+    pub fn object(&self) -> Result<crate::platform::drag_drop::Files> {
+        bail!("請使用獨立檔案傳輸")
+    }
+    pub fn status(&self) -> FileOfferStatus {
+        FileOfferStatus {
+            bytes_read: 0,
+            completed: Some(Err("不支援拖放".into())),
+        }
+    }
+}
+/// Compare both X11 and Wayland on Linux. An XWayland copy may leave the
+/// Wayland selection untouched.
+#[cfg(target_os = "linux")]
 fn poll_local(state: &mut State) -> Result<()> {
     if state.writing {
         return Ok(());
@@ -1279,6 +1458,7 @@ fn poll_local(state: &mut State) -> Result<()> {
     // 但那是一次新的复制，对端可能已经把上一份用掉了（官方 Windows 客户端粘完就不
     // 再拿那个 offer），不重新广播它就一直粘不上。Windows 那边有
     // `GetClipboardSequenceNumber()`，Linux 这边就是合成器给的这个写次数。
+    #[cfg(target_os = "linux")]
     let generation = state
         .watch
         .as_ref()
@@ -1289,14 +1469,16 @@ fn poll_local(state: &mut State) -> Result<()> {
     // 来一轮，实测能一直烧掉半个核；没变的东西没有理由重解一遍。
     // X11 那一侧照旧每轮都读：两座孤岛不通（见 `publish_files`，本机实测双向都不过
     // 桥），那边有人复制不会在 Wayland 通道上留下事件，跟着一起跳过就再也看不见了。
+    #[cfg(target_os = "linux")]
     let settled = state.watch.as_ref().is_some_and(|watch| {
         watch.alive() && generation != 0 && generation == state.own_generation
     });
     let wayland = if settled {
         state.wayland.clone()
     } else {
-        read_wayland(state)?
+        read_local(state)?
     };
+    #[cfg(target_os = "linux")]
     let x11 = super::x11_read::read();
     // 自己挂上去的远端副本不算「本地复制」：发回去等于向远端要它刚给我们的东西。
     let (own_wayland, own_x11) = (own_copy(&wayland.sources), own_copy(&x11.sources));
@@ -1402,8 +1584,34 @@ fn announce(state: &mut State, session: &Arc<Inner>, age: Option<u64>) -> Result
         session.platform.load(Ordering::Acquire),
         session.file_allowed(),
     );
-    // 本地复制的文件有没有真的广告出去：`advertised=0` 就是没发（文件权限被关或
-    // 格式全被过滤），对面那头自然什么都不动。
+    if links.is_empty() {
+        state.published.remove(&session.id);
+        return Ok(false);
+    }
+    let epoch = session.epoch.load(Ordering::Acquire);
+    let result = session.emit(
+        epoch,
+        request(
+            session.next(),
+            ClipboardRequestKind::FormatList(ClipboardFormatListRequest {
+                formats: links.iter().map(|format| format.wire.clone()).collect(),
+                has_action: 0,
+                drag_drop_action: None,
+                openuuyc_age_ms: age,
+            }),
+        ),
+    );
+    #[cfg(target_os = "macos")]
+    if result.is_err() {
+        state
+            .mac_files
+            .retry
+            .entry(session.id)
+            .or_insert((epoch, Instant::now(), age));
+    } else {
+        state.mac_files.retry.remove(&session.id);
+    }
+    result?;
     if !state.local.sources.is_empty() {
         tracing::info!(
             files = state.local.sources.len(),
@@ -1414,62 +1622,33 @@ fn announce(state: &mut State, session: &Arc<Inner>, age: Option<u64>) -> Result
             "本地文件剪贴板已发布给对端"
         );
     }
-    if links.is_empty() {
-        state.published.remove(&session.id);
-        return Ok(false);
-    }
-    session.emit(
-        session.epoch.load(Ordering::Acquire),
-        request(
-            session.next(),
-            ClipboardRequestKind::FormatList(ClipboardFormatListRequest {
-                formats: links.iter().map(|format| format.wire.clone()).collect(),
-                has_action: 0,
-                drag_drop_action: None,
-                openuuyc_age_ms: age,
-            }),
-        ),
-    )?;
     state.published.insert(session.id, links);
     *lock(&session.error) = None;
     Ok(true)
 }
 
-/// Wayland 那一侧：进程里那个 arboard 实例。
-fn read_wayland(state: &mut State) -> Result<LocalSnapshot> {
+/// Text and image fallback. File URLs take priority over their text representation.
+fn read_local(state: &mut State) -> Result<LocalSnapshot> {
     let Some(clipboard) = state.clipboard.as_mut() else {
         return Ok(LocalSnapshot::default());
     };
-    // The whole outbound path starts here, so when files never reach the remote
-    // this says whether they were on the local clipboard at all.
-    if tracing::enabled!(target: "openuuyc::clipboard", tracing::Level::DEBUG) {
-        let probe = clipboard.get().file_list();
-        tracing::debug!(target: "openuuyc::clipboard",
-            sessions = state.sessions.len(),
-            files = ?probe.as_ref().map(Vec::len).map_err(ToString::to_string),
-            first = ?probe.as_ref().ok().and_then(|paths| paths.first().cloned()),
-            held = state.local.sources.len(),
-            "剪贴板轮询");
+    #[cfg(target_os = "linux")]
+    {
+        let files = clipboard
+            .get()
+            .file_list()
+            .unwrap_or_default()
+            .into_iter()
+            .map(trim_uri_path)
+            .filter(|path| path.is_absolute())
+            .collect::<Vec<_>>();
+        if !files.is_empty() {
+            return Ok(LocalSnapshot {
+                sources: files,
+                ..Default::default()
+            });
+        }
     }
-    // A file manager puts the paths on the clipboard as `text/uri-list` and a
-    // plain-text copy of the same names, so files are looked for first.
-    let files = clipboard
-        .get()
-        .file_list()
-        .unwrap_or_default()
-        .into_iter()
-        .map(trim_uri_path)
-        .filter(|path| path.is_absolute())
-        .collect::<Vec<_>>();
-    if !files.is_empty() {
-        return Ok(LocalSnapshot {
-            sources: files,
-            ..Default::default()
-        });
-    }
-    // A copy the remote sent is published as paths into this process's own
-    // filesystem, and under plain-text targets too. Offering their text would
-    // replace the remote's copy with a path that only exists here.
     if let Some(text) = clipboard.get_text().ok().filter(|text| !text.is_empty()) {
         return Ok(LocalSnapshot {
             text: Some(text),
@@ -1612,7 +1791,10 @@ fn serve(
                     "原文件剪贴板已失效"
                 );
                 ensure!(!state.local.sources.is_empty(), "本地剪贴板没有文件");
-                ensure!(state.tasks.len() < 32, "文件任务过多");
+                ensure!(
+                    state.tasks.len() < 32 || state.tasks.contains_key(&(session.id, ask.task_id)),
+                    "文件任务过多"
+                );
                 // 展开一次要整树遍历，而对面可能把同一条请求问好几遍（实测问过四
                 // 次），展开结果留着复用，见 `local_files`。
                 state.local_files()
@@ -1633,7 +1815,11 @@ fn serve(
                 );
             };
             if dragged {
-                ensure!(state.drag_tasks.len() < 32, "文件任务过多");
+                ensure!(
+                    state.drag_tasks.len() < 32
+                        || state.drag_tasks.contains_key(&(session.id, ask.task_id)),
+                    "文件任务过多"
+                );
                 state
                     .drag_tasks
                     .insert((session.id, ask.task_id), files.clone());
@@ -1732,12 +1918,14 @@ fn serve(
 }
 
 /// Whether every path is one this process mounted for a remote copy.
+#[cfg(target_os = "linux")]
 fn own_copy(paths: &[PathBuf]) -> bool {
     let Some(parent) = super::fuse::mount_root() else {
         return false;
     };
     own_paths(paths, &parent)
 }
+#[cfg(target_os = "linux")]
 fn own_paths(paths: &[PathBuf], parent: &Path) -> bool {
     !paths.is_empty() && paths.iter().all(|path| path.starts_with(parent))
 }
@@ -1847,7 +2035,7 @@ pub(super) fn rgba_to_dib(width: u32, height: u32, rgba: &[u8]) -> Result<Vec<u8
     Ok(dib)
 }
 
-#[cfg(test)]
+#[cfg(all(test, target_os = "linux"))]
 mod tests {
     use super::*;
 

@@ -16,7 +16,7 @@
 use anyhow::{Context, Result, bail};
 use std::path::PathBuf;
 
-const NO_SERVICE: &str = "Linux 尚未提供后台被控服务";
+const NO_SERVICE: &str = "此平台不支援系統層級的被控服務";
 
 /// Whether an install, update or uninstall is replacing the service now.
 pub(crate) fn maintaining() -> bool {
@@ -101,6 +101,10 @@ pub(crate) mod activity {
 /// 开启时只留其中一种：两份同时在会让登录时起两次（第二份被实例锁挡掉，白跑一趟）。
 /// 关闭时两种都删。直接启动、既不接 target 也不处理 XDG 自启动的合成器（没有 uwsm
 /// 或 dex 的 sway、Hyprland）两种都不会拉起程序，这在程序里分辨不出来，见 README。
+#[cfg(target_os = "macos")]
+#[path = "../macos/startup.rs"]
+pub(crate) mod startup;
+#[cfg(target_os = "linux")]
 pub(crate) mod startup {
     use super::*;
     use std::path::Path;

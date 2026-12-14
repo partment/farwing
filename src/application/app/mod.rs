@@ -57,7 +57,7 @@ pub fn run(options: GuiOptions) -> Result<()> {
     // recovery; Linux has no installed service.
     #[cfg(windows)]
     let _user_backend = crate::platform::windows::host_service::user_backend::Server::start()?;
-    #[cfg(windows)]
+    #[cfg(any(windows, target_os = "macos"))]
     crate::features::clipboard::track();
     #[cfg(windows)]
     let _migration = crate::platform::windows::components::migration::UserRecovery::start();

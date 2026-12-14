@@ -73,7 +73,13 @@ impl AuthenticatedClient {
                 let mut explicit = false;
                 let mut readback_needed = true;
                 loop {
-                    verify_owner(&device, &identity, &session).await?;
+                    // A macOS Keychain read can prompt for each entry. On idle
+                    // polls only inspect local metadata, then verify ownership
+                    // before any registration, readback or wallpaper processing.
+                    let mut owner_checked = !cfg!(target_os = "macos");
+                    if owner_checked {
+                        verify_owner(&device, &identity, &session).await?;
+                    }
                     // Native collection has no network traffic. Only changed
                     // facts or an explicit refresh submit another init request.
                     let hardware =
@@ -83,6 +89,9 @@ impl AuthenticatedClient {
                             if explicit
                                 || reporting::snapshot().hardware.as_ref() != Some(&hardware) =>
                         {
+                            if !owner_checked {
+                                verify_owner(&device, &identity, &session).await?;
+                            }
                             readback_needed = true;
                             if let Err(error) = device.ensure(true).await {
                                 reporting::update(|s| {
@@ -98,6 +107,7 @@ impl AuthenticatedClient {
                     if readback_needed {
                         readback_needed = false;
                         verify_owner(&device, &identity, &session).await?;
+                        owner_checked = true;
                         match api
                             .device_detail(&identity.device_id)
                             .await
@@ -128,6 +138,9 @@ impl AuthenticatedClient {
                                     *seen != source || *logo != card.logo
                                 }) =>
                         {
+                            if !owner_checked {
+                                verify_owner(&device, &identity, &session).await?;
+                            }
                             tracing::info!(
                                 cached = source.cached(),
                                 "device wallpaper source resolved"

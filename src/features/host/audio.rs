@@ -90,6 +90,8 @@ struct Shared {
     generation: AtomicU64,
     active: AtomicBool,
     media_allowed: AtomicBool,
+    #[cfg(target_os = "macos")]
+    control_ready: AtomicBool,
     recover: AtomicBool,
     stopped: AtomicBool,
     frames: ArrayQueue<Frame>,
@@ -119,6 +121,8 @@ impl Audio {
             generation: AtomicU64::new(0),
             active: AtomicBool::new(false),
             media_allowed: AtomicBool::new(true),
+            #[cfg(target_os = "macos")]
+            control_ready: AtomicBool::new(false),
             recover: AtomicBool::new(false),
             stopped: AtomicBool::new(false),
             frames: ArrayQueue::new(10),
@@ -212,6 +216,21 @@ impl Audio {
             self.invalidate();
         }
     }
+    // macOS loopback also owns an SCStream. A surviving file channel alone
+    // must never keep that system sharing session alive.
+    #[cfg(target_os = "macos")]
+    pub fn set_control_ready(&self, ready: bool) {
+        if self.0.control_ready.swap(ready, Ordering::AcqRel) != ready {
+            self.invalidate();
+        }
+    }
+    fn capture_wanted(&self) -> bool {
+        #[cfg(target_os = "macos")]
+        if !self.0.control_ready.load(Ordering::Acquire) {
+            return false;
+        }
+        self.allowed() && self.0.connected.load(Ordering::Acquire)
+    }
     pub fn allowed(&self) -> bool {
         self.0.media_allowed.load(Ordering::Acquire)
             && self.0.lease.requested()
@@ -303,7 +322,7 @@ impl Audio {
                 }
                 selected_device = selected;
             }
-            let wanted = self.allowed() && self.0.connected.load(Ordering::Acquire);
+            let wanted = self.capture_wanted();
             let next = self.0.generation.load(Ordering::Acquire);
             if (!wanted && (stream.is_some() || devices.is_some() || endpoint.is_some()))
                 || next != generation
@@ -443,8 +462,7 @@ impl Source for Audio {
     fn current(&self, generation: u64) -> bool {
         self.0.active.load(Ordering::Acquire)
             && self.0.generation.load(Ordering::Acquire) == generation
-            && self.0.connected.load(Ordering::Acquire)
-            && self.allowed()
+            && self.capture_wanted()
     }
     fn stopped(&self) -> &AtomicBool {
         &self.0.stopped

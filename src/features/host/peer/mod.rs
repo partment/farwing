@@ -62,6 +62,10 @@ struct Published {
     screen: capture::Screen,
     capturing: bool,
     visible: bool,
+    #[cfg(target_os = "macos")]
+    console: capture::Console,
+    #[cfg(target_os = "macos")]
+    awaiting_frame: Option<i64>,
     quality: i32,
     fps: u32,
     format: super::format::Format,
@@ -69,6 +73,17 @@ struct Published {
     encoder: Option<super::format::Backend>,
     capture: String,
 }
+#[cfg(target_os = "macos")]
+impl Published {
+    fn frame_sent(&mut self, timestamp: i64) -> bool {
+        if self.visible && self.awaiting_frame.is_some_and(|first| timestamp >= first) {
+            self.awaiting_frame = None;
+            return true;
+        }
+        false
+    }
+}
+
 #[derive(Clone, Default)]
 pub(super) struct ReportRoutes {
     pub(super) text: Option<std::sync::Weak<RTCDataChannel>>,
@@ -474,39 +489,44 @@ impl Peer {
             cancel.clone(),
             connected.clone(),
             input_policy,
-            move || super::input::Geometry {
-                current: input_reports.current.load(Ordering::Acquire),
-                screens: {
-                    // A compositor resolves an absolute pointer position in its
-                    // own layout, which the display server's rectangles are not.
-                    // Only a snapshot is read here: this runs under the input gate.
-                    let layout = crate::platform::display::compositor_layout();
-                    lock(&input_reports.catalog)
-                        .iter()
-                        .map(|s| super::input::Screen {
-                            id: s.screen.id,
-                            left: s.screen.left,
-                            top: s.screen.top,
-                            width: s.screen.width,
-                            height: s.screen.height,
-                            logical: layout
-                                .as_ref()
-                                .and_then(|layout| layout.output(&s.screen.device_name))
-                                .and_then(|output| {
-                                    Some(super::input::Rect {
-                                        left: output.left,
-                                        top: output.top,
-                                        right: output
-                                            .left
-                                            .checked_add(i32::try_from(output.width).ok()?)?,
-                                        bottom: output
-                                            .top
-                                            .checked_add(i32::try_from(output.height).ok()?)?,
-                                    })
-                                }),
-                        })
-                        .collect()
-                },
+            move || {
+                let current = input_reports.current.load(Ordering::Acquire);
+                super::input::Geometry {
+                    current,
+                    #[cfg(target_os = "macos")]
+                    console: input_reports.input_console(current),
+                    screens: {
+                        // A compositor resolves an absolute pointer position in its
+                        // own layout, which the display server's rectangles are not.
+                        // Only a snapshot is read here: this runs under the input gate.
+                        let layout = crate::platform::display::compositor_layout();
+                        lock(&input_reports.catalog)
+                            .iter()
+                            .map(|s| super::input::Screen {
+                                id: s.screen.id,
+                                left: s.screen.left,
+                                top: s.screen.top,
+                                width: s.screen.width,
+                                height: s.screen.height,
+                                logical: layout
+                                    .as_ref()
+                                    .and_then(|layout| layout.output(&s.screen.device_name))
+                                    .and_then(|output| {
+                                        Some(super::input::Rect {
+                                            left: output.left,
+                                            top: output.top,
+                                            right: output
+                                                .left
+                                                .checked_add(i32::try_from(output.width).ok()?)?,
+                                            bottom: output
+                                                .top
+                                                .checked_add(i32::try_from(output.height).ok()?)?,
+                                        })
+                                    }),
+                            })
+                            .collect()
+                    },
+                }
             },
         )?;
         if input_sync {

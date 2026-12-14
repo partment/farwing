@@ -20,6 +20,19 @@ impl StreamControlHandle {
             self.set_viewing_enabled(true);
             self.ensure_video_tracks_registered().await?;
         }
+        self.media_action(if enabled { 8 } else { 7 }).await?;
+        if enabled {
+            self.set_viewing_enabled(true);
+        }
+        Ok(())
+    }
+
+    /// End both media sources while an attachment still needs the data channels.
+    pub(crate) async fn quit_capture(&self) -> Result<()> {
+        self.media_action(21).await
+    }
+
+    async fn media_action(&self, action: i32) -> Result<()> {
         let (complete, done) = tokio::sync::oneshot::channel();
         {
             let mut state = lock(&self.shared);
@@ -36,8 +49,22 @@ impl StreamControlHandle {
                     payload: encode_envelope(
                         sequence,
                         PbPayload::SimpleAction(PbSimpleAction {
-                            action: if enabled { 8 } else { 7 },
-                            args: serde_json::json!({"screen_id":-1}).to_string(),
+                            action,
+                            args: match action {
+                                21 => String::new(),
+                                // Signal an explicit return to audio after a shared
+                                // viewer quit. Legacy peers keep their existing wire format.
+                                7 if state.peer_clipboard_reports_ready
+                                    || state
+                                        .capability
+                                        .as_ref()
+                                        .is_some_and(|c| c.openuuyc_host) =>
+                                {
+                                    serde_json::json!({"screen_id":-1,"audio_only":true})
+                                        .to_string()
+                                }
+                                _ => serde_json::json!({"screen_id":-1}).to_string(),
+                            },
                             params: None,
                         }),
                     ),
@@ -51,9 +78,6 @@ impl StreamControlHandle {
             .map_err(|_| anyhow!("画面切换请求发送超时"))?
             .map_err(|_| anyhow!("媒体连接已关闭"))?
             .map_err(anyhow::Error::msg)?;
-        if enabled {
-            self.set_viewing_enabled(true);
-        }
         Ok(())
     }
     pub(crate) async fn wait_media_control(&self) -> Result<()> {
@@ -265,4 +289,55 @@ impl StreamControlHandle {
             state.track_registration_error = Some("视频轨道注册发送失败".into());
         }
     }
+}
+
+#[cfg(test)]
+#[tokio::test]
+async fn closing_viewer_stops_both_sources_but_listening_only_stops_video() -> Result<()> {
+    use crate::diagnostics::performance::PerformanceMonitor;
+    use crate::media::{ConnectionMediaOptions, LocalDisplayInfo};
+    let profile = ConnectionMediaOptions::default().resolve(LocalDisplayInfo::FALLBACK)?;
+    let (handle, mut outgoing, _) =
+        StreamControlHandle::new(profile, PerformanceMonitor::new("shared"));
+    {
+        let mut s = lock(&handle.shared);
+        s.control_channel_open = true;
+        s.text_channel_open = true;
+        s.pb_connected = true;
+        s.peer_capture_setting = 4;
+        s.peer_clipboard_reports_ready = true;
+    }
+    let close = handle.quit_capture();
+    let receive = async {
+        let sent = outgoing.recv().await.unwrap();
+        let Some(PbPayload::SimpleAction(request)) =
+            PbControlMessage::decode(sent.payload.as_slice())
+                .unwrap()
+                .payload
+        else {
+            panic!("missing quit")
+        };
+        assert_eq!(request.action, 21);
+        sent.completion.unwrap().send(Ok(())).unwrap();
+    };
+    let (result, _) = tokio::join!(close, receive);
+    result?;
+    let listen = handle.set_video_enabled(false);
+    let receive = async {
+        let sent = outgoing.recv().await.unwrap();
+        let Some(PbPayload::SimpleAction(request)) =
+            PbControlMessage::decode(sent.payload.as_slice())
+                .unwrap()
+                .payload
+        else {
+            panic!("missing audio intent")
+        };
+        assert_eq!(request.action, 7);
+        let args: serde_json::Value = serde_json::from_str(&request.args).unwrap();
+        assert_eq!(args["audio_only"], true);
+        assert_eq!(args["screen_id"], -1);
+        sent.completion.unwrap().send(Ok(())).unwrap();
+    };
+    let (result, _) = tokio::join!(listen, receive);
+    result
 }

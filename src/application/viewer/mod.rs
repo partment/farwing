@@ -38,15 +38,18 @@ pub(crate) use window_mode::ViewerWindowMode;
 #[cfg(windows)]
 mod windows_cursor;
 
-#[cfg(not(windows))]
-mod linux_drag;
 #[cfg(target_os = "linux")]
+mod linux_drag;
+#[cfg(not(windows))]
 mod linux_gamepad;
 #[cfg(not(windows))]
 pub(crate) mod linux_keyboard;
-#[cfg(not(windows))]
+#[cfg(target_os = "linux")]
 mod linux_keyboard_grab;
-#[cfg(not(windows))]
+#[cfg(target_os = "macos")]
+#[path = "macos_shortcuts.rs"]
+mod linux_shortcuts;
+#[cfg(target_os = "linux")]
 mod linux_shortcuts;
 #[cfg(windows)]
 mod windows_keyboard;
