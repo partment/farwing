@@ -36,30 +36,30 @@ impl DeviceCenterApp {
         let response = egui::Modal::new(egui::Id::new("device-power-confirmation"))
             .frame(dialog_frame()).show(ctx, |ui| {
                 ui.set_width(450.0_f32.min(ctx.content_rect().width() - 60.0));
-                cancel = crate::ui::controls::dialog_header(ui, &format!("{}这台设备？", confirm.action.label()), crate::ui::controls::DialogIcon::Warning, true);
+                cancel = crate::ui::controls::dialog_header(ui, &format!("{}這台裝置？", confirm.action.label()), crate::ui::controls::DialogIcon::Warning, true);
                 ui.add(egui::Label::new(RichText::new(display_alias(&confirm.device)).strong()).wrap());
                 ui.label(RichText::new(&confirm.device.device_id).monospace().color(MUTED));
                 ui.label(format!("{} · {}", confirm.device.platform_label(), confirm.device.status_label()));
                 ui.add_space(12.0);
                 match confirm.action {
-                    PowerAction::Wake => { ui.label("发送远程唤醒请求，随后等待设备上线。需要远端已配置网络唤醒。"); }
+                    PowerAction::Wake => { ui.label("傳送遠端喚醒請求，隨後等待裝置上線。需要遠端已設定網路喚醒。"); }
                     PowerAction::Shutdown | PowerAction::Reboot => {
-                        ui.colored_label(AMBER, "请确保已保存远端工作；未保存的应用可能被强制关闭，所有远控连接将断开。");
+                        ui.colored_label(AMBER, "請確保已儲存遠端工作。應用程式可能會強制關閉，所有遠端連線都會中斷。");
                         if confirm.device.participant_count() > 0 {
-                            ui.label(format!("设备当前有 {} 个远控参与者。", confirm.device.participant_count()));
+                            ui.label(format!("裝置目前有 {} 個遠端使用者。", confirm.device.participant_count()));
                         }
                         if self.viewer_for_device(&confirm.device.device_id).is_some() {
-                            ui.label("本程序会先结束当前观看并释放控制按键，再发送电源请求。");
+                            ui.label("本程式會先結束目前觀看並釋放控制按鍵，再傳送電源請求。");
                         }
                     }
                 }
                 if confirm.action == PowerAction::Reboot {
                     ui.add_space(10.0);
-                    ui.checkbox(&mut confirm.auto_connect, "上线后自动连接");
-                    ui.label(RichText::new("观察到设备离线后重新上线，自动发起远程连接。").small().color(MUTED));
+                    ui.checkbox(&mut confirm.auto_connect, "上線後自動連線");
+                    ui.label(RichText::new("觀察到裝置離線後重新上線，自動發起遠端連線。").small().color(MUTED));
                 }
                 if let Some(issue) = &issue { ui.colored_label(AMBER, issue.to_string()); }
-                let (accept, dismiss) = crate::ui::controls::dialog_actions(ui, Some(crate::ui::controls::DialogAction::new(&format!("确认{}", confirm.action.label())).enabled(issue.is_none()).danger(confirm.action != PowerAction::Wake)), Some("取消"));
+                let (accept, dismiss) = crate::ui::controls::dialog_actions(ui, Some(crate::ui::controls::DialogAction::new(&format!("確認{}", confirm.action.label())).enabled(issue.is_none()).danger(confirm.action != PowerAction::Wake)), Some("取消"));
                 commit = accept;
                 cancel |= dismiss;
             });
@@ -96,7 +96,7 @@ impl DeviceCenterApp {
             if crate::ui::controls::observe_notice_action(
                 ui.ctx(),
                 ("device-power-result", id),
-                "设备电源操作",
+                "裝置電源操作",
                 if progress.waiting {
                     crate::ui::controls::DialogIcon::Waiting
                 } else {

@@ -70,7 +70,7 @@ impl ActivePresence {
                 _ = ended.cancelled() => {
                     task_cancel.cancel();
                     if let Err(error) = client.clear_saved_generation() {
-                        let _ = events.send(PresenceEvent::Warning(format!("清理旧账号凭据失败：{error:#}")));
+                        let _ = events.send(PresenceEvent::Warning(format!("清理舊帳號認證資料失敗：{error:#}")));
                     }
                     let _ = events.send(PresenceEvent::AccountEnded);
                     run.await
@@ -158,7 +158,7 @@ async fn run_presence(
                     Duration::from_millis(500)
                 };
                 let _ = events.send(PresenceEvent::Warning(format!(
-                    "在线房间请求失败：{error:#}；{} ms 后重试",
+                    "上線房間請求失敗：{error:#}。{} ms 後再試一次",
                     delay.as_millis()
                 )));
                 tokio::select! { _ = task_cancel.cancelled() => return Ok(()), _ = tokio::time::sleep(delay) => {} }
@@ -259,7 +259,7 @@ async fn run_presence(
         initial_requests = 0;
         if let Err(error) = result {
             let _ = events.send(PresenceEvent::Warning(format!(
-                "在线房间失联：{error:#}；{} 秒后重建",
+                "上線房間失聯：{error:#}。{} 秒後重建",
                 delay.as_secs()
             )));
         }
@@ -351,7 +351,7 @@ async fn run_remote(
                 },
             };
             if let Err(e) = resident::request(action).await {
-                let _ = events.send(PresenceEvent::Warning(format!("后台操作失败：{e:#}")));
+                let _ = events.send(PresenceEvent::Warning(format!("背景操作失敗：{e:#}")));
             }
         }
         match resident::request(Request::Snapshot {

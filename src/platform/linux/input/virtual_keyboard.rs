@@ -105,10 +105,10 @@ fn keymap_fd(bytes: &[u8]) -> Result<std::os::fd::OwnedFd> {
     use std::os::fd::FromRawFd;
     let name = c"openuuyc-vk";
     let raw = unsafe { libc::memfd_create(name.as_ptr(), 0) };
-    anyhow::ensure!(raw >= 0, "创建 keymap 内存文件失败");
+    anyhow::ensure!(raw >= 0, "建立 keymap 記憶體檔案失敗");
     let mut file = unsafe { std::fs::File::from_raw_fd(raw) };
     use std::io::Write as _;
-    file.write_all(bytes).context("写入 keymap 失败")?;
+    file.write_all(bytes).context("寫入 keymap 失敗")?;
     Ok(std::os::fd::OwnedFd::from(file))
 }
 
@@ -116,18 +116,18 @@ impl Keyboard {
     /// Binds the manager up front: a desktop without the protocol is reported
     /// once at startup rather than on the first keystroke.
     pub(super) fn connect() -> Result<Self> {
-        let connection = Connection::connect_to_env().context("连接 Wayland 失败")?;
+        let connection = Connection::connect_to_env().context("連線 Wayland 失敗")?;
         let (globals, queue): (GlobalList, EventQueue<State>) =
-            registry_queue_init(&connection).context("枚举 Wayland 全局对象失败")?;
+            registry_queue_init(&connection).context("枚舉 Wayland 全域物件失敗")?;
         {
             let qh = queue.handle();
             let _manager: manager::ZwpVirtualKeyboardManagerV1 = globals
                 .bind(&qh, 1..=1, ())
-                .context("桌面没有提供 zwp_virtual_keyboard_manager_v1")?;
+                .context("桌面沒有提供 zwp_virtual_keyboard_manager_v1")?;
             let _seat: wl_seat::WlSeat =
-                globals.bind(&qh, 1..=8, ()).context("没有 Wayland seat")?;
+                globals.bind(&qh, 1..=8, ()).context("沒有 Wayland seat")?;
         }
-        queue.flush().context("提交虚拟键盘请求失败")?;
+        queue.flush().context("提交虛擬鍵盤請求失敗")?;
         Ok(Self {
             connection,
             globals,
@@ -154,11 +154,11 @@ impl Keyboard {
         let manager: manager::ZwpVirtualKeyboardManagerV1 = self
             .globals
             .bind(&qh, 1..=1, ())
-            .context("桌面没有提供 zwp_virtual_keyboard_manager_v1")?;
+            .context("桌面沒有提供 zwp_virtual_keyboard_manager_v1")?;
         let seat: wl_seat::WlSeat = self
             .globals
             .bind(&qh, 1..=8, ())
-            .context("没有 Wayland seat")?;
+            .context("沒有 Wayland seat")?;
         let keyboard = manager.create_virtual_keyboard(&seat, &qh, ());
         // The keymap goes first and has to be in effect before any key is
         // sent, or the compositor reports NO_KEYMAP. xkbcommon wants the
@@ -169,7 +169,7 @@ impl Keyboard {
         keyboard.keymap(1, fd.as_fd(), bytes.len() as u32);
         self.queue
             .roundtrip(&mut State)
-            .context("等待虚拟键盘 keymap 生效失败")?;
+            .context("等待虛擬鍵盤 keymap 生效失敗")?;
         // Whatever modifiers a previous device left behind do not apply here.
         keyboard.modifiers(0, 0, 0, 0);
         let _ = self.queue.roundtrip(&mut State);
@@ -217,12 +217,12 @@ mod tests {
     #[test]
     fn the_keymap_binds_every_distinct_character() {
         let (keymap, bound) = keymap_for("中文abc中");
-        assert_eq!(bound, 5, "中、文、a、b、c 各占一个键，重复的中不再占");
+        assert_eq!(bound, 5, "中、文、a、b、c 各佔一個鍵，重複的中不再佔");
         let first = FIRST_CODE as usize + KEYCODE_OFFSET as usize;
         assert!(keymap.contains(&format!("minimum = {first};")));
         assert!(keymap.contains(&format!("maximum = {};", first + 4)));
         // 中文在 keymap 里是 Unicode keysym（0x01000000 | codepoint）。
         assert!(keymap.contains(&format!("0x{:08x}", 0x0100_0000 | '中' as u32)));
-        assert!(keymap.contains("0x00000061"), "a 用自己的码点");
+        assert!(keymap.contains("0x00000061"), "a 用自己的碼點");
     }
 }

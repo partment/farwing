@@ -51,11 +51,11 @@ pub(crate) fn performance_header(ui: &mut egui::Ui) {
     ui.painter().text(
         rect.left_center(),
         Align2::LEFT_CENTER,
-        "指标",
+        "指標",
         font.clone(),
         MUTED,
     );
-    for (x, label) in columns.into_iter().zip(["当前", "均值", "峰值"]) {
+    for (x, label) in columns.into_iter().zip(["目前", "均值", "峰值"]) {
         ui.painter().text(
             pos2(x, rect.center().y),
             Align2::RIGHT_CENTER,
@@ -67,7 +67,7 @@ pub(crate) fn performance_header(ui: &mut egui::Ui) {
     ui.painter().text(
         pos2(plot.right(), rect.center().y),
         Align2::RIGHT_CENTER,
-        "30 秒趋势",
+        "30 秒趨勢",
         font,
         MUTED,
     );
@@ -75,7 +75,7 @@ pub(crate) fn performance_header(ui: &mut egui::Ui) {
         [rect.left_bottom(), rect.right_bottom()],
         Stroke::new(1.0, LINE),
     );
-    response.on_hover_text("均值与峰值来自近 30 秒的可见采样，不是逐帧统计。每行趋势独立刻度，下沿为 0；悬停可查看读数与刻度。");
+    response.on_hover_text("均值與峰值來自近 30 秒的可見取樣，不是逐影格統計。每行趨勢獨立刻度，下沿為 0。懸停可查看讀數與刻度。");
 }
 
 pub(crate) struct PerformanceTrace<'a> {
@@ -203,7 +203,7 @@ pub(crate) fn performance_trace(ui: &mut egui::Ui, now: f64, trace: PerformanceT
                 trace.unit
             ));
         }
-        ui.label(format!("纵轴 0–{top:.2} {}", trace.unit));
+        ui.label(format!("縱軸 0–{top:.2} {}", trace.unit));
         ui.label(trace.hint);
     });
 }

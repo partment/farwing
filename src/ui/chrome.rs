@@ -97,7 +97,7 @@ pub(crate) fn window_title_bar(
 ///
 /// 目前只有 Linux 的播放器用它：Windows 播放器整条 caption 都是自己画的
 /// （`windows_presenter/chrome.rs`），不经过 [`window_title_bar`]。
-#[cfg_attr(windows, allow(dead_code, reason = "Windows 播放器自己画 caption"))]
+#[cfg_attr(windows, allow(dead_code, reason = "Windows 播放器自己畫 caption"))]
 pub(crate) fn window_title_bar_with_identity(
     ui: &mut egui::Ui,
     window: &Window,
@@ -368,7 +368,7 @@ fn window_buttons_impl(ui: &mut egui::Ui, window: &Window, tooltips: bool) -> bo
             if !tooltips {
                 ""
             } else if expanded {
-                "还原"
+                "還原"
             } else {
                 "最大化"
             },
@@ -391,7 +391,7 @@ fn window_buttons_impl(ui: &mut egui::Ui, window: &Window, tooltips: bool) -> bo
         ui,
         TitleIcon::Close,
         false,
-        if tooltips { "关闭" } else { "" },
+        if tooltips { "關閉" } else { "" },
     )
     .clicked()
 }

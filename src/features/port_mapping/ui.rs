@@ -16,7 +16,7 @@ pub(crate) fn open(
     let runtime = tokio::runtime::Handle::current();
     let key = format!("ports:{}:{}", client.device_id(), device.device_id);
     let viewport = egui::ViewportBuilder::default()
-        .with_title(format!("OpenUUYC · {} · 端口转发", device.alias))
+        .with_title(format!("OpenUUYC · {} · 連接埠轉送", device.alias))
         .with_icon(crate::ui::branding::icon(false))
         .with_inner_size(theme::MAPPING_WINDOW_SIZE)
         .with_min_inner_size(theme::MAPPING_WINDOW_MIN);
@@ -116,14 +116,14 @@ impl Form {
                 .local_addr
                 .trim()
                 .parse()
-                .context("请输入有效的本机监听地址（IPv4 或 IPv6）")?,
-            local_port: self.local.trim().parse().context("本地端口应为 1–65535")?,
+                .context("請輸入有效的本機監聽位址（IPv4 或 IPv6）")?,
+            local_port: self.local.trim().parse().context("本機連接埠應為 1–65535")?,
             target: self
                 .target
                 .trim()
                 .parse()
-                .context("请输入有效的 IPv4 或 IPv6 地址")?,
-            remote_port: self.remote.trim().parse().context("目标端口应为 1–65535")?,
+                .context("請輸入有效的 IPv4 或 IPv6 位址")?,
+            remote_port: self.remote.trim().parse().context("目標連接埠應為 1–65535")?,
             enabled: self.enabled,
             protocol: self.protocol,
         };
@@ -166,7 +166,7 @@ impl Editor {
                 vec2(left, 32.0),
                 egui::Layout::left_to_right(egui::Align::Center),
                 |ui| {
-                    ui.label(RichText::new("端口转发").size(theme::DIALOG_TITLE).strong());
+                    ui.label(RichText::new("連接埠轉送").size(theme::DIALOG_TITLE).strong());
                     ui.add_space(8.0);
                     ui.add(egui::Label::new(RichText::new(alias).color(theme::MUTED)).truncate())
                         .on_hover_text(alias);
@@ -175,48 +175,48 @@ impl Editor {
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 let mut enabled = snapshot.enabled;
                 if controls::switch(ui, &mut enabled)
-                    .on_hover_text("启停此设备的全部端口转发")
+                    .on_hover_text("啟停這台裝置的全部連接埠轉送")
                     .changed()
                 {
                     handle.set_enabled(enabled);
                 }
                 ui.add_space(4.0);
                 let (label, color) = if !snapshot.enabled {
-                    ("服务已关闭", theme::MUTED)
+                    ("服務已關閉", theme::MUTED)
                 } else if snapshot.busy {
-                    ("连接中…", theme::MUTED)
+                    ("連線中…", theme::MUTED)
                 } else if snapshot.takeover.is_some() {
-                    ("等待确认", theme::MUTED)
+                    ("等待確認", theme::MUTED)
                 } else if snapshot.connected {
-                    ("服务运行中", theme::GREEN)
+                    ("服務執行中", theme::GREEN)
                 } else {
-                    ("连接失败", theme::RED)
+                    ("連線失敗", theme::RED)
                 };
                 ui.label(RichText::new(label).size(theme::COMPACT_TEXT).color(color));
             });
         });
         ui.label(
             RichText::new(if snapshot.enabled {
-                "关闭此窗口后，转发服务仍保持运行"
+                "關閉此視窗後，轉送服務仍保持執行"
             } else {
-                "开启服务后使用下方规则，重启客户端后默认关闭"
+                "開啟服務後使用下方規則，重新啟動用戶端後預設關閉"
             })
             .size(theme::SMALL)
             .color(theme::MUTED),
         );
         ui.add_space(20.0);
         ui.horizontal(|ui| {
-            ui.label(RichText::new("转发规则").strong());
+            ui.label(RichText::new("轉送規則").strong());
             ui.label(RichText::new(snapshot.rules.len().to_string()).color(theme::MUTED));
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 if snapshot.enabled
                     && !snapshot.busy
                     && !snapshot.connected
-                    && ui.add(controls::quiet_button("重新连接")).clicked()
+                    && ui.add(controls::quiet_button("重新連線")).clicked()
                 {
                     self.submit(handle, Command::Retry);
                 }
-                if !snapshot.rules.is_empty() && ui.add(controls::primary("添加规则")).clicked()
+                if !snapshot.rules.is_empty() && ui.add(controls::primary("新增規則")).clicked()
                 {
                     self.begin_add();
                 }
@@ -225,7 +225,7 @@ impl Editor {
         crate::ui::controls::observe_notice(
             ui.ctx(),
             "mapping-service",
-            "端口转发",
+            "連接埠轉送",
             crate::ui::controls::DialogIcon::Error,
             snapshot.error.as_deref(),
         );
@@ -233,7 +233,7 @@ impl Editor {
             crate::ui::controls::notice(
                 ui.ctx(),
                 "mapping-operation",
-                "端口转发",
+                "連接埠轉送",
                 crate::ui::controls::DialogIcon::Error,
                 error,
             );
@@ -268,19 +268,19 @@ impl Editor {
                                         std::net::SocketAddr::new(rule.target, rule.remote_port)
                                     );
                                     let (label, color) = if !snapshot.enabled {
-                                        ("服务关闭".into(), theme::MUTED)
+                                        ("服務關閉".into(), theme::MUTED)
                                     } else if !rule.enabled {
                                         ("已停用".into(), theme::MUTED)
                                     } else if status.error.is_some() && !status.listening {
-                                        ("监听异常".into(), theme::RED)
+                                        ("監聽異常".into(), theme::RED)
                                     } else if !status.listening {
-                                        ("等待连接".into(), theme::MUTED)
+                                        ("等待連線".into(), theme::MUTED)
                                     } else if rule.protocol == super::Protocol::Udp {
                                         (
                                             if status.error.is_some() {
-                                                "UDP 转发异常"
+                                                "UDP 轉送異常"
                                             } else {
-                                                "UDP 监听中"
+                                                "UDP 監聽中"
                                             }
                                             .into(),
                                             if status.error.is_some() {
@@ -292,13 +292,13 @@ impl Editor {
                                     } else {
                                         match &status.probe {
                                             super::ProbeStatus::Unknown => {
-                                                ("等待探测".into(), theme::MUTED)
+                                                ("等待探測".into(), theme::MUTED)
                                             }
                                             super::ProbeStatus::Reachable { millis, .. } => {
                                                 (format!("TCP {:.0} ms", millis), theme::GREEN)
                                             }
                                             super::ProbeStatus::Unreachable(_) => {
-                                                ("TCP 不可达".into(), theme::RED)
+                                                ("TCP 不可達".into(), theme::RED)
                                             }
                                         }
                                     };
@@ -333,20 +333,20 @@ impl Editor {
                                         )
                                     });
                                     let detail = if status.listening {
-                                        format!("{} 个连接", status.connections)
+                                        format!("{} 個連線", status.connections)
                                     } else {
                                         String::new()
                                     };
                                     let hint = if rule.protocol == super::Protocol::Udp {
                                         status.error.as_deref().unwrap_or(
-                                            "UDP 仅在本地收到数据报后连接目标，不进行 TCP 探测",
+                                            "UDP 僅在本機收到封包後連線目標，不進行 TCP 探測",
                                         )
                                     } else {
                                         match &status.probe {
                                             super::ProbeStatus::Unreachable(error) => {
                                                 error.as_str()
                                             }
-                                            _ => "经 UU 链路确认远端 TCP 建连；每 30 秒探测一次",
+                                            _ => "經 UU 連線確認遠端 TCP 建連。每 30 秒探測一次",
                                         }
                                     };
                                     let speed = if !snapshot.enabled || !rule.enabled {
@@ -401,7 +401,7 @@ impl Editor {
                                     crate::ui::controls::observe_notice(
                                         ui.ctx(),
                                         ("mapping-rule", rule.id),
-                                        "转发规则异常",
+                                        "轉送規則異常",
                                         crate::ui::controls::DialogIcon::Error,
                                         status.error.as_deref(),
                                     );
@@ -413,7 +413,7 @@ impl Editor {
         ui.add_space(10.0);
         ui.horizontal(|ui| {
             ui.label(
-                RichText::new("端口转发")
+                RichText::new("連接埠轉送")
                     .size(theme::SMALL)
                     .color(theme::MUTED),
             );
@@ -451,16 +451,16 @@ impl Editor {
                     cancel = crate::ui::controls::dialog_header(
                         ui,
                         if form.new {
-                            "添加规则"
+                            "新增規則"
                         } else {
-                            "编辑规则"
+                            "編輯規則"
                         },
                         crate::ui::controls::DialogIcon::Edit,
                         true,
                     );
-                    field(ui, "规则名称", &mut form.name, "例如：开发服务");
+                    field(ui, "規則名稱", &mut form.name, "例如：開發服務");
                     ui.horizontal(|ui| {
-                        ui.label("协议");
+                        ui.label("通訊協定");
                         egui::ComboBox::from_id_salt("mapping-protocol")
                             .selected_text(form.protocol.label())
                             .show_ui(ui, |ui| {
@@ -478,7 +478,7 @@ impl Editor {
                     });
                     if form.protocol == super::Protocol::Udp {
                         ui.label(
-                            RichText::new("UDP 需要两端 OpenUUYC；弱网下可靠传输可能增加等待。")
+                            RichText::new("UDP 需要兩端 OpenUUYC。弱網下可靠傳輸可能增加等待。")
                                 .color(theme::MUTED),
                         );
                     }
@@ -491,16 +491,16 @@ impl Editor {
                             .show(&mut columns[0], |ui| {
                                 ui.set_width(ui.available_width());
                                 ui.set_min_height(theme::MAPPING_ENDPOINT_HEIGHT);
-                                ui.label(RichText::new("本机").strong());
+                                ui.label(RichText::new("本機").strong());
                                 ui.label(
-                                    RichText::new("提供访问入口")
+                                    RichText::new("提供存取入口")
                                         .size(theme::COMPACT_TEXT)
                                         .color(theme::MUTED),
                                 );
                                 ui.add_space(12.0);
-                                field(ui, "监听地址", &mut form.local_addr, "127.0.0.1");
+                                field(ui, "監聽位址", &mut form.local_addr, "127.0.0.1");
                                 ui.add_space(10.0);
-                                field(ui, "本地端口", &mut form.local, "例如：8080");
+                                field(ui, "本機連接埠", &mut form.local, "例如：8080");
                             });
                         egui::Frame::new()
                             .fill(theme::SIDEBAR)
@@ -509,16 +509,16 @@ impl Editor {
                             .show(&mut columns[1], |ui| {
                                 ui.set_width(ui.available_width());
                                 ui.set_min_height(theme::MAPPING_ENDPOINT_HEIGHT);
-                                ui.label(RichText::new("目标服务").strong());
+                                ui.label(RichText::new("目標服務").strong());
                                 ui.label(
-                                    RichText::new("由被控设备访问")
+                                    RichText::new("由被控裝置存取")
                                         .size(theme::COMPACT_TEXT)
                                         .color(theme::MUTED),
                                 );
                                 ui.add_space(12.0);
-                                field(ui, "目标 IP", &mut form.target, "127.0.0.1");
+                                field(ui, "目標 IP", &mut form.target, "127.0.0.1");
                                 ui.add_space(10.0);
-                                field(ui, "目标端口", &mut form.remote, "例如：8000");
+                                field(ui, "目標連接埠", &mut form.remote, "例如：8000");
                             });
                     });
                     ui.add_space(12.0);
@@ -526,7 +526,7 @@ impl Editor {
                         crate::ui::controls::notice(
                             ui.ctx(),
                             "mapping-operation",
-                            "端口转发",
+                            "連接埠轉送",
                             crate::ui::controls::DialogIcon::Error,
                             error,
                         );
@@ -534,9 +534,9 @@ impl Editor {
                     let (accept, dismiss) = crate::ui::controls::dialog_actions(
                         ui,
                         Some(crate::ui::controls::DialogAction::new(if form.new {
-                            "添加规则"
+                            "新增規則"
                         } else {
-                            "保存更改"
+                            "儲存更改"
                         })),
                         Some("取消"),
                     );
@@ -566,14 +566,14 @@ impl Editor {
                     ui.set_width(theme::MAPPING_DIALOG_WIDTH);
                     cancel = crate::ui::controls::dialog_header(
                         ui,
-                        "删除转发规则？",
+                        "刪除轉送規則？",
                         crate::ui::controls::DialogIcon::Warning,
                         true,
                     );
-                    ui.label(format!("将删除“{}”，并关闭它的现有连接。", rule.name));
+                    ui.label(format!("將刪除「{}」，並關閉它的現有連線。", rule.name));
                     let (accept, dismiss) = crate::ui::controls::dialog_actions(
                         ui,
-                        Some(crate::ui::controls::DialogAction::new("删除").danger(true)),
+                        Some(crate::ui::controls::DialogAction::new("刪除").danger(true)),
                         Some("取消"),
                     );
                     confirm = accept;

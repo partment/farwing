@@ -46,14 +46,14 @@ pub(super) fn read() -> LocalSnapshot {
     match collect() {
         Ok(snapshot) => snapshot,
         Err(error) => {
-            tracing::debug!(error = format!("{error:#}"), "读取 X11 剪贴板失败");
+            tracing::debug!(error = format!("{error:#}"), "讀取 X11 剪貼簿失敗");
             LocalSnapshot::default()
         }
     }
 }
 
 fn collect() -> Result<LocalSnapshot> {
-    let (connection, screen) = x11rb::connect(None).context("连接 X11 失败")?;
+    let (connection, screen) = x11rb::connect(None).context("連線 X11 失敗")?;
     let root = connection.setup().roots[screen].root;
     let atoms = Atoms::intern(&connection)?;
     // 没人持有就没什么可读的：只有 Wayland 那侧有东西时就是这种情况。
@@ -65,7 +65,7 @@ fn collect() -> Result<LocalSnapshot> {
     {
         return Ok(LocalSnapshot::default());
     }
-    let window = connection.generate_id().context("分配 X11 窗口失败")?;
+    let window = connection.generate_id().context("設定 X11 視窗失敗")?;
     connection
         .create_window(
             x11rb::COPY_DEPTH_FROM_PARENT,
@@ -81,7 +81,7 @@ fn collect() -> Result<LocalSnapshot> {
             &CreateWindowAux::new().event_mask(EventMask::PROPERTY_CHANGE),
         )?
         .check()
-        .context("创建剪贴板读取窗口失败")?;
+        .context("建立剪貼簿讀取視窗失敗")?;
 
     let offered = offered(&connection, window, &atoms)?;
     // 文件优先，和 Wayland 那侧一致：复制文件的程序通常也把文件名当文本提供，
@@ -117,7 +117,7 @@ fn collect() -> Result<LocalSnapshot> {
         && let Some(data) = fetch(&connection, window, &atoms, atoms.png)?
     {
         let image = image::load_from_memory_with_format(&data, image::ImageFormat::Png)
-            .context("解析 PNG 失败")?
+            .context("解析 PNG 失敗")?
             .to_rgba8();
         return Ok(LocalSnapshot {
             image: Some(super::native::rgba_to_dib(
@@ -139,7 +139,7 @@ fn offered(connection: &impl Connection, window: u32, atoms: &Atoms) -> Result<V
     let reply = connection
         .get_property(false, window, reply, AtomEnum::ATOM, 0, 512)?
         .reply()
-        .context("读取 TARGETS 失败")?;
+        .context("讀取 TARGETS 失敗")?;
     Ok(reply
         .value32()
         .map(|values| values.collect())
@@ -160,12 +160,12 @@ fn fetch(
     let reply = connection
         .get_property(false, window, property, AtomEnum::ANY, 0, 0)?
         .reply()
-        .context("读取剪贴板属性失败")?;
+        .context("讀取剪貼簿屬性失敗")?;
     if reply.type_ != atoms.incr {
         let reply = connection
             .get_property(true, window, property, AtomEnum::ANY, 0, MAX as u32 / 4)?
             .reply()
-            .context("读取剪贴板属性失败")?;
+            .context("讀取剪貼簿屬性失敗")?;
         return Ok(Some(reply.value));
     }
     // INCR：对端每写好一段就删掉属性再设一次，我们每见到一次新值读一段，
@@ -177,7 +177,7 @@ fn fetch(
     connection
         .delete_property(window, property)?
         .check()
-        .context("开始分段读取剪贴板失败")?;
+        .context("開始分段讀取剪貼簿失敗")?;
     // `WAIT` 是「两段之间最多等多久」，每收到一段就从那一刻重新算起——不是整次
     // 传输的总时限。一整块几十 MB 传上几秒是正常的，按整次计时会在中途超时，而
     // 这里的超时是直接放弃：上层拿到的是一份空快照，用户看到的是「复制了却什么都
@@ -186,7 +186,7 @@ fn fetch(
     let mut deadline = Instant::now() + WAIT;
     loop {
         let Some(event) = next(connection, deadline)? else {
-            anyhow::bail!("对端没有把数据送完");
+            anyhow::bail!("遠端沒有把資料送完");
         };
         if let Event::PropertyNotify(notify) = event
             && notify.window == window
@@ -197,13 +197,13 @@ fn fetch(
             let reply = connection
                 .get_property(true, window, property, AtomEnum::ANY, 0, MAX as u32 / 4)?
                 .reply()
-                .context("读取剪贴板属性失败")?;
+                .context("讀取剪貼簿屬性失敗")?;
             if reply.value.is_empty() {
                 return Ok(Some(data));
             }
             data.extend_from_slice(&reply.value);
             if data.len() > MAX {
-                anyhow::bail!("剪贴板内容过大");
+                anyhow::bail!("剪貼簿內容過大");
             }
         }
     }
@@ -219,8 +219,8 @@ fn convert(
     connection
         .convert_selection(window, atoms.clipboard, target, atoms.transfer, x11rb::CURRENT_TIME)?
         .check()
-        .context("请求剪贴板数据失败")?;
-    connection.flush().context("发送 X11 请求失败")?;
+        .context("請求剪貼簿資料失敗")?;
+    connection.flush().context("傳送 X11 請求失敗")?;
     let deadline = Instant::now() + WAIT;
     while let Some(event) = next(connection, deadline)? {
         match event {
@@ -237,7 +237,7 @@ fn convert(
 /// 等一个事件，最多等到 `deadline`。到点了返回 `None`。
 fn next(connection: &impl Connection, deadline: Instant) -> Result<Option<Event>> {
     loop {
-        if let Some(event) = connection.poll_for_event().context("读取 X11 事件失败")? {
+        if let Some(event) = connection.poll_for_event().context("讀取 X11 事件失敗")? {
             return Ok(Some(event));
         }
         if Instant::now() >= deadline {

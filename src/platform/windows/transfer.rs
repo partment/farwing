@@ -194,8 +194,8 @@ impl Staging {
             Ok(Self {
                 source: source.GetImmediateContext()?,
                 destination: destination.GetImmediateContext()?,
-                read: read.context("跨卡读回纹理")?,
-                write: write.context("跨卡上传纹理")?,
+                read: read.context("跨卡讀回紋理")?,
+                write: write.context("跨卡上傳紋理")?,
             })
         }
     }
@@ -207,7 +207,7 @@ impl Staging {
             let mapped = super::gpu_readback::map(&self.source, &self.read, active)?;
             if mapped.pData.is_null() {
                 self.source.Unmap(&self.read, 0);
-                anyhow::bail!("跨卡读回未返回像素");
+                anyhow::bail!("跨卡讀回未返回像素");
             }
             self.destination.UpdateSubresource(
                 &self.write,
@@ -239,7 +239,7 @@ impl Endpoint {
             let adapter = device.cast::<IDXGIDevice>()?.GetAdapter()?;
             let mut twelve = None;
             D3D12CreateDevice(&adapter, D3D_FEATURE_LEVEL_11_0, &mut twelve)?;
-            let twelve: ID3D12Device = twelve.context("跨卡D3D12设备")?;
+            let twelve: ID3D12Device = twelve.context("跨卡D3D12裝置")?;
             let queue = twelve.CreateCommandQueue(&D3D12_COMMAND_QUEUE_DESC {
                 Type: D3D12_COMMAND_LIST_TYPE_COPY,
                 ..Default::default()
@@ -323,7 +323,7 @@ impl Gpu {
                     )?;
                     ensure!(
                         options.CrossAdapterRowMajorTextureSupported.as_bool(),
-                        "适配器不支持跨卡row-major纹理"
+                        "介面卡不支援跨卡row-major紋理"
                     );
                 }
             }
@@ -408,7 +408,7 @@ impl Gpu {
             let size = local_info.SizeInBytes.max(remote_info.SizeInBytes);
             ensure!(
                 alignment > 0 && size > 0 && size < u64::MAX - alignment,
-                "跨卡共享内存尺寸无效"
+                "跨卡共用記憶體尺寸無效"
             );
             let mut heap = None;
             source.device.CreateHeap(
@@ -426,7 +426,7 @@ impl Gpu {
                 },
                 &mut heap,
             )?;
-            let heap: ID3D12Heap = heap.context("创建跨卡heap")?;
+            let heap: ID3D12Heap = heap.context("建立跨卡heap")?;
             let shared = Handle(source.device.CreateSharedHandle(
                 &heap,
                 None,
@@ -437,7 +437,7 @@ impl Gpu {
             destination
                 .device
                 .OpenSharedHandle(shared.0, &mut remote_heap)?;
-            let remote_heap: ID3D12Heap = remote_heap.context("导入跨卡heap")?;
+            let remote_heap: ID3D12Heap = remote_heap.context("匯入跨卡heap")?;
             let (mut local_resource, mut remote_resource) = (None, None);
             source.device.CreatePlacedResource(
                 &heap,
@@ -455,9 +455,9 @@ impl Gpu {
                 None,
                 &mut remote_resource,
             )?;
-            let local_resource: ID3D12Resource = local_resource.context("创建跨卡源resource")?;
+            let local_resource: ID3D12Resource = local_resource.context("建立跨卡源resource")?;
             let remote_resource: ID3D12Resource =
-                remote_resource.context("创建跨卡目标resource")?;
+                remote_resource.context("建立跨卡目標resource")?;
             let (source_commands, source_allocator) = commands(
                 &source.device,
                 &source_resource,
@@ -503,10 +503,10 @@ impl Gpu {
                 source_fence,
                 source_fence11,
                 cross_fence,
-                remote_cross_fence: remote_cross_fence.context("导入跨卡fence")?,
+                remote_cross_fence: remote_cross_fence.context("匯入跨卡fence")?,
                 destination_fence,
                 destination_fence11,
-                consumed: consumed.context("创建编码读取fence")?,
+                consumed: consumed.context("建立編碼讀取fence")?,
                 source_commands,
                 destination_commands,
                 _allocators: [source_allocator, destination_allocator],
@@ -531,7 +531,7 @@ impl Gpu {
         unsafe {
             ensure!(
                 !self.slots.iter().any(|s| s.failed.load(Ordering::Acquire)),
-                "跨卡读取完成fence失效"
+                "跨卡讀取完成fence失效"
             );
             let Some(index) = (0..self.slots.len())
                 .map(|i| (self.next + i) % self.slots.len())
@@ -621,7 +621,7 @@ pub(super) unsafe fn interop(
             None,
             &mut resource,
         )?;
-        let resource: ID3D12Resource = resource.context("创建D3D11/12互操作纹理")?;
+        let resource: ID3D12Resource = resource.context("建立D3D11/12互操作紋理")?;
         let handle =
             Handle(twelve.CreateSharedHandle(&resource, None, 0x10000000, PCWSTR::null())?);
         let texture = eleven
@@ -641,7 +641,7 @@ unsafe fn fence(
         eleven
             .cast::<ID3D11Device5>()?
             .OpenSharedFence(handle.0, &mut other)?;
-        Ok((fence, other.context("导入D3D11/12 fence")?))
+        Ok((fence, other.context("匯入D3D11/12 fence")?))
     }
 }
 unsafe fn commands(

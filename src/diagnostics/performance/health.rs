@@ -26,12 +26,12 @@ impl Metric {
     ];
     pub(crate) fn label(self) -> &'static str {
         match self {
-            Self::Loss => "接收丢包",
-            Self::Rtt => "网络往返",
-            Self::Jitter => "RTP 抖动",
-            Self::FrameDelay => "估算帧延迟",
-            Self::LocalDelay => "本地单帧",
-            Self::PresentationStall => "呈现停滞",
+            Self::Loss => "接收封包遺失",
+            Self::Rtt => "網路往返",
+            Self::Jitter => "RTP 抖動",
+            Self::FrameDelay => "估算影格延遲",
+            Self::LocalDelay => "本機單影格",
+            Self::PresentationStall => "呈現停滯",
         }
     }
     pub(crate) fn format(self, value: f64) -> String {

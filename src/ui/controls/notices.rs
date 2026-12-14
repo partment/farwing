@@ -238,7 +238,7 @@ pub(crate) fn show_notices(ctx: &Context) {
                     .action
                     .as_ref()
                     .filter(|_| current.report)
-                    .map(|_| "关闭"),
+                    .map(|_| "關閉"),
             );
             accepted = yes;
             closed |= no;
@@ -291,7 +291,7 @@ pub(crate) fn progress_notice(
             title,
             DialogIcon::Waiting,
             Some(message),
-            Some("关闭提示"),
+            Some("關閉提示"),
             false,
             false,
         );

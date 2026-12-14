@@ -13,7 +13,7 @@ fn fill(id: u32, screen: i32, metrics: Metrics, rgb: [u8; 3]) -> Result<Geometry
     let height = metrics.logical_height();
     let rows = (height / (BRUSH_WIDTH * 0.5)).ceil().max(1.) as usize;
     if rows > MAX_POINTS / 6 - 1 {
-        bail!("当前屏幕尺寸超出白板绘制范围");
+        bail!("目前螢幕尺寸超出白板繪製範圍");
     }
     let mut points = Vec::with_capacity((rows + 1) * 6);
     for row in 0..=rows {
@@ -62,7 +62,7 @@ pub(super) fn plan(
                         .filter_map(|b| b.official.as_ref())
                         .any(|b| b.stroke.id == *id)
                 })
-                .ok_or_else(|| anyhow!("白板数量已达到上限"))?
+                .ok_or_else(|| anyhow!("白板數量已達到上限"))?
         };
         let [_, r, g, b] = argb.to_be_bytes();
         let geometry =

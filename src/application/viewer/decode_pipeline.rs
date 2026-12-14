@@ -670,7 +670,7 @@ pub(super) fn video_format_label(codec: VideoCodec, format: VideoFormatSignature
     let coded = if format.coded_width != format.visible_width
         || format.coded_height != format.visible_height
     {
-        format!(" · 编码 {}×{}", format.coded_width, format.coded_height)
+        format!(" · 編碼 {}×{}", format.coded_width, format.coded_height)
     } else {
         String::new()
     };

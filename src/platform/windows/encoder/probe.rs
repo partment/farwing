@@ -52,7 +52,7 @@ impl ProbeCache {
         let mut _runtime = None;
         let mut capabilities = Vec::new();
         for adapter in sorted {
-            ensure!(is_active(), "被控准备已取消");
+            ensure!(is_active(), "被控準備已取消");
             let backend = match adapter.vendor {
                 0x10de => Backend::Nvidia,
                 0x1002 => Backend::Amd,
@@ -70,7 +70,7 @@ impl ProbeCache {
             let mut device = None;
             let mut samples = [None, None];
             for format in formats(backend) {
-                ensure!(is_active(), "被控准备已取消");
+                ensure!(is_active(), "被控準備已取消");
                 if let Some(cached) = tested.get(&format) {
                     capabilities.extend(cached.clone());
                     continue;
@@ -105,7 +105,7 @@ impl ProbeCache {
                     tracing::warn!(%error, adapter = adapter.luid, "encoder probe device lost");
                     break;
                 }
-                ensure!(is_active(), "被控准备已取消");
+                ensure!(is_active(), "被控準備已取消");
                 match capability {
                     Ok(capability) => {
                         capabilities.push(capability.clone());
@@ -118,7 +118,7 @@ impl ProbeCache {
                 }
             }
         }
-        ensure!(is_active(), "被控准备已取消");
+        ensure!(is_active(), "被控準備已取消");
         if self.software.is_none() {
             if _runtime.is_none() {
                 _runtime = Some(Runtime::with_gpu_compatibility(gpu_compatibility)?);
@@ -135,7 +135,7 @@ impl ProbeCache {
                     &is_active,
                 )
             })();
-            ensure!(is_active(), "被控准备已取消");
+            ensure!(is_active(), "被控準備已取消");
             match software {
                 Ok(capability) => self.software = Some(capability),
                 Err(error) => tracing::debug!(%error, "software encoder probe input unavailable"),
@@ -147,7 +147,7 @@ impl ProbeCache {
                 ..capability.clone()
             });
         }
-        ensure!(!capabilities.is_empty(), "所选桌面没有可用的视频编码器");
+        ensure!(!capabilities.is_empty(), "所選桌面沒有可用的視訊編碼器");
         Ok(capabilities)
     }
 }
@@ -177,11 +177,11 @@ fn sample_texture(device: &ID3D11Device, hdr: bool) -> Result<ID3D11Texture2D> {
             None,
             Some(&mut texture),
         )?;
-        let texture = texture.context("创建编码探测纹理")?;
+        let texture = texture.context("建立編碼探測紋理")?;
         let mut target = None;
         device.CreateRenderTargetView(&texture, None, Some(&mut target))?;
         device.GetImmediateContext()?.ClearRenderTargetView(
-            &target.context("创建编码探测视图")?,
+            &target.context("建立編碼探測視圖")?,
             &[0.25, 0.5, 0.75, 1.0],
         );
         Ok(texture)
@@ -224,7 +224,7 @@ fn verify(
             )?
         };
         for i in 0..20 {
-            ensure!(is_active(), "被控准备已取消");
+            ensure!(is_active(), "被控準備已取消");
             let frames = encoder.encode(sample, i * 333333, true)?;
             if let Some(output) = frames.iter().find_map(|frame| {
                 crate::media::video_format::parse_stream_format(format.codec.media(), &frame.data)
@@ -234,7 +234,7 @@ fn verify(
                         && output.bit_depth_luma == format.depth
                         && output.bit_depth_chroma == format.depth
                         && (output.visible_width, output.visible_height) == SAMPLE_SIZE,
-                    "编码器实际码流与请求格式不一致"
+                    "編碼器實際位元流與請求格式不一致"
                 );
                 return Ok(Capability {
                     adapter,
@@ -245,7 +245,7 @@ fn verify(
             }
             std::thread::sleep(std::time::Duration::from_millis(1));
         }
-        anyhow::bail!("编码器未输出可验证的序列头")
+        anyhow::bail!("編碼器未輸出可驗證的序列頭")
     })();
     match result {
         Ok(capability) => {

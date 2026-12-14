@@ -46,8 +46,8 @@ impl Entitlements {
 impl NrdApi {
     pub(crate) async fn query_entitlements(&self) -> Result<Entitlements> {
         let api = self;
-        let user = api.user_id.as_deref().context("权益查询需要登录账号")?;
-        let authorization = api.authorization.clone().context("权益查询缺少账号凭据")?;
+        let user = api.user_id.as_deref().context("會員權益查詢需要登入帳號")?;
+        let authorization = api.authorization.clone().context("會員權益查詢缺少帳號認證資料")?;
         let nonce = uuid::Uuid::new_v4().simple().to_string();
         let mut headers = api.signed_headers_with_nonce(
             &crate::protocol::official_version::client(),
@@ -70,7 +70,7 @@ impl NrdApi {
             )
             .await?;
         let envelope: ApiEnvelope<serde_json::Value> =
-            serde_json::from_slice(&bytes).context("权益响应不是有效 JSON")?;
+            serde_json::from_slice(&bytes).context("會員權益回應不是有效 JSON")?;
         if status != reqwest::StatusCode::OK || envelope.code != 0 {
             return Err(ApiFailure {
                 code: if envelope.code != 0 {
@@ -78,7 +78,7 @@ impl NrdApi {
                 } else {
                     i32::from(status.as_u16())
                 },
-                message: format!("权益查询 HTTP {}，{}", status.as_u16(), envelope.msg),
+                message: format!("會員權益查詢 HTTP {}，{}", status.as_u16(), envelope.msg),
             }
             .into());
         }
@@ -88,16 +88,16 @@ impl NrdApi {
             .and_then(|h| h.to_str().ok())
             .and_then(|s| s.parse::<i64>().ok())
             .filter(|t| *t > 0)
-            .context("权益响应缺少有效服务器时间")?;
-        let table: Table = serde_json::from_value(envelope.data.context("权益响应缺少 data")?)?;
+            .context("會員權益回應缺少有效伺服器時間")?;
+        let table: Table = serde_json::from_value(envelope.data.context("會員權益回應缺少 data")?)?;
         ensure!(
             table.user_id == user && table.platform == 1,
-            "权益响应账号或平台不匹配"
+            "會員權益回應帳號或平台不相符"
         );
-        ensure!(table.expired_at > server_time, "权益表已过期");
+        ensure!(table.expired_at > server_time, "會員權益表已過期");
         ensure!(
             !table.features.is_empty() && table.features.len() <= 512,
-            "权益表功能数量无效"
+            "會員權益表功能數量無效"
         );
         Ok(Entitlements {
             version: table.version,
@@ -111,15 +111,15 @@ impl NrdApi {
 fn verify_response(headers: &HeaderMap, body: &[u8], nonce: &str) -> Result<()> {
     ensure!(
         headers.get("x-param-nonce").and_then(|v| v.to_str().ok()) == Some(nonce),
-        "权益响应 nonce 不匹配"
+        "會員權益回應 nonce 不相符"
     );
     let signature = headers
         .get("x-param-sign")
-        .context("权益响应缺少签名")?
+        .context("會員權益回應缺少簽章")?
         .to_str()?;
     ensure!(
         signature.len() == 512 && signature.bytes().all(|b| b.is_ascii_hexdigit()),
-        "权益响应签名编码无效"
+        "會員權益回應簽章編碼無效"
     );
     let signature = (0..signature.len())
         .step_by(2)
@@ -130,7 +130,7 @@ fn verify_response(headers: &HeaderMap, body: &[u8], nonce: &str) -> Result<()> 
         if key.as_str().starts_with("x-param-") && key != "x-param-sign" {
             ensure!(
                 signed.insert(key.as_str(), value.to_str()?).is_none(),
-                "权益响应签名头重复"
+                "會員權益回應簽章頭重複"
             );
         }
     }
@@ -147,5 +147,5 @@ fn verify_response(headers: &HeaderMap, body: &[u8], nonce: &str) -> Result<()> 
         key,
     )
     .verify(&data, &signature)
-    .map_err(|_| anyhow::anyhow!("权益响应签名校验失败"))
+    .map_err(|_| anyhow::anyhow!("會員權益回應簽章驗證失敗"))
 }

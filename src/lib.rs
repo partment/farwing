@@ -29,27 +29,27 @@ pub async fn debug_dual_probe(
         .iter()
         .find(|device| device.alias == alias)
         .cloned()
-        .ok_or_else(|| anyhow::anyhow!("账号里没有这台设备"))?;
+        .ok_or_else(|| anyhow::anyhow!("帳號裡沒有這台裝置"))?;
     if terminal_first {
         let handle =
             features::terminal::service::start_for(client.clone(), &device.device_id).await?;
-        println!("终端先连：{} 条会话", handle.list().await?.len());
+        println!("終端機先連：{} 條工作階段", handle.list().await?.len());
         let options = media::preferences::load()?;
         let (connection, _summary) =
             session::controller::connect_saved_alias(alias, options).await?;
-        println!("观看后连：已建立");
+        println!("觀看後連：已建立");
         drop(connection);
-        println!("观看已关闭");
+        println!("觀看已關閉");
         tokio::time::sleep(std::time::Duration::from_secs(3)).await;
         let sessions = handle.list().await?;
-        println!("关掉观看后终端仍有 {} 条会话", sessions.len());
+        println!("關掉觀看後終端機仍有 {} 條工作階段", sessions.len());
         features::terminal::service::shutdown_all().await;
         client.close().await;
         return Ok(());
     }
     let options = media::preferences::load()?;
     let (connection, _summary) = session::controller::connect_saved_alias(alias, options).await?;
-    println!("观看会话已建立");
+    println!("觀看工作階段已建立");
     let mut started = false;
     for _ in 0..15 {
         if connection.activate_viewing().await.is_ok() {
@@ -58,17 +58,17 @@ pub async fn debug_dual_probe(
         }
         tokio::time::sleep(std::time::Duration::from_secs(1)).await;
     }
-    println!("观看已激活：{started}");
+    println!("觀看已激活：{started}");
     let handle = features::terminal::service::start_for(client.clone(), &device.device_id).await?;
     let sessions = handle.list().await?;
-    println!("终端会话 {} 条", sessions.len());
+    println!("終端機工作階段 {} 條", sessions.len());
     let mut attach = handle.attach(None, Some(format!("probe-{}", std::process::id())), 80, 24)?;
     let info = attach
         .ready
         .await
-        .map_err(|_| anyhow::anyhow!("终端服务未回复"))?
+        .map_err(|_| anyhow::anyhow!("終端機服務未回覆"))?
         .map_err(anyhow::Error::msg)?;
-    println!("已接上新会话 {} （{}）", info.handle, info.name);
+    println!("已接上新工作階段 {} （{}）", info.handle, info.name);
     attach
         .input
         .send(features::terminal::service::ClientInput::Data(
@@ -87,20 +87,20 @@ pub async fn debug_dual_probe(
         }
     }
     println!(
-        "终端输出 {} 字节：\n{}",
+        "終端機輸出 {} 位元組：\n{}",
         collected.len(),
         String::from_utf8_lossy(&collected)
     );
-    println!("终端连上时观看仍在：{}", connection.alive());
+    println!("終端機連上時觀看仍在：{}", connection.alive());
     let closed = tokio::time::timeout(
         std::time::Duration::from_secs(10),
         connection.close(),
     )
     .await;
-    println!("结束观看按时返回：{}", closed.is_ok());
+    println!("結束觀看按時返回：{}", closed.is_ok());
     tokio::time::sleep(std::time::Duration::from_secs(2)).await;
     let sessions = handle.list().await?;
-    println!("关掉观看后终端仍有 {} 条会话", sessions.len());
+    println!("關掉觀看後終端機仍有 {} 條工作階段", sessions.len());
     if with_files {
         let files = features::file_transfer::service::start(
             client.clone(),
@@ -109,11 +109,11 @@ pub async fn debug_dual_probe(
         );
         tokio::time::sleep(std::time::Duration::from_secs(8)).await;
         println!(
-            "文件传输后界面认为有观看会话：{}",
+            "檔案傳輸後介面認為有觀看工作階段：{}",
             session::controller::gui_connection_activity(&client.device_id(), &device.device_id)
                 .is_some_and(|activity| activity.viewing)
         );
-        println!("文件传输期间终端仍有 {} 条会话", handle.list().await?.len());
+        println!("檔案傳輸期間終端機仍有 {} 條工作階段", handle.list().await?.len());
         drop(files);
     }
     features::terminal::service::shutdown_all().await;

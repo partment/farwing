@@ -54,13 +54,13 @@ impl Transfer {
     ) -> Result<Self> {
         ensure!(
             input.MipLevels == 1 && input.ArraySize == 1 && input.SampleDesc.Count == 1,
-            "同卡交付需要单层非多重采样纹理"
+            "同卡交付需要單層非多重取樣紋理"
         );
         unsafe {
             let adapter = source.cast::<IDXGIDevice>()?.GetAdapter()?;
             let mut allocator = None;
             D3D12CreateDevice(&adapter, D3D_FEATURE_LEVEL_11_0, &mut allocator)?;
-            let allocator: ID3D12Device = allocator.context("同卡共享纹理分配设备")?;
+            let allocator: ID3D12Device = allocator.context("同卡分享紋理設定裝置")?;
             let source_context: ID3D11DeviceContext4 = source.GetImmediateContext()?.cast()?;
             let destination_context: ID3D11DeviceContext4 =
                 destination.GetImmediateContext()?.cast()?;
@@ -111,7 +111,7 @@ impl Transfer {
                     read,
                     ready,
                     remote_ready: remote_ready.context("同卡交付源fence")?,
-                    consumed: consumed.context("同卡交付读取fence")?,
+                    consumed: consumed.context("同卡交付讀取fence")?,
                     value: AtomicU64::new(0),
                     leased: AtomicBool::new(false),
                     failed: AtomicBool::new(false),
@@ -129,7 +129,7 @@ impl Transfer {
                     !slot.failed.load(Ordering::Acquire)
                         && slot.consumed.GetCompletedValue() != u64::MAX
                         && slot.ready.GetCompletedValue() != u64::MAX,
-                    "同卡交付fence或设备失效"
+                    "同卡交付fence或裝置失效"
                 );
             }
             let Some(index) = (0..self.slots.len())
@@ -148,7 +148,7 @@ impl Transfer {
                 .value
                 .load(Ordering::Acquire)
                 .checked_add(1)
-                .context("同卡交付fence编号溢出")?;
+                .context("同卡交付fence編號溢出")?;
             slot.value.store(value, Ordering::Release);
             // Poison before submission: any failure must replace the bridge,
             // never reuse a surface with an untracked in-flight write/read.

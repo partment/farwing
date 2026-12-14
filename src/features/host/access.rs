@@ -271,7 +271,7 @@ fn disconnect_session(state: &mut Ownership, expected: &str, managed: bool) -> b
     } else {
         state.media = state.media.wrapping_add(1);
         finish_session(state);
-        state.status.message = "等待连接".into();
+        state.status.message = "等待連線".into();
     }
     true
 }
@@ -313,7 +313,7 @@ impl Handle {
                         .values()
                         .next()
                         .cloned()
-                        .ok_or_else(|| anyhow::anyhow!("更新通知尚未准备完成")),
+                        .ok_or_else(|| anyhow::anyhow!("更新通知尚未準備完成")),
                 )
             } else {
                 None
@@ -395,7 +395,7 @@ impl Handle {
             });
         state.status.ready = false;
         state.status.error = Some(error);
-        state.status.message = "后台连接中断".into();
+        state.status.message = "背景連線中斷".into();
     }
     pub(crate) async fn prepare_startup(
         &self,
@@ -527,7 +527,7 @@ impl Handle {
     }
     pub(crate) fn set_file_transfer_allowed(&self, allowed: bool) -> anyhow::Result<()> {
         let mut state = lock(&self.ownership);
-        anyhow::ensure!(state.active, "账号会话已结束");
+        anyhow::ensure!(state.active, "帳號工作階段已結束");
         if state.file_transfer != allowed {
             state.file_transfer = allowed;
             state.settings_revision = state.settings_revision.wrapping_add(1);
@@ -547,7 +547,7 @@ impl Handle {
         }
     }
     pub(crate) fn wol_setup_action(&self, action: super::wol::setup::Action) -> anyhow::Result<()> {
-        anyhow::ensure!(!self.guest && lock(&self.ownership).active, "请先登录");
+        anyhow::ensure!(!self.guest && lock(&self.ownership).active, "請先登入");
         use crate::platform::host_service::resident;
         if resident::managed() {
             resident::call(resident::Request::WolSetup {
@@ -572,7 +572,7 @@ impl Handle {
         let mut s = lock(&self.ownership);
         anyhow::ensure!(
             s.active && (!allowed || !self.guest),
-            "当前账号不可启用局域网唤醒协助"
+            "目前帳號不可啟用區域網路喚醒協助"
         );
         if s.wol != allowed {
             s.wol = allowed;
@@ -601,7 +601,7 @@ impl Handle {
         let mut state = lock(&self.ownership);
         anyhow::ensure!(
             state.active && (!allowed || !self.guest),
-            "当前账号不可启用远程电源操作"
+            "目前帳號不可啟用遠端電源操作"
         );
         if state.remote_power != allowed {
             state.remote_power = allowed;
@@ -619,10 +619,10 @@ impl Handle {
         let mut state = lock(&self.ownership);
         anyhow::ensure!(
             !self.guest && control_online(&state) && state.remote_power && !state.updating,
-            "远程电源许可已撤销"
+            "遠端電源授權已撤銷"
         );
         state.power_executing = true;
-        state.status.power_message = Some("正在结束连接并执行电源操作…".into());
+        state.status.power_message = Some("正在結束連線並執行電源操作…".into());
         Ok(())
     }
     pub(crate) fn power_result(&self, result: Result<(), String>) {
@@ -631,7 +631,7 @@ impl Handle {
         // Do not leave remote access permanently disabled after API acceptance.
         state.power_executing = false;
         match result {
-            Ok(()) => state.status.power_message = Some("Windows 已接受电源请求".into()),
+            Ok(()) => state.status.power_message = Some("Windows 已接受電源請求".into()),
             Err(error) => {
                 state.power_executing = false;
                 state.status.power_message = Some(error);
@@ -651,7 +651,7 @@ impl Handle {
     pub(crate) fn set_terminal_allowed(&self, allowed: bool) -> anyhow::Result<()> {
         {
             let mut state = lock(&self.ownership);
-            anyhow::ensure!(state.active, "账号会话已结束");
+            anyhow::ensure!(state.active, "帳號工作階段已結束");
             if state.terminal != allowed {
                 state.terminal = allowed;
                 // 这项挂在终端授权下，不会随终端重新打开一起恢复：
@@ -683,7 +683,7 @@ impl Handle {
     }
     pub(crate) fn set_terminal_local_allowed(&self, allowed: bool) -> anyhow::Result<()> {
         let mut state = lock(&self.ownership);
-        anyhow::ensure!(state.active, "账号会话已结束");
+        anyhow::ensure!(state.active, "帳號工作階段已結束");
         // 不能脱离它所属的终端单独打开。
         let allowed = allowed && state.terminal;
         if state.terminal_local != allowed {
@@ -699,7 +699,7 @@ impl Handle {
     }
     pub(crate) fn set_port_mapping_allowed(&self, allowed: bool) -> anyhow::Result<()> {
         let mut state = lock(&self.ownership);
-        anyhow::ensure!(state.active, "账号会话已结束");
+        anyhow::ensure!(state.active, "帳號工作階段已結束");
         if state.port_mapping != allowed {
             state.port_mapping = allowed;
             state.port_revision = state.port_revision.wrapping_add(1);
@@ -719,7 +719,7 @@ impl Handle {
         settings: super::clipboard::Settings,
     ) -> anyhow::Result<()> {
         let mut state = lock(&self.ownership);
-        anyhow::ensure!(state.active, "账号会话已结束");
+        anyhow::ensure!(state.active, "帳號工作階段已結束");
         if state.clipboard != settings {
             state.clipboard = settings;
             state.settings_revision = state.settings_revision.wrapping_add(1);
@@ -738,7 +738,7 @@ impl Handle {
     ) -> anyhow::Result<()> {
         quality.validate()?;
         let mut state = lock(&self.ownership);
-        anyhow::ensure!(state.active, "账号会话已结束");
+        anyhow::ensure!(state.active, "帳號工作階段已結束");
         if state.audio_quality != quality {
             state.audio_quality = quality;
             state.settings_revision = state.settings_revision.wrapping_add(1);
@@ -753,7 +753,7 @@ impl Handle {
         selected: super::audio::DefaultDevices,
     ) -> anyhow::Result<()> {
         let mut state = lock(&self.ownership);
-        anyhow::ensure!(state.active, "账号会话已结束");
+        anyhow::ensure!(state.active, "帳號工作階段已結束");
         if state.audio_defaults != selected {
             state.audio_defaults = selected;
             state.settings_revision = state.settings_revision.wrapping_add(1);
@@ -771,7 +771,7 @@ impl Handle {
             device.validate()?;
         }
         let mut state = lock(&self.ownership);
-        anyhow::ensure!(state.active, "账号会话已结束");
+        anyhow::ensure!(state.active, "帳號工作階段已結束");
         let changed = *state.audio_device.borrow() != device;
         if changed {
             state.audio_device.send_replace(device);
@@ -802,7 +802,7 @@ impl Handle {
         let mut state = lock(&self.ownership);
         state.audio_inventory.pending = false;
         state.audio_inventory.updated = Some(std::time::Instant::now());
-        state.audio_inventory.error = Some("读取播放设备失败".into());
+        state.audio_inventory.error = Some("讀取播放裝置失敗".into());
     }
     pub(crate) async fn refresh_audio_devices(&self) {
         let result =
@@ -829,8 +829,8 @@ impl Handle {
                 list.devices = devices;
                 list.error = None;
             }
-            Ok(Err(error)) => list.error = Some(format!("读取播放设备失败：{error:#}")),
-            Err(_) => list.error = Some("读取播放设备任务中断".into()),
+            Ok(Err(error)) => list.error = Some(format!("讀取播放裝置失敗：{error:#}")),
+            Err(_) => list.error = Some("讀取播放裝置工作中斷".into()),
         }
     }
     pub(crate) fn encoding_settings(&self) -> super::EncodingSettings {
@@ -842,7 +842,7 @@ impl Handle {
     ) -> anyhow::Result<()> {
         encoding.validate()?;
         let mut state = lock(&self.ownership);
-        anyhow::ensure!(state.active, "账号会话已结束");
+        anyhow::ensure!(state.active, "帳號工作階段已結束");
         if state.encoding != encoding {
             state.encoding = encoding;
             state.settings_revision = state.settings_revision.wrapping_add(1);
@@ -882,7 +882,7 @@ impl Handle {
         state.status.settings_error = None;
         state.status.saving = true;
         state.status.message = if allowed {
-            "正在启用被控…"
+            "正在啟用被控…"
         } else {
             "已禁止被控"
         }
@@ -912,7 +912,7 @@ impl Handle {
         // 已经连着的那台设备被改成禁止时，改完就该断开，而不是等它下一次接入。
         let (revoke, was_online) = {
             let mut state = lock(&self.ownership);
-            anyhow::ensure!(state.active, "账号会话已结束");
+            anyhow::ensure!(state.active, "帳號工作階段已結束");
             if state.policies == policies {
                 return Ok(());
             }
@@ -958,7 +958,7 @@ impl Handle {
             let state = lock(&self.ownership);
             (state.active, want_online(&state))
         };
-        anyhow::ensure!(active, "账号会话已结束");
+        anyhow::ensure!(active, "帳號工作階段已結束");
         let enabled = settings.enabled;
         // 协助那边的锁不在这把锁里拿：它的后台线程恰好是反方向加锁的。
         let changed = self.assistance.configure(settings)?;
@@ -1064,10 +1064,10 @@ impl Handle {
                     )
                 })
                 .await
-                .map_err(|_| anyhow::anyhow!("被控设置保存任务中断"))
+                .map_err(|_| anyhow::anyhow!("被控端設定儲存工作中斷"))
                 .and_then(|r| r)
             } else {
-                Err(anyhow::anyhow!("被控设置存储不可用"))
+                Err(anyhow::anyhow!("被控端設定儲存不可用"))
             };
             let mut state = lock(&self.ownership);
             if state.settings_revision != revision {
@@ -1092,7 +1092,7 @@ impl Handle {
         finish_session(&mut state);
         state.status.ready = false;
         state.status.error = None;
-        state.status.message = "正在启用被控…".into();
+        state.status.message = "正在啟用被控…".into();
         self.desired.send_replace(Some(AccessRequest {
             generation: state.permission,
         }));
@@ -1107,7 +1107,7 @@ impl Handle {
         state.permission = state.permission.wrapping_add(1);
         finish_session(&mut state);
         state.status.ready = false;
-        state.status.message = "本机离线".into();
+        state.status.message = "本機離線".into();
         self.desired.send_replace(None);
         drop(state);
         // Every way a login generation ends (sign-out, another account,
@@ -1126,7 +1126,7 @@ impl Handle {
         state.permission = state.permission.wrapping_add(1);
         finish_session(&mut state);
         state.status.ready = false;
-        state.status.message = "本机离线".into();
+        state.status.message = "本機離線".into();
         let online = want_online(&state);
         self.desired.send_replace(online.then_some(AccessRequest {
             generation: state.permission,
@@ -1238,7 +1238,7 @@ impl Drop for SessionLease {
         if state.peers.is_empty() {
             state.media = state.media.wrapping_add(1);
             finish_session(&mut state);
-            state.status.message = "等待连接".into();
+            state.status.message = "等待連線".into();
         } else {
             if self.kind == 8
                 && let Some(connection) = &mut state.status.connection
@@ -1252,7 +1252,7 @@ impl Drop for SessionLease {
             }
             state.status.connected = state.peers.values().any(|&(_, connected)| connected);
             if state.status.connected {
-                state.status.message = "正在被远程访问".into();
+                state.status.message = "有人正在遠端控制本機".into();
             }
         }
     }
@@ -1305,7 +1305,7 @@ impl Lease {
     }
     pub(crate) fn begin_stream(&self, track: usize) -> anyhow::Result<Self> {
         let mut state = lock(&self.handle.ownership);
-        anyhow::ensure!(self.current(&state), "本次被控许可已失效");
+        anyhow::ensure!(self.current(&state), "這次被控授權已失效");
         let generation = state.stream_generations.entry(track).or_default();
         *generation = generation.wrapping_add(1);
         let mut lease = self.clone();
@@ -1371,14 +1371,14 @@ impl Lease {
         // 随便编的 ID 查不到条目就会落到「跟随全局」，把禁止绕过去。
         anyhow::ensure!(
             crate::account::api::validate_device_id(controller).is_ok(),
-            "主控设备标识无效"
+            "主控裝置識別碼無效"
         );
         let mut lease = self.clone();
         let state = lock(&self.handle.ownership);
-        anyhow::ensure!(state.active, "本次被控许可已失效");
+        anyhow::ensure!(state.active, "這次被控授權已失效");
         anyhow::ensure!(
             super::policy::admits(&state.policies, controller, state.allowed),
-            "本机已禁止这台设备控制"
+            "本機已禁止這台裝置控制"
         );
         lease.admitted = true;
         Ok(lease)
@@ -1390,9 +1390,9 @@ impl Lease {
         kind: i32,
     ) -> anyhow::Result<SessionLease> {
         let mut state = lock(&self.handle.ownership);
-        anyhow::ensure!(self.current(&state), "本次被控许可已失效");
-        anyhow::ensure!(!state.updating, "被控端正在更新，请稍后重新连接");
-        anyhow::ensure!(!state.power_executing, "被控端正在执行电源操作");
+        anyhow::ensure!(self.current(&state), "這次被控授權已失效");
+        anyhow::ensure!(!state.updating, "被控端正在更新，請稍後重新連線");
+        anyhow::ensure!(!state.power_executing, "被控端正在執行電源操作");
         if state.peers.is_empty() {
             finish_session(&mut state);
             state.status.session_active = true;
@@ -1418,7 +1418,7 @@ impl Lease {
                             && c.device_id == device_id
                             && c.client_id == client_id
                     }),
-                "不能复用其他控制会话的许可"
+                "不能複用其他控制工作階段的授權"
             );
         }
         state.media = state.media.wrapping_add(1);
@@ -1448,7 +1448,7 @@ impl Lease {
                 state.media = state.media.wrapping_add(1);
             }
             finish_session(&mut state);
-            state.status.message = "等待连接".into();
+            state.status.message = "等待連線".into();
         }
     }
     pub(crate) fn source(&self, screen: &capture::Screen, backend: &str) {
@@ -1498,7 +1498,7 @@ impl Lease {
     pub(crate) fn frame(&self) {
         self.modify(|state| {
             state.status.error = None;
-            state.status.message = "正在被远程访问".into();
+            state.status.message = "有人正在遠端控制本機".into();
         });
     }
     pub(crate) fn audio_status(&self, audio: super::audio::Status) {

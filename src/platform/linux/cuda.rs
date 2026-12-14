@@ -92,12 +92,12 @@ fn load() -> Result<Api> {
     // unversioned names resolve to in `cuda.h`).
     unsafe {
         let library =
-            libloading::Library::new("libcuda.so.1").context("未找到 NVIDIA CUDA 驱动")?;
+            libloading::Library::new("libcuda.so.1").context("找不到 NVIDIA CUDA 驅動程式")?;
         macro_rules! symbol {
             ($name:literal) => {
                 *library
                     .get(concat!($name, "\0").as_bytes())
-                    .with_context(|| format!("CUDA 驱动缺少 {}", $name))?
+                    .with_context(|| format!("CUDA 驅動程式缺少 {}", $name))?
             };
         }
         let init: unsafe extern "C" fn(c_uint) -> CuResult = symbol!("cuInit");
@@ -135,7 +135,7 @@ fn check(api: &Api, result: CuResult, operation: &str) -> Result<()> {
             String::new()
         }
     };
-    bail!("CUDA {operation} 失败（{result}）：{detail}")
+    bail!("CUDA {operation} 失敗（{result}）：{detail}")
 }
 
 /// The primary context of one GPU, retained for as long as this is alive.
@@ -330,7 +330,7 @@ impl Buffer {
         let row = self.width as usize * 4;
         anyhow::ensure!(
             pixels.len() >= row * self.height as usize,
-            "上传画面尺寸不符"
+            "上傳畫面尺寸不符"
         );
         self.copy(Memcpy2d {
             src_memory_type: MEMORY_HOST,
@@ -414,7 +414,7 @@ pub(crate) fn display_context() -> Result<Arc<Context>> {
         })
         .collect::<Vec<_>>();
     let devices = Context::devices()?;
-    ensure!(!devices.is_empty(), "没有可用的 CUDA 设备");
+    ensure!(!devices.is_empty(), "沒有可用的 CUDA 裝置");
     for &ordinal in &devices {
         let context = Context::shared(ordinal)?;
         if connected.iter().any(|slot| {

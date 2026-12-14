@@ -15,7 +15,7 @@ pub(crate) enum D3D11Surface {}
 
 impl D3D11SurfaceWriter {
     pub(crate) fn new() -> Result<Self> {
-        bail!("当前平台没有 D3D11 零拷贝解码表面")
+        bail!("目前平台沒有 D3D11 零複製解碼錶面")
     }
 
     pub(crate) fn available() -> Result<Vec<Self>> {

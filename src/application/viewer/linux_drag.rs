@@ -225,9 +225,9 @@ impl WindowDrag {
                     if let Some(ticket) = &self.preview {
                         let snapshot = ticket.snapshot();
                         ui.label(match snapshot.stage {
-                            Stage::Preparing => "正在准备文件…",
-                            Stage::Dragging if snapshot.effect == COPY => "松开以复制到此处",
-                            Stage::Dragging => "此处不能接收文件",
+                            Stage::Preparing => "正在準備檔案…",
+                            Stage::Dragging if snapshot.effect == COPY => "鬆開以複製到這裡",
+                            Stage::Dragging => "這裡不能接收檔案",
                             _ => "拖放已停止",
                         });
                     }
@@ -235,20 +235,20 @@ impl WindowDrag {
                     for (index, (ticket, _)) in self.official.iter().enumerate() {
                         ui.horizontal(|ui| match ticket.state() {
                             SubmissionState::Preparing => {
-                                ui.label("正在准备文件…");
+                                ui.label("正在準備檔案…");
                             }
                             SubmissionState::Waiting => {
-                                ui.label("等待远端接收…");
+                                ui.label("等待遠端接收…");
                             }
                             SubmissionState::HandedOff => {
-                                ui.label("已交给远端处理");
+                                ui.label("已交給遠端處理");
                             }
                             SubmissionState::Complete { .. } => {
-                                ui.label("文件已接收");
+                                ui.label("檔案已接收");
                             }
                             SubmissionState::Failed(error) => {
                                 ui.label(error);
-                                if ui.button("关闭").clicked() {
+                                if ui.button("關閉").clicked() {
                                     dismiss_official.push(index);
                                 }
                             }
@@ -262,20 +262,20 @@ impl WindowDrag {
                         let snapshot = ticket.snapshot();
                         ui.horizontal(|ui| {
                             if snapshot.stage == Stage::Failed {
-                                ui.label(snapshot.error.as_deref().unwrap_or("文件拖放失败"));
-                                if ui.button("关闭").clicked() {
+                                ui.label(snapshot.error.as_deref().unwrap_or("檔案拖放失敗"));
+                                if ui.button("關閉").clicked() {
                                     dismiss.push(index);
                                 }
                             } else {
                                 ui.label(match snapshot.stage {
-                                    Stage::Preparing => "正在准备文件…".to_owned(),
+                                    Stage::Preparing => "正在準備檔案…".to_owned(),
                                     Stage::Dragging if snapshot.effect == COPY => {
-                                        "松开以复制到此处".to_owned()
+                                        "鬆開以複製到這裡".to_owned()
                                     }
-                                    Stage::Dragging => "此处不能接收文件".to_owned(),
-                                    Stage::Submitted => "等待目标接收…".to_owned(),
+                                    Stage::Dragging => "這裡不能接收檔案".to_owned(),
+                                    Stage::Submitted => "等待目標接收…".to_owned(),
                                     _ => format!(
-                                        "正在复制文件 · {:.1} MiB",
+                                        "正在複製檔案 · {:.1} MiB",
                                         snapshot.bytes_read as f64 / 1048576.
                                     ),
                                 });
@@ -291,7 +291,7 @@ impl WindowDrag {
                     if let Some(error) = self.error.clone() {
                         ui.horizontal(|ui| {
                             ui.label(error);
-                            if ui.button("关闭").clicked() {
+                            if ui.button("關閉").clicked() {
                                 self.error = None;
                             }
                         });

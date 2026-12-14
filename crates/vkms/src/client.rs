@@ -65,7 +65,7 @@ impl Client {
     pub fn connect_to(path: &str) -> Result<Self> {
         let stream = UnixStream::connect(path).map_err(|error| {
             Disconnected(format!(
-                "无法连接虚拟显示器辅助程序（{path}）：{error}；它可能没有安装或没有运行"
+                "無法連線虛擬顯示器輔助程式（{path}）：{error}。它可能沒有安裝或沒有執行"
             ))
         })?;
         stream.set_read_timeout(Some(TIMEOUT))?;
@@ -78,7 +78,7 @@ impl Client {
 
     pub fn create(&mut self, width: u32, height: u32, hz: u32) -> Result<String> {
         let reply = self.call(&Request::Create { width, height, hz })?;
-        reply.connector.context("辅助程序没有报出连接器名")
+        reply.connector.context("輔助程式沒有報出連接器名")
     }
 
     pub fn destroy(&mut self, connector: &str) -> Result<()> {
@@ -90,7 +90,7 @@ impl Client {
 
     pub fn status(&mut self) -> Result<Status> {
         let reply = self.call(&Request::Status)?;
-        reply.status.context("辅助程序没有报出状态")
+        reply.status.context("輔助程式沒有報出狀態")
     }
 
     fn call(&mut self, request: &Request) -> Result<Reply> {
@@ -110,14 +110,14 @@ impl Client {
             // 而不是一次业务失败。
             Ok(read) => read,
             Err(error) => {
-                return Err(Disconnected(format!("读取辅助程序的应答失败：{error}")).into());
+                return Err(Disconnected(format!("讀取輔助程式的應答失敗：{error}")).into());
             }
         };
         if read == 0 {
-            return Err(Disconnected("辅助程序没有应答就断开了连接".into()).into());
+            return Err(Disconnected("輔助程式沒有應答就中斷連線".into()).into());
         }
         let reply: Reply = serde_json::from_str(&answer)
-            .with_context(|| format!("辅助程序的应答无法解析：{}", answer.trim()))?;
+            .with_context(|| format!("輔助程式的應答無法解析：{}", answer.trim()))?;
         reply.into_result()
     }
 }
@@ -142,7 +142,7 @@ impl Client {
 }
 
 fn send_failed(error: std::io::Error) -> anyhow::Error {
-    Disconnected(format!("向辅助程序发送请求失败：{error}")).into()
+    Disconnected(format!("向輔助程式傳送請求失敗：{error}")).into()
 }
 
 #[cfg(test)]
@@ -151,9 +151,9 @@ mod tests {
 
     #[test]
     fn a_refusal_becomes_an_error_with_the_helpers_own_words() {
-        let reply = Reply::failed("没有空闲的虚拟显示器");
+        let reply = Reply::failed("沒有閒置的虛擬顯示器");
         let error = reply.into_result().unwrap_err();
-        assert!(error.to_string().contains("没有空闲的虚拟显示器"));
+        assert!(error.to_string().contains("沒有閒置的虛擬顯示器"));
         assert!(
             error
                 .downcast_ref::<crate::protocol::Unsupported>()
@@ -164,14 +164,14 @@ mod tests {
     /// 「这台机器做不了」要能和普通拒绝区分开，诊断页才说得出「内核不支持」。
     #[test]
     fn an_unsupported_reply_is_marked_as_such() {
-        let reply = Reply::unsupported("本机内核 6.8 的 VKMS 不支持 configfs");
+        let reply = Reply::unsupported("本機核心 6.8 的 VKMS 不支援 configfs");
         let error = reply.into_result().unwrap_err();
         assert!(
             error
                 .downcast_ref::<crate::protocol::Unsupported>()
                 .is_some()
         );
-        assert!(error.to_string().contains("不支持 configfs"));
+        assert!(error.to_string().contains("不支援 configfs"));
     }
 
     #[test]
@@ -193,7 +193,7 @@ mod tests {
         let listener = std::os::unix::net::UnixListener::bind(&path).unwrap();
         let server = std::thread::spawn(move || {
             let (stream, _) = listener.accept().unwrap();
-            let mut line = serde_json::to_vec(&Reply::failed("虚拟显示器辅助程序忙")).unwrap();
+            let mut line = serde_json::to_vec(&Reply::failed("虛擬顯示器輔助程式忙")).unwrap();
             line.push(b'\n');
             (&stream).write_all(&line).unwrap();
             // 不读请求就整个关掉：之后的 write 必然失败。
@@ -221,7 +221,7 @@ mod tests {
             Request::Status,
         ] {
             let text = serde_json::to_string(&request).unwrap();
-            assert!(!text.contains('\n'), "一行一条：{text}");
+            assert!(!text.contains('\n'), "一行一條：{text}");
             assert_eq!(serde_json::from_str::<Request>(&text).unwrap(), request);
         }
     }

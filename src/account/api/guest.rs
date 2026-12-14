@@ -25,14 +25,14 @@ impl NrdApi {
         let mut response: ApiEnvelope<Credentials> =
             self.send(CREATE, CREATE.path, Vec::new()).await?;
         if response.code != 0 {
-            response.msg = format!("游客身份申请失败（{}）", response.code);
+            response.msg = format!("訪客身分申請失敗（{}）", response.code);
         }
         response.into_data()
     }
 
     pub(crate) fn authenticate_guest(&mut self, credentials: Credentials) -> Result<()> {
-        anyhow::ensure!(!credentials.guest_id.is_empty(), "游客身份为空");
-        HeaderValue::from_str(&credentials.guest_id).context("游客身份无效")?;
+        anyhow::ensure!(!credentials.guest_id.is_empty(), "訪客身分為空");
+        HeaderValue::from_str(&credentials.guest_id).context("訪客身分無效")?;
         self.set_user_id(None)?;
         self.set_bearer_token(Some(&credentials.token))?;
         self.guest_id = Some(credentials.guest_id);

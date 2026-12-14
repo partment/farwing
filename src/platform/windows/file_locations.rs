@@ -4,12 +4,12 @@ use windows::Win32::{System::Com::CoTaskMemFree, UI::Shell::*};
 
 pub(crate) fn known_folders() -> Vec<(PathBuf, &'static str, &'static str)> {
     [
-        (FOLDERID_Documents, "文档", "document"),
+        (FOLDERID_Documents, "文件", "document"),
         (FOLDERID_Desktop, "桌面", "desktop"),
-        (FOLDERID_Pictures, "图片", "picture"),
-        (FOLDERID_Videos, "视频", "video"),
-        (FOLDERID_Music, "音乐", "music"),
-        (FOLDERID_Downloads, "下载", "download"),
+        (FOLDERID_Pictures, "圖片", "picture"),
+        (FOLDERID_Videos, "視訊", "video"),
+        (FOLDERID_Music, "音樂", "music"),
+        (FOLDERID_Downloads, "下載", "download"),
     ]
     .into_iter()
     .filter_map(|(id, name, icon)| unsafe {

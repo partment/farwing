@@ -50,11 +50,11 @@ impl ResolvedConnection {
                     .my_binded_devices
                     .iter()
                     .find(|d| d.device_id == self.target_device_id)
-                    .context("更新后设备已不在当前账号中")?;
+                    .context("更新後裝置已不在目前帳號中")?;
                 device.validated_device_id()?;
                 anyhow::ensure!(
                     device.platform == self.target_platform,
-                    "更新后的设备类型已变化"
+                    "更新後的裝置類型已變化"
                 );
                 if readiness.observe(
                     device.is_connected() && device.controlled_support && device.controllable,
@@ -69,7 +69,7 @@ impl ResolvedConnection {
                     reporter,
                     1,
                     "等待被控端更新完成",
-                    "更新尚未完成或被控端正在恢复上线，可关闭窗口取消等待",
+                    "更新尚未完成或被控端正在恢復上線，可關閉視窗取消等待",
                 );
                 tokio::time::sleep(crate::features::remote_upgrade::UPDATE_PROBE_INTERVAL).await;
             }
@@ -77,7 +77,7 @@ impl ResolvedConnection {
         cancellable(cancel, async {
             tokio::time::timeout_at(deadline, operation)
                 .await
-                .context("等待被控端更新完成超时，请稍后重新连接")?
+                .context("等待被控端更新完成逾時，請稍後重新連線")?
         })
         .await
     }
@@ -104,7 +104,7 @@ impl ResolvedConnection {
             {
                 anyhow::ensure!(
                     table.allows("multi_channel", None),
-                    "当前账号权益不支持同时连接多台设备"
+                    "目前帳號會員權益不支援同時連線多台裝置"
                 );
             }
             self.takeover = None;
@@ -168,7 +168,7 @@ impl ResolvedConnection {
         if self.target_device_id == self.controller_device_id {
             bail!("cannot connect the device to itself");
         }
-        report_progress(reporter, 3, "创建远程会话", "正在创建会话并获取信令凭据");
+        report_progress(reporter, 3, "建立遠端工作階段", "正在建立工作階段並取得信令認證資料");
         // 本机已经在这台设备上有房间（比如终端先连）时不再 join：第二次 join 会
         // 让服务端释放那个房间，先连的那条随之断开。
         let existing = if self.assist.is_none() { shared::room(&key) } else { None };
@@ -211,7 +211,7 @@ impl ResolvedConnection {
                     Err(error) => {
                         if force_join {
                             return Err(error).context(
-                                "接管请求未确认成功，未自动重试；请刷新设备状态后重新确认",
+                                "接管請求未確認成功，未自動再試一次。請重新整理裝置狀態後重新確認",
                             );
                         }
                         // F890D0: only retry the API outcomes classified by the
@@ -226,8 +226,8 @@ impl ResolvedConnection {
                         report_progress(
                             reporter,
                             3,
-                            "重新请求房间",
-                            format!("{error}；3 秒后重试（{retries}/5）"),
+                            "重新請求房間",
+                            format!("{error}。3 秒後再試一次（{retries}/5）"),
                         );
                         cancellable(cancel, async {
                             tokio::time::sleep(Duration::from_secs(3)).await;
@@ -251,10 +251,10 @@ impl ResolvedConnection {
                 .my_binded_devices
                 .iter()
                 .find(|device| device.device_id == self.target_device_id)
-                .context("更新后的设备已不在当前账号中")?;
+                .context("更新後的裝置已不在目前帳號中")?;
             anyhow::ensure!(
                 device.platform == self.target_platform,
-                "更新后的设备类型已变化"
+                "更新後的裝置類型已變化"
             );
             self.target_version = device.version_name.clone();
             self.refresh_after_upgrade = false;
@@ -449,14 +449,14 @@ pub(super) async fn resolve_connection_with_client(
     report_progress(
         reporter,
         1,
-        "验证本地会话",
-        "正在读取登录态、本机设备身份与显示能力",
+        "驗證本機工作階段",
+        "正在讀取登入狀態、本機裝置身分與顯示能力",
     );
     report_progress(
         reporter,
         2,
-        "恢复账号会话",
-        format!("正在初始化本机设备、核验保存的登录态，然后检查 {alias} 的在线与可观看状态"),
+        "恢復帳號工作階段",
+        format!("正在初始化本機裝置、核驗儲存的登入狀態，然後檢查 {alias} 的上線與可觀看狀態"),
     );
     let devices = client.list_devices().await?;
     if let Some(id) = target_id {
@@ -520,9 +520,9 @@ pub(super) async fn resolve_connection_with_client(
     report_progress(
         reporter,
         2,
-        "目标设备可连接",
+        "目標裝置可連線",
         format!(
-            "本机显示 {}×{} @ {} Hz；帧率上限 {} FPS，{}",
+            "本機顯示 {}×{} @ {} Hz。影格率上限 {} FPS，{}",
             display.width,
             display.height,
             display.refresh_hz,

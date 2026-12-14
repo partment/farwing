@@ -56,7 +56,7 @@ mod platform {
 
     fn acquire_named(name: PCWSTR) -> Result<Option<Instance>> {
         // Object lifetime is the reservation; no thread ownership or abandoned lock remains.
-        let handle = unsafe { CreateMutexW(None, false, name) }.context("创建程序实例保护失败")?;
+        let handle = unsafe { CreateMutexW(None, false, name) }.context("建立程式執行個體保護失敗")?;
         let exists = unsafe { GetLastError() } == ERROR_ALREADY_EXISTS;
         let instance = Instance(handle);
         if exists {
@@ -85,7 +85,7 @@ mod platform {
                 }
                 return result;
             }
-            Err(error) => format!("无法启动 OpenUUYC：{error:#}"),
+            Err(error) => format!("無法啟動 OpenUUYC：{error:#}"),
         };
         let message: Vec<u16> = message.encode_utf16().chain(Some(0)).collect();
         unsafe {
@@ -102,10 +102,10 @@ mod platform {
     pub(crate) fn register_window(window: &winit::window::Window) -> Result<()> {
         use winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
         let RawWindowHandle::Win32(handle) = window.window_handle()?.as_raw() else {
-            anyhow::bail!("控制中心窗口不是 Win32 窗口");
+            anyhow::bail!("控制中心視窗不是 Win32 視窗");
         };
         let hwnd = HWND(handle.hwnd.get() as *mut std::ffi::c_void);
-        anyhow::ensure!(show_message() != 0, "注册控制中心恢复消息失败");
+        anyhow::ensure!(show_message() != 0, "註冊控制中心恢復訊息失敗");
         unsafe {
             SetWindowSubclass(hwnd, Some(window_message), SHOW_SUBCLASS, 0).ok()?;
         }
@@ -116,7 +116,7 @@ mod platform {
                 Some(HANDLE(hwnd.0)),
             )
         }
-        .context("标记控制中心窗口失败");
+        .context("標記控制中心視窗失敗");
         if result.is_err() {
             unsafe {
                 let _ = RemoveWindowSubclass(hwnd, Some(window_message), SHOW_SUBCLASS);
@@ -218,7 +218,7 @@ mod platform {
                     let _ = AllowSetForegroundWindow(pid);
                 }
                 let message = show_message();
-                anyhow::ensure!(message != 0, "注册控制中心恢复消息失败");
+                anyhow::ensure!(message != 0, "註冊控制中心恢復訊息失敗");
                 PostMessageW(Some(hwnd), message, WPARAM(0), LPARAM(0))?;
             }
         }
@@ -233,10 +233,10 @@ mod platform {
     }
     pub(crate) fn reserve_installer() -> Result<Instance> {
         acquire_named(w!("Local\\OpenUUYC.Installer.v1"))?
-            .context("已有安装或卸载窗口，请先完成该操作")
+            .context("已有安裝或解除安裝視窗，請先完成該操作")
     }
     pub(crate) fn reserve_update() -> Result<Instance> {
-        acquire_named(w!("Local\\OpenUUYC.Updating.v1"))?.context("已有程序更新正在进行")
+        acquire_named(w!("Local\\OpenUUYC.Updating.v1"))?.context("已有程式更新正在進行")
     }
     pub(crate) struct Running {
         window: HWND,
@@ -313,15 +313,15 @@ mod platform {
             }
             anyhow::ensure!(
                 process::session(pid)? == session && vault::sid(pid)? == sid,
-                "运行版本不属于当前Windows用户会话"
+                "執行版本不屬於目前Windows使用者工作階段"
             );
-            anyhow::ensure!(found.is_none(), "检测到多个控制中心，暂不能进行更新");
+            anyhow::ensure!(found.is_none(), "檢測到多個控制中心，暫時不能進行更新");
             // Pin the process handle and verify the HWND still belongs to it.
             let mut current = 0;
             unsafe {
                 GetWindowThreadProcessId(window, Some(&mut current));
             }
-            anyhow::ensure!(current == pid, "运行程序已变化，请重试更新");
+            anyhow::ensure!(current == pid, "執行程式已變化，請再試一次更新");
             found = Some(Running {
                 window,
                 process: pinned,
@@ -335,7 +335,7 @@ mod platform {
     /// 错过就再也没有第二次机会了。
     pub(crate) fn deliver_uri(uri: &str) -> Result<()> {
         use windows::Win32::{System::DataExchange::COPYDATASTRUCT, UI::WindowsAndMessaging::*};
-        anyhow::ensure!(uri.len() <= MAX_ACTIVATION, "链接参数过长");
+        anyhow::ensure!(uri.len() <= MAX_ACTIVATION, "連結參數過長");
         let assistance = uri
             .get(..9)
             .is_some_and(|s| s.eq_ignore_ascii_case("uuremote:"));
@@ -351,7 +351,7 @@ mod platform {
                 std::thread::sleep(DELIVER_INTERVAL);
             }
         }
-        let running = running.context("请求已过期或控制中心已退出")?;
+        let running = running.context("請求已過期或控制中心已結束")?;
         // Retry only discovery. Once WM_COPYDATA is sent, a timeout has an unknown
         // delivery result and must not replay notifications or connection requests.
         // Protocol activation carries the user's foreground grant to the existing UI.
@@ -381,7 +381,7 @@ mod platform {
         };
         anyhow::ensure!(
             result.0 != 0 && accepted == 1,
-            "请求已失效或控制中心暂时不可用"
+            "請求已失效或控制中心暫時不可用"
         );
         Ok(())
     }
@@ -397,13 +397,13 @@ mod platform {
             if !unsafe { IsWindow(Some(self.window)) }.as_bool() {
                 anyhow::ensure!(
                     unsafe { WaitForSingleObject(self.process.0, 45_000) } == WAIT_OBJECT_0,
-                    "等待运行版本完成退出超时，更新未开始"
+                    "等待執行版本完成結束逾時，更新未開始"
                 );
                 return Ok(());
             }
             let mut reply = 0usize;
             let message = exit_message();
-            anyhow::ensure!(message != 0, "注册更新退出消息失败");
+            anyhow::ensure!(message != 0, "註冊更新結束訊息失敗");
             anyhow::ensure!(
                 unsafe {
                     SendMessageTimeoutW(
@@ -417,22 +417,22 @@ mod platform {
                     )
                 }
                 .0 != 0,
-                "运行版本未响应退出请求，更新未开始"
+                "執行版本未回應結束請求，更新未開始"
             );
-            anyhow::ensure!(reply != 2, "运行版本正在处理组件操作，暂不能更新");
+            anyhow::ensure!(reply != 2, "執行版本正在處理元件操作，暫時不能更新");
             if reply == 0 {
                 // Existing builds predate ExitForUpdate. Their current winit owner
                 // accepts this registered destroy request and runs the application's
                 // on_exit/shutdown cleanup. Never synthesize WM_DESTROY or kill a PID.
                 let destroy = unsafe { RegisterWindowMessageW(w!("Winit::DestroyMsg")) };
-                anyhow::ensure!(destroy != 0, "注册窗口退出消息失败");
+                anyhow::ensure!(destroy != 0, "註冊視窗結束訊息失敗");
                 unsafe {
                     PostMessageW(Some(self.window), destroy, WPARAM(0), LPARAM(0))?;
                 }
             }
             anyhow::ensure!(
                 unsafe { WaitForSingleObject(self.process.0, 45_000) } == WAIT_OBJECT_0,
-                "等待运行版本完成退出超时，更新未开始"
+                "等待執行版本完成結束逾時，更新未開始"
             );
             Ok(())
         }
@@ -467,7 +467,7 @@ mod platform {
             .create(true)
             .truncate(false)
             .open(&path)
-            .with_context(|| format!("创建程序实例保护失败：{}", path.display()))?;
+            .with_context(|| format!("建立程式執行個體保護失敗：{}", path.display()))?;
         match file.try_lock() {
             Ok(()) => Ok(Some(Instance(file))),
             Err(std::fs::TryLockError::WouldBlock) => {
@@ -475,13 +475,13 @@ mod platform {
                 // 叫不动（旧版本、通道不可用）就保持沉默，别假装又起了一份。
                 match activation {
                     super::Activation::Quiet => {
-                        eprintln!("OpenUUYC 已在运行，请勿重复启动。");
+                        eprintln!("OpenUUYC 已在執行，請勿重複啟動。");
                     }
                     super::Activation::Show =>
                     {
                         #[cfg(target_os = "linux")]
                         if crate::ui::control::activate().is_err() {
-                            eprintln!("OpenUUYC 已在运行，请勿重复启动。");
+                            eprintln!("OpenUUYC 已在執行，請勿重複啟動。");
                         }
                     }
                     // 链接是用户点出来的，接不过去就得说出来，不能一声不吭。
@@ -493,15 +493,15 @@ mod platform {
                         }
                         #[cfg(target_os = "linux")]
                         if crate::ui::control::open_link(uri).is_err() {
-                            eprintln!("协助链接没能交给已经在运行的 OpenUUYC。");
+                            eprintln!("協助連結沒能交給已經在執行的 OpenUUYC。");
                         }
                     }
                 }
                 Ok(None)
             }
             Err(std::fs::TryLockError::Error(error)) => {
-                eprintln!("无法启动 OpenUUYC：{error}");
-                Err(anyhow::Error::new(error).context("锁定程序实例保护失败"))
+                eprintln!("無法啟動 OpenUUYC：{error}");
+                Err(anyhow::Error::new(error).context("鎖定程式執行個體保護失敗"))
             }
         }
     }

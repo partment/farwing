@@ -197,7 +197,7 @@ pub(super) fn capture_loop(
                 screen.render_adapter.unwrap_or(screen.adapter),
                 &failed,
             )
-            .context("本会话的协商编码候选已全部失败")?;
+            .context("本工作階段的協商編碼候選已全部失敗")?;
         let hardware =
             candidate.capability.backend != crate::features::host::format::Backend::Software;
         let candidate_id = (
@@ -337,7 +337,7 @@ pub(super) fn capture_loop(
             && zero_copy_allowed
             && encoder::Encoder::hardware_images(candidate.capability.backend);
         {
-            let desktop = desktop.as_mut().context("缺少采集源")?;
+            let desktop = desktop.as_mut().context("缺少擷取源")?;
             if want_zero_copy != desktop.hardware_active() {
                 desktop.hardware_images(want_zero_copy);
             }
@@ -423,8 +423,8 @@ pub(super) fn capture_loop(
             need_keyframe(&keyframe, "pipeline_mode_changed");
             if let Some(key) = pipeline_target {
                 let rebuilding = Instant::now();
-                let source = desktop.as_ref().context("缺少采集源")?;
-                let raw_desc = source.raw_desc().context("采集源不再提供DXGI原始纹理")?;
+                let source = desktop.as_ref().context("缺少擷取源")?;
+                let raw_desc = source.raw_desc().context("擷取源不再提供DXGI原始紋理")?;
                 let source_adapter = source.screen.adapter;
                 let created =
                     match select_device(&source.device, source_adapter, &mut encoding_device) {
@@ -461,7 +461,7 @@ pub(super) fn capture_loop(
                             created.implementation(),
                             created.maximum_size(),
                             &screen,
-                            desktop.as_ref().context("缺少采集源")?.backend_name(),
+                            desktop.as_ref().context("缺少擷取源")?.backend_name(),
                         );
                         pipeline = Some(created);
                         pipeline_key = Some(key);
@@ -484,7 +484,7 @@ pub(super) fn capture_loop(
         // this timeout). Sleeping to a separate deadline first makes the loop
         // wake just after that present and wait a whole extra refresh.
         if pipeline.is_some() {
-            let stream = desktop.as_mut().context("缺少采集源")?;
+            let stream = desktop.as_mut().context("缺少擷取源")?;
             let generation_before = stream.generation;
             let raw = pipeline
                 .as_mut()
@@ -501,7 +501,7 @@ pub(super) fn capture_loop(
             metrics.capture.record(capture_started.elapsed());
             // 采集源被换掉（分辨率/后端/设备变了）时共享环作废：重建流水线，
             // 别把旧设备的纹理环继续往里灌。
-            let capture_state = desktop.as_ref().context("缺少采集源")?;
+            let capture_state = desktop.as_ref().context("缺少擷取源")?;
             screen = capture_state.screen.clone();
             if capture_state.generation != generation_before {
                 generation = capture_state.generation;
@@ -524,7 +524,7 @@ pub(super) fn capture_loop(
                 continue;
             };
             metrics.new_frames += u64::from(raw.is_new);
-            let size = pipeline_key.context("流水线缺少编码尺寸")?.0;
+            let size = pipeline_key.context("流水線缺少編碼尺寸")?.0;
             // 目标帧率低于刷新率时按截止时间丢帧，截止时间每次只推进一个周期：
             // 144Hz 屏上 60fps 才会 2/3 帧交替取（60fps），而不是每帧都等到
             // 下一个 ≥0.9 周期（48fps）。
@@ -660,7 +660,7 @@ pub(super) fn capture_loop(
                 continue;
             }
         }
-        let captured = desktop.as_mut().context("缺少采集源")?.next(
+        let captured = desktop.as_mut().context("缺少擷取源")?.next(
             wait_ms,
             wanted.quality,
             wanted.cursor_capture,
@@ -669,7 +669,7 @@ pub(super) fn capture_loop(
         );
         metrics.capture.record(capture_started.elapsed());
         let captured = captured?;
-        let capture_state = desktop.as_ref().context("缺少采集源")?;
+        let capture_state = desktop.as_ref().context("缺少擷取源")?;
         *lock(&pointer) = capture_state.cursor.clone();
         if generation != capture_state.generation {
             #[cfg(target_os = "macos")]
@@ -774,7 +774,7 @@ pub(super) fn capture_loop(
         // 发送队列满时在编码前就把这一帧丢掉，而不是编完了再丢：编完再丢会丢掉
         // 下游正在引用的参考帧，而主控那边没有 RTP 丢包、不会请求关键帧。队列
         // 只有这个线程往里放，编码期间容量只增不减，所以这里放行就不会再失败。
-        anyhow::ensure!(!sender.is_closed(), "画面发送队列已关闭");
+        anyhow::ensure!(!sender.is_closed(), "畫面傳送佇列已關閉");
         // The two shared slots already bound latency. A slow completion
         // must not serialize the next half second of capture. Never let a
         // cached keep-alive occupy the last slot ahead of real motion.
@@ -792,7 +792,7 @@ pub(super) fn capture_loop(
         let size = output_size(frame.width, frame.height, wanted.quality);
         // 采集源可能刚被换掉（GDI↔DXGI 恢复），设备要按这一帧所属的采集源取。
         let (source_adapter, source_handle) = {
-            let source = desktop.as_ref().context("缺少采集源")?;
+            let source = desktop.as_ref().context("缺少擷取源")?;
             (source.screen.adapter, source.device.clone())
         };
         let (source_device, device) =
@@ -828,7 +828,7 @@ pub(super) fn capture_loop(
                         active.implementation(),
                         active.maximum_size(),
                         &screen,
-                        desktop.as_ref().context("缺少采集源")?.backend_name(),
+                        desktop.as_ref().context("缺少擷取源")?.backend_name(),
                     );
                     current = Some(stream);
                     frame_metadata.clear();
@@ -872,7 +872,7 @@ pub(super) fn capture_loop(
             // 采集也切回去，`current` 认得这个变化，编码器会跟着重建。
             let created = match created {
                 Err(error) if zero_copy && hardware => {
-                    tracing::warn!(%error, "零拷贝链路建立失败，退回系统内存");
+                    tracing::warn!(%error, "零複製連線建立失敗，退回系統記憶體");
                     // 这里只把「不再试」记下来：`zero_copy` 留着，下一轮开头才会
                     // 真的去让采集切回系统内存，`current` 也才认得出这个变化。
                     zero_copy_allowed = false;
@@ -905,7 +905,7 @@ pub(super) fn capture_loop(
                         created.implementation(),
                         created.maximum_size(),
                         &screen,
-                        desktop.as_ref().context("缺少采集源")?.backend_name(),
+                        desktop.as_ref().context("缺少擷取源")?.backend_name(),
                     );
                     Some(created)
                 }
@@ -923,7 +923,7 @@ pub(super) fn capture_loop(
             encode_errors = 0;
             need_keyframe(&keyframe, "encoder_created");
         }
-        let active_encoder = encoder.as_mut().context("缺少编码器")?;
+        let active_encoder = encoder.as_mut().context("缺少編碼器")?;
         let needs_transfer = device != source_device;
         let transfer_started = Instant::now();
         let prepared = (|| -> Result<Option<crate::features::host::transfer::Delivery>> {
@@ -1065,7 +1065,7 @@ pub(super) fn capture_loop(
                             && actual.bit_depth_luma == output.format.depth
                             && actual.bit_depth_chroma == output.format.depth
                             && (actual.visible_width, actual.visible_height) == size,
-                        "编码器实际输出偏离协商格式"
+                        "編碼器實際輸出偏離協商格式"
                     );
                     // An aligned-only AV1 encoder pads the picture and only
                     // declares its real size; a receiver that cannot crop
@@ -1075,7 +1075,7 @@ pub(super) fn capture_loop(
                         && (actual.coded_width, actual.coded_height) != size
                     {
                         return Err(encoder::SwitchCandidate(format!(
-                            "对端不支持裁剪 AV1 对齐补边（编码 {}×{}，画面 {}×{}）",
+                            "遠端不支援裁剪 AV1 對齊補邊（編碼 {}×{}，畫面 {}×{}）",
                             actual.coded_width, actual.coded_height, size.0, size.1
                         ))
                         .into());
@@ -1262,7 +1262,7 @@ pub(super) fn capture_loop(
                     drop(frame);
                 }
                 Err(mpsc::error::TrySendError::Closed(_)) => {
-                    anyhow::bail!("画面发送队列已关闭");
+                    anyhow::bail!("畫面傳送佇列已關閉");
                 }
             }
         }

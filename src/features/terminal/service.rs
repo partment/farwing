@@ -110,11 +110,11 @@ impl Handle {
         let (reply, receiver) = oneshot::channel();
         self.commands
             .send(Command::List { reply })
-            .map_err(|_| anyhow::anyhow!("终端服务已停止"))?;
+            .map_err(|_| anyhow::anyhow!("終端機服務已停止"))?;
         tokio::time::timeout(REQUEST_TIMEOUT, receiver)
             .await
-            .context("等待终端会话列表超时")?
-            .context("终端服务已停止")?
+            .context("等待終端機工作階段清單逾時")?
+            .context("終端機服務已停止")?
             .map_err(anyhow::Error::msg)
     }
 
@@ -138,7 +138,7 @@ impl Handle {
                 output: output_tx,
                 reply,
             })
-            .map_err(|_| anyhow::anyhow!("终端服务已停止"))?;
+            .map_err(|_| anyhow::anyhow!("終端機服務已停止"))?;
         Ok(Attach {
             ready,
             input: input_tx,
@@ -235,7 +235,7 @@ pub(crate) async fn start_for(client: Arc<AuthenticatedClient>, device_id: &str)
         .my_binded_devices
         .iter()
         .find(|device| device.device_id == device_id)
-        .context("设备已不在当前账号中")?
+        .context("裝置已不在目前帳號中")?
         .clone();
     ensure!(
         matches!(device.platform, 1 | 4)
@@ -243,7 +243,7 @@ pub(crate) async fn start_for(client: Arc<AuthenticatedClient>, device_id: &str)
             && device.is_connected()
             && device.controllable
             && device.controlled_support,
-        "设备当前不可连接"
+        "裝置目前不可連線"
     );
     Ok(start(client, device))
 }
@@ -329,7 +329,7 @@ async fn run(
                         }
                         match reconnected {
                             Some(new) => connection = new,
-                            None => break Err(anyhow::anyhow!("对端关闭了终端连接")),
+                            None => break Err(anyhow::anyhow!("遠端關閉了終端機連線")),
                         }
                     }
                 }
@@ -456,11 +456,11 @@ async fn request_list(
     loop {
         let frame = tokio::time::timeout_at(deadline, connection.next_frame())
             .await
-            .context("等待终端会话列表超时")?
-            .context("对端关闭了终端连接")?;
+            .context("等待終端機工作階段清單逾時")?
+            .context("遠端關閉了終端機連線")?;
         match frame.kind {
             FrameType::ListSessionsResp => {
-                return serde_json::from_slice(&frame.payload).context("终端会话列表不是 JSON");
+                return serde_json::from_slice(&frame.payload).context("終端機工作階段清單不是 JSON");
             }
             FrameType::Stdout | FrameType::Exit | FrameType::Error => {
                 route_frame(frame, attachments)
@@ -491,8 +491,8 @@ async fn request_open(
     loop {
         let frame = tokio::time::timeout_at(deadline, connection.next_frame())
             .await
-            .context("等待终端打开响应超时")?
-            .context("对端关闭了终端连接")?;
+            .context("等待終端機開啟回應逾時")?
+            .context("遠端關閉了終端機連線")?;
         match frame.kind {
             FrameType::OpenResp => {
                 let value: serde_json::Value =
@@ -504,7 +504,7 @@ async fn request_open(
                         value
                             .get("message")
                             .and_then(serde_json::Value::as_str)
-                            .unwrap_or("对端拒绝打开终端")
+                            .unwrap_or("遠端拒絕開啟終端機")
                     );
                 }
                 let handle = value
@@ -512,7 +512,7 @@ async fn request_open(
                     .and_then(serde_json::Value::as_u64)
                     .and_then(|value| u32::try_from(value).ok())
                     .unwrap_or(frame.session);
-                ensure!(handle != 0, "对端没有返回终端编号");
+                ensure!(handle != 0, "遠端沒有返回終端機編號");
                 let name = value
                     .get("name")
                     .and_then(serde_json::Value::as_str)

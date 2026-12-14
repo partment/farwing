@@ -37,7 +37,7 @@ fn token() -> Result<Handle> {
         AdjustTokenPrivileges(token.0, false, Some(&privileges), 0, None, None)?;
         ensure!(
             GetLastError() == ERROR_SUCCESS,
-            "当前运行身份没有关机权限，请检查服务与系统策略"
+            "目前執行身分沒有關機權限，請檢查服務與系統策略"
         );
         Ok(token)
     }
@@ -72,12 +72,12 @@ pub(crate) fn execute(action: crate::features::host::power::Action) -> Result<()
         let _restore = Restore(old);
         InitiateSystemShutdownExW(
             None,
-            w!("OpenUUYC 远程电源请求"),
+            w!("OpenUUYC 遠端電源請求"),
             0,
             false,
             action == crate::features::host::power::Action::Reboot,
             SHTDN_REASON_MAJOR_OTHER | SHTDN_REASON_MINOR_OTHER | SHTDN_REASON_FLAG_PLANNED,
         )
-        .context("Windows 未接受电源请求")
+        .context("Windows 未接受電源請求")
     }
 }

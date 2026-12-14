@@ -258,7 +258,7 @@ impl Worker {
                         tracing::info!(error = %format!("{error:#}"),
                             "host capture source disappeared; waiting for display handoff");
                     } else {
-                        owner_handle.fail(format!("画面采集已停止：{error:#}"));
+                        owner_handle.fail(format!("畫面擷取已停止：{error:#}"));
                     }
                     owner_cancel.cancel();
                 }
@@ -357,7 +357,7 @@ impl Worker {
                 let payloads = match payloads {
                     Ok(v) => v,
                     Err(error) => {
-                        send_handle.fail(format!("视频分包失败：{error}"));
+                        send_handle.fail(format!("視訊分包失敗：{error}"));
                         send_cancel.cancel();
                         break;
                     }
@@ -476,7 +476,7 @@ impl Worker {
                             break;
                         }
                         Err(error) => {
-                            send_handle.fail(format!("画面发送失败：{error}"));
+                            send_handle.fail(format!("畫面傳送失敗：{error}"));
                             send_cancel.cancel();
                             complete = false;
                             break;

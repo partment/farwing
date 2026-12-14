@@ -17,7 +17,7 @@ pub(crate) fn open(
     let runtime = tokio::runtime::Handle::current();
     let key = format!("files:{}:{}", client.device_id(), device.device_id);
     let viewport = egui::ViewportBuilder::default()
-        .with_title(format!("OpenUUYC · {} · 文件传输", device.alias))
+        .with_title(format!("OpenUUYC · {} · 檔案傳輸", device.alias))
         .with_icon(crate::ui::branding::icon(false))
         .with_inner_size(theme::FILES_WINDOW_SIZE)
         .with_min_inner_size(theme::FILES_WINDOW_MIN);
@@ -135,11 +135,11 @@ impl crate::ui::App for Window {
                     ui.add_space(8.);
                     ui.label(
                         RichText::new(if s.connected {
-                            "● 已连接"
+                            "● 已連線"
                         } else if s.connecting {
-                            "正在连接…"
+                            "正在連線…"
                         } else {
-                            "未连接"
+                            "未連線"
                         })
                         .size(theme::SMALL)
                         .color(if s.connected {
@@ -153,9 +153,9 @@ impl crate::ui::App for Window {
                             .add_enabled(
                                 !s.connecting,
                                 controls::quiet_button(if s.connected {
-                                    "刷新两侧"
+                                    "重新整理兩側"
                                 } else {
-                                    "重新连接"
+                                    "重新連線"
                                 }),
                             )
                             .clicked()
@@ -172,7 +172,7 @@ impl crate::ui::App for Window {
                     crate::ui::controls::notice(
                         ui.ctx(),
                         "file-operation-error",
-                        "文件传输",
+                        "檔案傳輸",
                         crate::ui::controls::DialogIcon::Error,
                         error,
                     );
@@ -180,7 +180,7 @@ impl crate::ui::App for Window {
                 crate::ui::controls::observe_notice(
                     ui.ctx(),
                     "file-service-error",
-                    "文件传输",
+                    "檔案傳輸",
                     crate::ui::controls::DialogIcon::Error,
                     s.error.as_deref(),
                 );
@@ -336,11 +336,11 @@ impl Window {
                 };
                 let destination = if remote { &s.local } else { &s.remote };
                 if destination.busy || destination.error.is_some() || destination.path.is_empty() {
-                    self.error = Some("请先打开可用的目标文件夹".into());
+                    self.error = Some("請先開啟可用的目標資料夾".into());
                     return;
                 }
                 if target == ":/" {
-                    self.error = Some("请先打开目标文件夹".into());
+                    self.error = Some("請先開啟目標資料夾".into());
                     return;
                 }
                 let records = entries
@@ -399,15 +399,15 @@ fn operation_prompt(ctx: &egui::Context, d: &mut Dialog, policy: &mut i32) -> (b
             let title = match d {
                 Dialog::Transfer(r) => {
                     if r.first().is_some_and(|r| r.direction == Direction::Upload) {
-                        "发送文件"
+                        "傳送檔案"
                     } else {
-                        "接收文件"
+                        "接收檔案"
                     }
                 }
-                Dialog::Create(..) => "新建文件夹",
-                Dialog::Rename(..) => "重命名",
-                Dialog::Delete(..) => "删除文件？",
-                Dialog::Cancel(..) => "取消传输？",
+                Dialog::Create(..) => "新增資料夾",
+                Dialog::Rename(..) => "重新命名",
+                Dialog::Delete(..) => "刪除檔案？",
+                Dialog::Cancel(..) => "取消傳輸？",
             };
             no = crate::ui::controls::dialog_header(
                 ui,
@@ -421,7 +421,7 @@ fn operation_prompt(ctx: &egui::Context, d: &mut Dialog, policy: &mut i32) -> (b
             );
             match d {
                 Dialog::Transfer(records) => {
-                    ui.label(format!("{} 个项目", records.len()));
+                    ui.label(format!("{} 個項目", records.len()));
                     egui::ScrollArea::vertical()
                         .id_salt("file-transfer-confirm-items")
                         .max_height(120.)
@@ -431,19 +431,19 @@ fn operation_prompt(ctx: &egui::Context, d: &mut Dialog, policy: &mut i32) -> (b
                             }
                         });
                     if let Some(r) = records.first() {
-                        ui.label(format!("目标：{}", r.destination));
+                        ui.label(format!("目標：{}", r.destination));
                     }
                     ui.add_space(12.);
                     egui::ComboBox::from_id_salt("file-conflict")
                         .selected_text(match *policy {
-                            1 => "同名时覆盖",
-                            3 => "同名时跳过",
-                            _ => "同名时保留两份",
+                            1 => "同名時覆蓋",
+                            3 => "同名時跳過",
+                            _ => "同名時保留兩份",
                         })
                         .show_ui(ui, |ui| {
-                            ui.selectable_value(policy, 2, "同名时保留两份");
-                            ui.selectable_value(policy, 1, "同名时覆盖");
-                            ui.selectable_value(policy, 3, "同名时跳过");
+                            ui.selectable_value(policy, 2, "同名時保留兩份");
+                            ui.selectable_value(policy, 1, "同名時覆蓋");
+                            ui.selectable_value(policy, 3, "同名時跳過");
                         });
                 }
                 Dialog::Create(_, path, name) => {
@@ -463,23 +463,23 @@ fn operation_prompt(ctx: &egui::Context, d: &mut Dialog, policy: &mut i32) -> (b
                 Dialog::Delete(remote, e) => {
                     ui.label(format!(
                         "{}：{}",
-                        if *remote { "远端" } else { "本机" },
+                        if *remote { "遠端" } else { "本機" },
                         e.full_path
                     ));
                     ui.label(if e.entry_type < 4 {
-                        "将永久删除此文件夹及其中全部内容。"
+                        "將永久刪除此資料夾及其中全部內容。"
                     } else {
-                        "将永久删除此文件，无法撤销。"
+                        "將永久刪除此檔案，無法撤銷。"
                     });
                 }
                 Dialog::Cancel(_) => {
-                    ui.label("停止此任务并清理未完成的临时文件。已完成的文件会保留。");
+                    ui.label("停止此工作並清理未完成的臨時檔案。已完成的檔案會保留。");
                 }
             }
             let (accept, dismiss) = crate::ui::controls::dialog_actions(
                 ui,
                 Some(
-                    crate::ui::controls::DialogAction::new("确认")
+                    crate::ui::controls::DialogAction::new("確認")
                         .danger(matches!(d, Dialog::Delete(..))),
                 ),
                 Some("取消"),

@@ -62,14 +62,14 @@ impl Manager {
             for entry in &mut self.entries {
                 if let Some(m) = &entry.manifest {
                     let result = (|| -> Result<()> {
-                        ensure!(counts.get(&m.id) == Some(&1), "插件 ID 重复");
-                        let dir = m.path.parent().context("缺少目录")?;
-                        let library = std::fs::canonicalize(&m.path).context("缺少动态库")?;
-                        ensure!(library.starts_with(dir), "动态库超出插件目录");
+                        ensure!(counts.get(&m.id) == Some(&1), "外掛程式 ID 重複");
+                        let dir = m.path.parent().context("缺少資料夾")?;
+                        let library = std::fs::canonicalize(&m.path).context("缺少動態庫")?;
+                        ensure!(library.starts_with(dir), "動態庫超出外掛程式資料夾");
                         for dependency in &m.dependencies {
                             ensure!(
                                 counts.get(dependency) == Some(&1),
-                                "缺少或重复依赖：{dependency}"
+                                "缺少或重複依賴：{dependency}"
                             );
                         }
                         let mut effective = m.clone();
@@ -77,8 +77,8 @@ impl Manager {
                         for key in ["model", "runtime"] {
                             if let Some(file) = effective.config.get(key).and_then(|v| v.as_str()) {
                                 let resource = std::fs::canonicalize(dir.join(file))
-                                    .with_context(|| format!("缺少文件：{file}"))?;
-                                ensure!(resource.starts_with(dir), "资源超出插件目录");
+                                    .with_context(|| format!("缺少檔案：{file}"))?;
+                                ensure!(resource.starts_with(dir), "資源超出外掛程式資料夾");
                             }
                         }
                         Ok(())
@@ -104,7 +104,7 @@ impl Manager {
                         && let Some(dependency) =
                             manifest.dependencies.iter().find_map(|id| failed.get(id))
                     {
-                        entry.error = Some(format!("依赖不可用：{dependency}"));
+                        entry.error = Some(format!("依賴不可用：{dependency}"));
                         changed = true;
                     }
                 }
@@ -132,19 +132,19 @@ impl Manager {
     pub fn show(&mut self, ui: &mut egui::Ui) {
         ui.horizontal(|ui| {
             ui.label(
-                egui::RichText::new("插件管理")
+                egui::RichText::new("外掛程式管理")
                     .size(crate::ui::theme::TITLE)
                     .strong(),
             );
             if !self.graphs {
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    if ui.button("插件文件夹").clicked()
+                    if ui.button("外掛程式資料夾").clicked()
                         && let Err(e) = root().and_then(|p| open_folder(&p))
                     {
                         self.error = Some(e.to_string());
                     }
                     if ui
-                        .add_enabled(self.edit.is_none(), egui::Button::new("刷新"))
+                        .add_enabled(self.edit.is_none(), egui::Button::new("重新整理"))
                         .clicked()
                     {
                         self.refresh();
@@ -154,8 +154,8 @@ impl Manager {
         });
         ui.add_space(8.0);
         ui.horizontal(|ui| {
-            ui.selectable_value(&mut self.graphs, false, "已安装");
-            ui.selectable_value(&mut self.graphs, true, "节点图");
+            ui.selectable_value(&mut self.graphs, false, "已安裝");
+            ui.selectable_value(&mut self.graphs, true, "節點圖");
         });
         ui.add_space(8.0);
         if self.graphs {
@@ -169,7 +169,7 @@ impl Manager {
             crate::ui::controls::notice(
                 ui.ctx(),
                 "plugin-manager-error",
-                "插件管理",
+                "外掛程式管理",
                 crate::ui::controls::DialogIcon::Error,
                 error,
             );
@@ -178,7 +178,7 @@ impl Manager {
             crate::ui::controls::notice(
                 ui.ctx(),
                 "plugin-manager-notice",
-                "插件管理",
+                "外掛程式管理",
                 crate::ui::controls::DialogIcon::Info,
                 message,
             );
@@ -192,17 +192,17 @@ impl Manager {
             ui.add_sized(
                 [search_width, crate::ui::controls::HEIGHT],
                 crate::ui::controls::singleline(&mut self.search, crate::ui::controls::HEIGHT)
-                    .hint_text("搜索插件或节点"),
+                    .hint_text("搜尋外掛程式或節點"),
             );
             egui::ComboBox::from_id_salt("plugin-type")
                 .width(120.0)
                 .selected_text(if self.filter.is_empty() {
-                    "全部类型"
+                    "全部類型"
                 } else {
                     kind(&self.filter)
                 })
                 .show_ui(ui, |ui| {
-                    ui.selectable_value(&mut self.filter, String::new(), "全部类型");
+                    ui.selectable_value(&mut self.filter, String::new(), "全部類型");
                     for category in ["nodes", "inference"] {
                         ui.selectable_value(&mut self.filter, category.into(), kind(category));
                     }
@@ -216,9 +216,9 @@ impl Manager {
                     })
                     .count();
                 ui.weak(if count == self.entries.len() {
-                    format!("{count} 个插件")
+                    format!("{count} 個外掛程式")
                 } else {
-                    format!("{count} / {} 个插件", self.entries.len())
+                    format!("{count} / {} 個外掛程式", self.entries.len())
                 });
             });
         });
@@ -247,13 +247,13 @@ impl Manager {
             let (header, _) = ui
                 .allocate_exact_size(egui::vec2(ui.available_width(), 26.0), egui::Sense::hover());
             for (offset, label) in [
-                (12.0, "插件"),
-                (columns[1], "类型"),
+                (12.0, "外掛程式"),
+                (columns[1], "類型"),
                 (columns[2], "版本"),
-                (columns[3], "状态"),
+                (columns[3], "狀態"),
                 (columns[4], "操作"),
             ] {
-                if !wide && matches!(label, "类型" | "版本") {
+                if !wide && matches!(label, "類型" | "版本") {
                     continue;
                 }
                 ui.painter().text(
@@ -268,9 +268,9 @@ impl Manager {
                 ui.add_space(28.0);
                 ui.vertical_centered(|ui| {
                     ui.weak(if self.entries.is_empty() {
-                        "尚未安装插件"
+                        "尚未安裝外掛程式"
                     } else {
-                        "没有匹配的插件"
+                        "沒有相符的外掛程式"
                     });
                 });
             }
@@ -298,12 +298,12 @@ impl Manager {
                                 .parent()
                                 .and_then(Path::file_name)
                                 .map(|s| s.to_string_lossy().into_owned())
-                                .unwrap_or_else(|| "无效插件".into())
+                                .unwrap_or_else(|| "無效外掛程式".into())
                         },
                         |m| m.name.clone(),
                     );
                     let subtitle = entry.manifest.as_ref().map_or_else(
-                        || "无法读取插件清单".into(),
+                        || "無法讀取外掛程式清單".into(),
                         |m| {
                             if wide {
                                 m.id.clone()
@@ -372,7 +372,7 @@ impl Manager {
                         ui.colored_label(
                             color,
                             if entry.error.is_some() {
-                                "异常"
+                                "異常"
                             } else if !entry.node_errors.is_empty() {
                                 "部分可用"
                             } else {
@@ -384,14 +384,14 @@ impl Manager {
                                 .error
                                 .as_deref()
                                 .or_else(|| entry.node_errors.values().next().map(String::as_str))
-                                .unwrap_or("安装检查通过"),
+                                .unwrap_or("安裝檢查通過"),
                         );
                     });
                     cell(ui, row, columns[4], row.width() - columns[4] - 8.0, |ui| {
                         if ui
                             .add_sized(
                                 [48.0, crate::ui::controls::HEIGHT],
-                                egui::Button::new(if expanded { "收起" } else { "详情" }),
+                                egui::Button::new(if expanded { "收合" } else { "詳細資料" }),
                             )
                             .clicked()
                         {
@@ -404,7 +404,7 @@ impl Manager {
                         if ui
                             .add_sized(
                                 [58.0, crate::ui::controls::HEIGHT],
-                                egui::Button::new("文件夹"),
+                                egui::Button::new("資料夾"),
                             )
                             .clicked()
                         {
@@ -414,7 +414,7 @@ impl Manager {
                             && ui
                                 .add_sized(
                                     [48.0, crate::ui::controls::HEIGHT],
-                                    egui::Button::new("配置"),
+                                    egui::Button::new("設定"),
                                 )
                                 .clicked()
                         {
@@ -435,14 +435,14 @@ impl Manager {
                                 crate::ui::controls::observe_notice(
                                     ui.ctx(),
                                     ("plugin-entry-error", &entry.path),
-                                    "插件检查失败",
+                                    "外掛程式檢查失敗",
                                     crate::ui::controls::DialogIcon::Error,
                                     entry.error.as_deref(),
                                 );
                                 if let Some(m) = &entry.manifest {
                                     if !m.dependencies.is_empty() {
                                         ui.label(format!(
-                                            "依赖   {}",
+                                            "依賴   {}",
                                             m.dependencies
                                                 .iter()
                                                 .map(|id| names
@@ -457,7 +457,7 @@ impl Manager {
                                         crate::ui::controls::observe_notice(
                                             ui.ctx(),
                                             ("plugin-node-error", &entry.path, &node.type_id),
-                                            "插件节点检查失败",
+                                            "外掛程式節點檢查失敗",
                                             crate::ui::controls::DialogIcon::Error,
                                             entry
                                                 .node_errors
@@ -547,7 +547,7 @@ impl Manager {
                     edit.document
                         .get("name")
                         .and_then(|v| v.as_str())
-                        .unwrap_or("模块配置"),
+                        .unwrap_or("模組設定"),
                 )
                 .size(crate::ui::theme::DIALOG_TITLE)
                 .strong(),
@@ -556,7 +556,7 @@ impl Manager {
                 save = ui
                     .add_sized(
                         [72.0, crate::ui::controls::HEIGHT],
-                        crate::ui::controls::primary("保存"),
+                        crate::ui::controls::primary("儲存"),
                     )
                     .clicked();
                 cancel |= ui
@@ -598,7 +598,7 @@ impl Manager {
                 Ok(()) => {
                     self.edit = None;
                     self.refresh();
-                    self.notice = Some("配置已保存".into());
+                    self.notice = Some("設定已儲存".into());
                 }
                 Err(e) => self.error = Some(e.to_string()),
             }
@@ -611,7 +611,7 @@ impl Manager {
 
 fn kind(capability: &str) -> &'static str {
     match capability {
-        "nodes" => "节点插件",
+        "nodes" => "節點外掛程式",
         "inference" => "推理引擎",
         _ => "未知",
     }

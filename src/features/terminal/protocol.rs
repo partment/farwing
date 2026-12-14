@@ -126,9 +126,9 @@ pub(crate) struct SessionInfo {
 impl SessionInfo {
     pub(crate) fn state_label(&self) -> &'static str {
         match self.state.as_str() {
-            "running" => "运行中",
-            "detached" => "已分离",
-            "exited" => "已退出",
+            "running" => "執行中",
+            "detached" => "已分離",
+            "exited" => "已結束",
             _ => "未知",
         }
     }

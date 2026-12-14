@@ -39,12 +39,12 @@ impl InputTexture {
                     None,
                     Some(&mut copy),
                 )?;
-                let copy = copy.context("采集shader纹理")?;
+                let copy = copy.context("擷取shader紋理")?;
                 device.CreateShaderResourceView(&copy, None, Some(&mut view))?;
-                self.resource = Some((copy, view.context("采集shader视图")?));
+                self.resource = Some((copy, view.context("擷取shader視圖")?));
                 self.layout = (desc.Width, desc.Height, desc.Format);
             }
-            let input = self.resource.as_ref().context("采集转换输入缺失")?;
+            let input = self.resource.as_ref().context("擷取轉換輸入遺失")?;
             if input.0 != *texture {
                 context.CopyResource(&input.0, texture);
             }
@@ -91,10 +91,10 @@ impl Converter {
             )?;
             Ok(Self {
                 timing: super::gpu_diagnostics::Timing::new(device, "capture preprocess"),
-                vertex: vertex.context("采集vertex shader")?,
-                pixel: pixel.context("采集pixel shader")?,
-                sampler: sampler.context("采集sampler")?,
-                params: params.context("采集参数buffer")?,
+                vertex: vertex.context("擷取vertex shader")?,
+                pixel: pixel.context("擷取pixel shader")?,
+                sampler: sampler.context("擷取sampler")?,
+                params: params.context("擷取參數buffer")?,
                 input: InputTexture::default(),
                 output: None,
                 destination: (0, 0, false),
@@ -176,12 +176,12 @@ impl Converter {
                     None,
                     Some(&mut output),
                 )?;
-                let output = output.context("采集转换输出")?;
+                let output = output.context("擷取轉換輸出")?;
                 device.CreateRenderTargetView(&output, None, Some(&mut target))?;
-                self.output = Some((output, target.context("采集转换目标")?));
+                self.output = Some((output, target.context("擷取轉換目標")?));
                 self.destination = (size.0, size.1, hdr);
             }
-            let output = self.output.as_ref().context("采集转换输出缺失")?;
+            let output = self.output.as_ref().context("擷取轉換輸出遺失")?;
             let mut values = [0f32; 12];
             values[..4].copy_from_slice(&[
                 rotation.0 as f32,

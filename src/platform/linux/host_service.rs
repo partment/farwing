@@ -119,7 +119,7 @@ pub(crate) mod startup {
         "/etc/systemd/user/openuuyc.service",
     ];
     /// 两种机制都要用户配置目录：XDG 条目写在那里，便携运行时的单元也写在那里。
-    const NO_CONFIG_DIR: &str = "无法确定用户配置目录（HOME 与 XDG_CONFIG_HOME 都没有设置），写不了 systemd 用户单元，也写不了 XDG 自启动条目";
+    const NO_CONFIG_DIR: &str = "無法確定使用者設定資料夾（HOME 與 XDG_CONFIG_HOME 都沒有設定），寫不了 systemd 使用者單元，也寫不了 XDG 自動啟動項目";
     /// 本进程就在这个图形会话里跑，答案在运行期间不会变，所以只查一次。
     static REACHABLE: OnceLock<bool> = OnceLock::new();
 
@@ -128,7 +128,7 @@ pub(crate) mod startup {
             .map(PathBuf::from)
             .filter(|path| path.is_absolute())
             .or_else(|| std::env::var_os("HOME").map(|home| PathBuf::from(home).join(".config")))
-            .context("无法确定用户配置目录")
+            .context("無法確定使用者設定資料夾")
     }
 
     /// 桌面有没有把自己接进 `graphical-session.target`：接了用 systemd 单元，没接
@@ -152,7 +152,7 @@ pub(crate) mod startup {
             .output()
         {
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
-            result => result.context("无法执行 systemctl").map(Some),
+            result => result.context("無法執行 systemctl").map(Some),
         }
     }
 
@@ -171,7 +171,7 @@ pub(crate) mod startup {
         };
         anyhow::ensure!(
             output.status.success(),
-            "systemctl --user {} 失败：{reason}",
+            "systemctl --user {} 失敗：{reason}",
             args.join(" ")
         );
         Ok(())
@@ -220,9 +220,9 @@ pub(crate) mod startup {
         if !enabled {
             return places.disable();
         }
-        anyhow::ensure!(path.is_file(), "尚未部署自启动程序");
-        let image = path.to_str().context("程序路径不是 UTF-8")?;
-        anyhow::ensure!(!image.contains(['\n', '\r']), "程序路径含换行");
+        anyhow::ensure!(path.is_file(), "尚未部署自動啟動程式");
+        let image = path.to_str().context("程式路徑不是 UTF-8")?;
+        anyhow::ensure!(!image.contains(['\n', '\r']), "程式路徑含換行");
         places.enable(image, session_reachable())
     }
 
@@ -273,13 +273,13 @@ pub(crate) mod startup {
             if systemd {
                 self.enable_unit(image)?;
                 if let Err(error) = self.remove_entry() {
-                    tracing::warn!(error = %format!("{error:#}"), "XDG 自启动条目没能删除");
+                    tracing::warn!(error = %format!("{error:#}"), "XDG 自動啟動項目沒能刪除");
                 }
             } else {
                 self.write_entry(image)?;
                 // 先前在接了 target 的桌面上开过单元：留着它，回到那个桌面时会起两次。
                 if let Err(error) = self.disable_unit() {
-                    tracing::warn!(error = %format!("{error:#}"), "自启动单元没能停用");
+                    tracing::warn!(error = %format!("{error:#}"), "自動啟動單元沒能停用");
                 }
             }
             Ok(())
@@ -296,7 +296,7 @@ pub(crate) mod startup {
             let text = match std::fs::read_to_string(&entry) {
                 Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(false),
                 result => {
-                    result.with_context(|| format!("无法读取自启动设置 {}", entry.display()))?
+                    result.with_context(|| format!("無法讀取自動啟動設定 {}", entry.display()))?
                 }
             };
             Ok(!text.lines().map(str::trim).any(|line| {
@@ -311,13 +311,13 @@ pub(crate) mod startup {
                 std::fs::create_dir_all(directory)?;
             }
             std::fs::write(&entry, entry_body(image))
-                .with_context(|| format!("无法写入自启动设置 {}", entry.display()))
+                .with_context(|| format!("無法寫入自動啟動設定 {}", entry.display()))
         }
 
         fn remove_entry(&self) -> Result<()> {
             match std::fs::remove_file(self.entry()) {
                 Err(error) if error.kind() != std::io::ErrorKind::NotFound => {
-                    Err(error).context("无法删除本程序自启动设置")
+                    Err(error).context("無法刪除本程式自動啟動設定")
                 }
                 _ => Ok(()),
             }
@@ -346,10 +346,10 @@ pub(crate) mod startup {
                 // 状态查不到时标准输出是空的，退出码非零同样只是「没启用」。
                 "" if !output.status.success() => Ok(false),
                 "" => bail!(
-                    "systemctl --user is-enabled 没有给出状态：{}",
+                    "systemctl --user is-enabled 沒有給出狀態：{}",
                     String::from_utf8_lossy(&output.stderr).trim()
                 ),
-                other => bail!("无法识别的单元状态：{other}"),
+                other => bail!("無法辨識的單元狀態：{other}"),
             }
         }
 
@@ -364,7 +364,7 @@ pub(crate) mod startup {
                     std::fs::create_dir_all(directory)?;
                 }
                 std::fs::write(&generated, unit_body(image))
-                    .with_context(|| format!("无法写入自启动单元 {}", generated.display()))?;
+                    .with_context(|| format!("無法寫入自動啟動單元 {}", generated.display()))?;
                 systemctl(&["daemon-reload"])?;
             }
             // 这里只 enable 不 --now：正在跑的就是本进程，再起一份会被实例锁挡住。
@@ -380,7 +380,7 @@ pub(crate) mod startup {
             // 只删我们自己写的那份；包装的单元归包管。
             let generated = self.generated_unit();
             if generated.exists() {
-                std::fs::remove_file(&generated).context("删除自启动单元失败")?;
+                std::fs::remove_file(&generated).context("刪除自動啟動單元失敗")?;
                 // 没有 systemd 时也就没有要重新加载的用户管理器。
                 if let Some(output) = run_systemctl(&["daemon-reload"])? {
                     checked(&["daemon-reload"], &output)?;
@@ -418,26 +418,26 @@ pub(crate) mod startup {
         let specifier = image.replace('%', "%%");
         format!(
             "[Unit]\n\
-             Description=OpenUUYC 远程被控\n\
-             # 被控要有画面可采，所以跟着图形会话走：会话结束就停，也不在没人登录时硬撑。\n\
+             Description=OpenUUYC 遠端被控\n\
+             # 被控要有畫面可採，所以跟著圖形工作階段走：工作階段結束就停，也不在沒人登入時硬撐。\n\
              PartOf=graphical-session.target\n\
              After=graphical-session.target xdg-desktop-portal.service\n\
-             # 程序不在时（例如已卸载，只剩这份写在 ~/.config 里的单元）跳过这次启动：\n\
-             # 条件不满足是 skipped 而不是 failed，Restart= 不会再试。\n\
+             # 程式不在時（例如已解除安裝，只剩這份寫在 ~/.config 裡的單元）跳過這次啟動：\n\
+             # 條件不符是 skipped 而不是 failed，Restart= 不會再試。\n\
              ConditionFileIsExecutable={}\n\
-             # 与 Sunshine 的用户单元相同：偶尔崩溃照样拉起，一启动就崩的约 25 秒后停下，\n\
-             # 不会无休止地重启、刷日志。\n\
+             # 與 Sunshine 的使用者單元相同：偶爾當機照樣啟動，一啟動就崩的約 25 秒後停下，\n\
+             # 不會無休止地重新啟動、刷記錄。\n\
              StartLimitIntervalSec=500\n\
              StartLimitBurst=5\n\
              \n\
              [Service]\n\
              Type=simple\n\
              ExecStart={} gui --background\n\
-             # 崩了自动回来；从托盘退出是正常退出，不会又被拉起来。\n\
+             # 崩了自動回來。從系統匣結束是正常結束，不會又被啟動來。\n\
              Restart=on-failure\n\
              RestartSec=5\n\
-             # 默认的 control-group 会把子进程一起杀掉：显示恢复守护（`process_group(0)`）\n\
-             # 本该跨崩溃活着，`xdg-open` 打开的浏览器也不该跟着退。\n\
+             # 預設的 control-group 會把子處理程序一起殺掉：顯示恢復守護（`process_group(0)`）\n\
+             # 本該跨當機活著，`xdg-open` 開啟的瀏覽器也不該跟著退。\n\
              KillMode=process\n\
              \n\
              [Install]\n\
@@ -450,10 +450,10 @@ pub(crate) mod startup {
     /// 单元里表达不了的可执行路径：换行会把一行写成两行，`"` 与 `\` 在 systemd 的
     /// 命令行解析里是特殊字符（`Executable path contains special characters`）。
     fn check_image(image: &str) -> Result<()> {
-        anyhow::ensure!(!image.contains(['\n', '\r']), "程序路径含换行");
+        anyhow::ensure!(!image.contains(['\n', '\r']), "程式路徑含換行");
         anyhow::ensure!(
             !image.contains(['"', '\\']),
-            "程序路径含引号或反斜杠，无法写入自启动单元"
+            "程式路徑含引號或反斜槓，無法寫入自動啟動單元"
         );
         Ok(())
     }
@@ -497,8 +497,8 @@ pub(crate) mod startup {
                 "KillMode=process",
                 "WantedBy=graphical-session.target",
             ] {
-                assert!(shipped.contains(line), "单元文件缺少 {line}");
-                assert!(generated.contains(line), "生成的单元缺少 {line}");
+                assert!(shipped.contains(line), "單元檔案缺少 {line}");
+                assert!(generated.contains(line), "產生的單元缺少 {line}");
             }
             assert!(shipped.contains("ExecStart=/usr/bin/OpenUUYC gui --background"));
         }
@@ -577,7 +577,7 @@ pub(crate) fn reserve_presence(device: &str) -> Result<Option<PresenceReservatio
             && device
                 .bytes()
                 .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_'),
-        "设备标识无效"
+        "裝置識別碼無效"
     );
     let base = std::env::var_os("XDG_RUNTIME_DIR")
         .map(PathBuf::from)
@@ -591,7 +591,7 @@ pub(crate) fn reserve_presence(device: &str) -> Result<Option<PresenceReservatio
         .truncate(false)
         .write(true)
         .open(&path)
-        .with_context(|| format!("无法打开在线状态锁 {}", path.display()))?;
+        .with_context(|| format!("無法開啟上線狀態鎖 {}", path.display()))?;
     match file.try_lock() {
         Ok(()) => Ok(Some(PresenceReservation(file))),
         Err(std::fs::TryLockError::WouldBlock) => Ok(None),
@@ -603,7 +603,7 @@ pub(crate) fn reserve_presence(device: &str) -> Result<Option<PresenceReservatio
 /// Windows reparse-point check on service-owned directories.
 pub(crate) fn reject_reparse(path: &std::path::Path) -> Result<()> {
     if let Ok(metadata) = std::fs::symlink_metadata(path) {
-        anyhow::ensure!(!metadata.file_type().is_symlink(), "组件目录不可为符号链接");
+        anyhow::ensure!(!metadata.file_type().is_symlink(), "元件資料夾不可為符號連結");
     }
     Ok(())
 }

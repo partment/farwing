@@ -155,16 +155,16 @@ impl AudioView {
                     }
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                         if !self.compact {
-                            close = ui.button("断开").clicked();
+                            close = ui.button("中斷連線").clicked();
                         }
-                        if ui.button("恢复画面").clicked() {
+                        if ui.button("恢復畫面").clicked() {
                             self.control.request_audio_only(false);
                         }
                         if ui
                             .button(if self.compact {
                                 "完整模式"
                             } else {
-                                "精简模式"
+                                "精簡模式"
                             })
                             .clicked()
                         {
@@ -198,13 +198,13 @@ impl AudioView {
             .or(output.error.as_ref())
             .or(quality.error.as_ref());
         let text = if error.is_some() {
-            "音频提示"
+            "音訊提示"
         } else if muted {
-            "已暂停"
+            "已暫停"
         } else if status.receiving {
             "正在播放"
         } else {
-            "等待音频"
+            "等待音訊"
         };
         let color = if error.is_some() {
             theme::AMBER
@@ -227,7 +227,7 @@ impl AudioView {
                             .show(ui, |ui| {
                                 ui.label(error);
                             });
-                        if status.error.is_some() && ui.button("重试音频设备").clicked() {
+                        if status.error.is_some() && ui.button("重新連接音訊裝置").clicked() {
                             self.control.audio().retry();
                             ui.close();
                         }
@@ -250,9 +250,9 @@ impl AudioView {
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     ui.label(
                         RichText::new(if status.receiving {
-                            "Opus · 48 kHz · 双声道"
+                            "Opus · 48 kHz · 雙聲道"
                         } else {
-                            "实时音频"
+                            "即時音訊"
                         })
                         .size(theme::TINY)
                         .color(theme::MUTED),
@@ -276,9 +276,9 @@ impl AudioView {
                     egui::WidgetType::Button,
                     true,
                     if settings.muted {
-                        "继续监听"
+                        "繼續監聽"
                     } else {
-                        "暂停监听"
+                        "暫停監聽"
                     },
                 )
             });
@@ -353,7 +353,7 @@ impl AudioView {
                 let name = selected.as_ref().map_or_else(
                     || {
                         if device_name.is_empty() {
-                            "跟随系统默认"
+                            "使用系統預設值"
                         } else {
                             device_name
                         }
@@ -363,16 +363,16 @@ impl AudioView {
                             .devices
                             .iter()
                             .find(|d| &d.id == id)
-                            .map_or("所选设备暂不可用", |d| d.name.as_str())
+                            .map_or("所選裝置暫時不可用", |d| d.name.as_str())
                     },
                 );
                 let response = controls::menu_row(
                     ui,
                     name,
                     if selected.is_none() {
-                        "系统默认"
+                        "系統預設"
                     } else {
-                        "指定设备"
+                        "指定裝置"
                     },
                     None,
                     true,
@@ -388,7 +388,7 @@ impl AudioView {
                         super::stream_menu::menu_style(ui);
                         if controls::menu_row(
                             ui,
-                            "跟随系统默认",
+                            "使用系統預設值",
                             "",
                             Some(selected.is_none()),
                             true,
@@ -420,7 +420,7 @@ impl AudioView {
                                     }
                                 }
                                 if outputs.loaded && outputs.devices.is_empty() {
-                                    ui.label(RichText::new("暂无可用播放设备").color(theme::MUTED));
+                                    ui.label(RichText::new("目前沒有可用播放裝置").color(theme::MUTED));
                                 }
                             });
                     });

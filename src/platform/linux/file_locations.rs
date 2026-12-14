@@ -32,12 +32,12 @@ fn user_dirs_entry(home: &Path, key: &str) -> Option<PathBuf> {
 
 pub(crate) fn known_folders() -> Vec<(PathBuf, &'static str, &'static str)> {
     [
-        ("XDG_DOCUMENTS_DIR", "Documents", "文档", "document"),
+        ("XDG_DOCUMENTS_DIR", "Documents", "文件", "document"),
         ("XDG_DESKTOP_DIR", "Desktop", "桌面", "desktop"),
-        ("XDG_PICTURES_DIR", "Pictures", "图片", "picture"),
-        ("XDG_VIDEOS_DIR", "Videos", "视频", "video"),
-        ("XDG_MUSIC_DIR", "Music", "音乐", "music"),
-        ("XDG_DOWNLOAD_DIR", "Downloads", "下载", "download"),
+        ("XDG_PICTURES_DIR", "Pictures", "圖片", "picture"),
+        ("XDG_VIDEOS_DIR", "Videos", "視訊", "video"),
+        ("XDG_MUSIC_DIR", "Music", "音樂", "music"),
+        ("XDG_DOWNLOAD_DIR", "Downloads", "下載", "download"),
     ]
     .into_iter()
     .filter_map(|(key, default, name, icon)| Some((user_dir(key, default)?, name, icon)))

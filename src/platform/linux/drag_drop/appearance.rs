@@ -45,9 +45,9 @@ fn capture(command: &mut std::process::Command, tool: &str) -> Result<Vec<u8>> {
         .stdout(std::process::Stdio::piped())
         .process_group(0)
         .spawn()
-        .with_context(|| format!("调用 {tool} 失败"))?;
+        .with_context(|| format!("呼叫 {tool} 失敗"))?;
     // 边跑边读：等它退出了再读，输出填满管道时两边一起卡住。
-    let mut pipe = child.stdout.take().context("子进程没有标准输出")?;
+    let mut pipe = child.stdout.take().context("子處理程序沒有標準輸出")?;
     let (sender, receiver) = std::sync::mpsc::sync_channel(1);
     std::thread::spawn(move || {
         let mut data = Vec::new();
@@ -58,7 +58,7 @@ fn capture(command: &mut std::process::Command, tool: &str) -> Result<Vec<u8>> {
     let status = loop {
         if let Some(status) = child
             .try_wait()
-            .with_context(|| format!("等待 {tool} 失败"))?
+            .with_context(|| format!("等待 {tool} 失敗"))?
         {
             break Some(status);
         }
@@ -67,12 +67,12 @@ fn capture(command: &mut std::process::Command, tool: &str) -> Result<Vec<u8>> {
             // SAFETY: 只是发信号。子进程还没被回收（`wait` 在这之后），它的 pid
             // 连同这个组号都不会被别人复用。
             unsafe { libc::kill(-(child.id() as libc::pid_t), libc::SIGKILL) };
-            child.wait().with_context(|| format!("回收 {tool} 失败"))?;
+            child.wait().with_context(|| format!("回收 {tool} 失敗"))?;
             break None;
         }
         std::thread::sleep(Duration::from_millis(10));
     };
-    let status = status.with_context(|| format!("{tool} 没有在时限内给出结果"))?;
+    let status = status.with_context(|| format!("{tool} 沒有在時限內給出結果"))?;
     // 子进程退了，可它留下的孙进程也许还攥着 stdout：同样只等到时限，等不到就
     // 不要了。这时子进程已经回收，组号随时可能被复用，不再去杀那个组。
     // 刚好卡着时限退出的，也给读线程留一点收尾的工夫。
@@ -82,8 +82,8 @@ fn capture(command: &mut std::process::Command, tool: &str) -> Result<Vec<u8>> {
     let data = receiver
         .recv_timeout(wait)
         .ok()
-        .with_context(|| format!("{tool} 没有在时限内给出结果"))?;
-    ensure!(status.success(), "{tool} 没能给出结果");
+        .with_context(|| format!("{tool} 沒有在時限內給出結果"))?;
+    ensure!(status.success(), "{tool} 沒能給出結果");
     Ok(data)
 }
 
@@ -94,16 +94,16 @@ pub(crate) struct Identity {
 }
 
 pub fn identify(_data: &super::Files, _identity: Identity) -> Result<()> {
-    bail!("Linux 版暂不支持拖回原拖动")
+    bail!("Linux 版暫時不支援拖回原拖曳")
 }
 
 pub fn decorate(_data: &super::Files, _image: &DragImage) -> Result<()> {
-    bail!("X11 拖放没有拖动预览图")
+    bail!("X11 拖放沒有拖曳預覽圖")
 }
 
 /// 拖动预览图。跑在阻塞线程上（会去翻图标主题、可能还要起 rsvg 画一张）。
 pub fn selection(paths: &[PathBuf]) -> Result<DragImage> {
-    ensure!(!paths.is_empty(), "文件选择为空");
+    ensure!(!paths.is_empty(), "檔案選擇為空");
     if paths.len() == 1 {
         return icon(&paths[0]);
     }
@@ -119,7 +119,7 @@ pub fn selection(paths: &[PathBuf]) -> Result<DragImage> {
         }
     }
     if icons.is_empty() {
-        return Err(failure.unwrap_or_else(|| anyhow::anyhow!("文件选择为空")));
+        return Err(failure.unwrap_or_else(|| anyhow::anyhow!("檔案選擇為空")));
     }
     Ok(stacked(&icons))
 }
@@ -146,7 +146,7 @@ fn icon(path: &Path) -> Result<DragImage> {
     }
     match failure {
         Some(error) => Err(error),
-        None => bail!("图标主题里没有这个类型的图（{}）", names.join("、")),
+        None => bail!("圖示主題裡沒有這個類型的圖（{}）", names.join("、")),
     }
 }
 
@@ -178,14 +178,14 @@ fn type_icons(path: &Path) -> Result<Vec<String>> {
     let line = text
         .lines()
         .find_map(|line| line.trim().strip_prefix("standard::icon:"))
-        .context("gio 没有给出图标名")?;
+        .context("gio 沒有給出圖示名")?;
     let names: Vec<String> = line
         .split(',')
         .map(str::trim)
         .filter(|name| !name.is_empty() && !name.ends_with("-symbolic"))
         .map(str::to_owned)
         .collect();
-    ensure!(!names.is_empty(), "gio 给出的图标名是空的");
+    ensure!(!names.is_empty(), "gio 給出的圖示名是空的");
     Ok(names)
 }
 
@@ -234,7 +234,7 @@ fn lookup(name: &str) -> Result<Vec<PathBuf>> {
             .filter(|(size, _)| *size >= MIN_BITMAP)
             .map(|(_, file)| file),
     );
-    ensure!(!files.is_empty(), "图标主题里没有够大的 {name}");
+    ensure!(!files.is_empty(), "圖示主題裡沒有夠大的 {name}");
     Ok(files)
 }
 
@@ -284,7 +284,7 @@ fn render(file: &Path) -> Result<DragImage> {
     let image = if vector {
         rasterize(file)?
     } else {
-        image::open(file).context("解码图标失败")?.into_rgba8()
+        image::open(file).context("解碼圖示失敗")?.into_rgba8()
     };
     Ok(fit(&image))
 }
@@ -297,7 +297,7 @@ fn rasterize(file: &Path) -> Result<image::RgbaImage> {
     let stdout = capture(&mut command, "rsvg-convert")?;
     Ok(
         image::load_from_memory_with_format(&stdout, image::ImageFormat::Png)
-            .context("解析画出来的图标失败")?
+            .context("解析畫出來的圖示失敗")?
             .into_rgba8(),
     )
 }
@@ -425,7 +425,7 @@ mod probes {
                         .unwrap();
                     println!("{index}: {paths:?} -> {file} {}x{}", image.width, image.height);
                 }
-                Err(error) => println!("{index}: {paths:?} -> 没有预览图：{error:#}"),
+                Err(error) => println!("{index}: {paths:?} -> 沒有預覽圖：{error:#}"),
             }
         }
     }

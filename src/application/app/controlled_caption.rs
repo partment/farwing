@@ -20,12 +20,12 @@ pub(super) fn caption(
     let Some(connection) = &status.connection else {
         return status.connected.then(|| TitleBarAlert {
             source: if status.assistance {
-                "正在接受远程协助"
+                "正在接受遠端協助"
             } else {
-                "正在被远程访问"
+                "有人正在遠端控制本機"
             }
             .into(),
-            duration: "已连接".into(),
+            duration: "已連線".into(),
         });
     };
     let seconds = connection.elapsed_seconds?;
@@ -57,10 +57,10 @@ pub(super) fn caption(
         .filter(|s| !s.is_empty())
         .unwrap_or_else(|| {
             if connection.device_id.is_empty() {
-                "远程设备".into()
+                "遠端裝置".into()
             } else {
                 format!(
-                    "设备 {}",
+                    "裝置 {}",
                     connection
                         .device_id
                         .chars()
@@ -74,20 +74,20 @@ pub(super) fn caption(
             }
         });
     let kind = if connection.observation_lost {
-        "被控状态确认中"
+        "被控狀態確認中"
     } else if !status.connected {
-        "连接暂时中断"
+        "連線暫時中斷"
     } else if status.assistance {
-        "远程协助"
+        "遠端協助"
     } else {
-        "自有设备"
+        "自有裝置"
     };
     Some(TitleBarAlert {
         source: format!("{kind} · {name}"),
         duration: if connection.observation_lost {
-            format!("上次已连接 {}", duration(seconds))
+            format!("上次已連線 {}", duration(seconds))
         } else {
-            format!("已连接 {}", duration(seconds))
+            format!("已連線 {}", duration(seconds))
         },
     })
 }

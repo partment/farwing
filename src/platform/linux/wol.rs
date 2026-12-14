@@ -143,7 +143,7 @@ pub(crate) fn inventory() -> Result<Vec<Interface>> {
     let mut addresses: *mut libc::ifaddrs = std::ptr::null_mut();
     ensure!(
         unsafe { libc::getifaddrs(&mut addresses) } == 0,
-        "无法读取网卡地址：{}",
+        "無法讀取網路卡位址：{}",
         std::io::Error::last_os_error()
     );
     struct List(*mut libc::ifaddrs);
@@ -232,7 +232,7 @@ impl Watcher {
                     }
                 }
             })
-            .context("启动网络变化监视失败")?;
+            .context("啟動網路變化監視失敗")?;
         Ok(Self {
             stop,
             thread: Some(thread),
@@ -260,14 +260,14 @@ pub(crate) fn send(
     destinations: &[SocketAddrV4],
     valid: impl Fn() -> bool,
 ) -> Result<Sent> {
-    ensure!(valid(), "唤醒请求已失效");
+    ensure!(valid(), "喚醒請求已失效");
     // Bound to the adapter's own address, so the packet leaves through it.
-    let socket = UdpSocket::bind(SocketAddrV4::new(interface.ip, 0)).context("绑定唤醒源网卡")?;
+    let socket = UdpSocket::bind(SocketAddrV4::new(interface.ip, 0)).context("綁定喚醒來源網路卡")?;
     socket.set_broadcast(true)?;
     socket.set_write_timeout(Some(Duration::from_millis(500)))?;
     let mut result = Sent::default();
     for destination in destinations {
-        ensure!(valid(), "唤醒请求已取消或网络已改变");
+        ensure!(valid(), "喚醒請求已取消或網路已改變");
         result.attempted += 1;
         match socket.send_to(packet, *destination) {
             Ok(n) if n == packet.len() => result.sent += 1,
@@ -279,7 +279,7 @@ pub(crate) fn send(
             ),
         }
     }
-    ensure!(result.sent > 0, "所有唤醒端口均发送失败");
+    ensure!(result.sent > 0, "所有喚醒連接埠均傳送失敗");
     Ok(result)
 }
 

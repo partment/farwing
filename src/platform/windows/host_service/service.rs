@@ -21,7 +21,7 @@ pub(crate) fn secure_attention() -> Result<()> {
         );
         anyhow::ensure!(
             result.is_ok() && matches!(policy, 1 | 3),
-            "系统策略未允许服务发送Ctrl+Alt+Del"
+            "系統策略未允許服務傳送Ctrl+Alt+Del"
         );
         let library = LoadLibraryExW(w!("sas.dll"), None, LOAD_LIBRARY_SEARCH_SYSTEM32)?;
         let entry = GetProcAddress(library, windows::core::s!("SendSAS"));
@@ -30,7 +30,7 @@ pub(crate) fn secure_attention() -> Result<()> {
             send(false.into());
         }
         let _ = FreeLibrary(library);
-        anyhow::ensure!(entry.is_some(), "Windows不支持安全注意序列");
+        anyhow::ensure!(entry.is_some(), "Windows不支援安全注意序列");
     }
     Ok(())
 }
@@ -116,15 +116,15 @@ fn serve() -> Result<()> {
         STOP.store(true, Ordering::Release);
         let capture_result = captures
             .join()
-            .map_err(|_| anyhow::anyhow!("采集服务线程异常"))?;
+            .map_err(|_| anyhow::anyhow!("擷取服務執行緒異常"))?;
         let resident_result = residents
             .join()
-            .map_err(|_| anyhow::anyhow!("后台服务线程异常"))?;
+            .map_err(|_| anyhow::anyhow!("背景服務執行緒異常"))?;
         result
             .and(
                 users
                     .join()
-                    .map_err(|_| anyhow::anyhow!("用户后台守护线程异常"))?,
+                    .map_err(|_| anyhow::anyhow!("使用者背景守護執行緒異常"))?,
             )
             .and(capture_result)
             .and(resident_result)

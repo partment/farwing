@@ -45,7 +45,7 @@ const OUTPUT_VERSION: u32 = 4;
 /// The one thing a compositor says when it will not copy: a `failed` event,
 /// which covers an output that has been turned off as well as any other
 /// refusal.
-const COPY_REFUSED: &str = "合成器拒绝了屏幕复制（输出可能已关闭）";
+const COPY_REFUSED: &str = "合成器拒絕了螢幕複製（輸出可能已關閉）";
 
 /// One output the compositor offers to copy.
 struct Output {
@@ -213,7 +213,7 @@ struct State {
 impl Grab {
     pub fn open(screen: &Screen, cursor: bool) -> Result<Self> {
         let connection =
-            Connection::connect_to_env().context("没有可用的 Wayland 会话（WAYLAND_DISPLAY）")?;
+            Connection::connect_to_env().context("沒有可用的 Wayland 工作階段（WAYLAND_DISPLAY）")?;
         let mut queue = connection.new_event_queue::<State>();
         let handle = queue.handle();
         connection.display().get_registry(&handle, ());
@@ -223,12 +223,12 @@ impl Grab {
         };
         queue
             .roundtrip(&mut state)
-            .context("读取 Wayland 全局对象失败")?;
+            .context("讀取 Wayland 全域物件失敗")?;
         // The compositor answers a bind from its own event loop, so what the
         // outputs say about themselves arrives one round trip later.
         queue
             .roundtrip(&mut state)
-            .context("读取 Wayland 输出描述失败")?;
+            .context("讀取 Wayland 輸出描述失敗")?;
         // The registry reports what it could not bind; a compositor too old
         // for `buffer_done` says so there. Refusing here leaves the next
         // candidate — the portal — to try.
@@ -237,10 +237,10 @@ impl Grab {
         }
         ensure!(
             state.manager.is_some(),
-            "合成器没有提供 zwlr_screencopy_manager_v1"
+            "合成器沒有提供 zwlr_screencopy_manager_v1"
         );
-        ensure!(state.shm.is_some(), "合成器没有提供 wl_shm");
-        ensure!(!state.outputs.is_empty(), "合成器没有提供任何输出");
+        ensure!(state.shm.is_some(), "合成器沒有提供 wl_shm");
+        ensure!(!state.outputs.is_empty(), "合成器沒有提供任何輸出");
         let output = pick(&state.outputs, screen)?;
         tracing::info!(
             output = screen.device_name,
@@ -274,12 +274,12 @@ impl Grab {
         // where no frame would be drawn for a while.
         self.queue
             .roundtrip(&mut self.state)
-            .context("读取 Wayland 事件失败")?;
+            .context("讀取 Wayland 事件失敗")?;
         if let Some(error) = self.state.error.take() {
             bail!("{error}");
         }
         ensure!(!self.state.failed, "{COPY_REFUSED}");
-        ensure!(self.state.wanted.is_some(), "合成器没有说明帧的缓冲格式");
+        ensure!(self.state.wanted.is_some(), "合成器沒有說明影格的緩衝格式");
         // The probe's frame is single-use and is not wanted: drop it, and let
         // the first `next` open a frame of its own. The buffer is kept, and is
         // taken up again when the next frame asks for the same shape.
@@ -411,10 +411,10 @@ impl Grab {
                 break;
             }
             if std::mem::take(&mut self.state.failed) {
-                bail!("合成器拒绝了显存复制");
+                bail!("合成器拒絕了顯示記憶體複製");
             }
             if self.state.frame.is_none() {
-                let pending = self.target.as_ref().context("没有显存缓冲")?.pending;
+                let pending = self.target.as_ref().context("沒有顯示記憶體緩衝")?.pending;
                 self.request_into(pending)?;
             }
             let now = Instant::now();
@@ -426,7 +426,7 @@ impl Grab {
         if !ready {
             return Ok(None);
         }
-        let hardware = self.target.as_mut().context("没有显存缓冲")?;
+        let hardware = self.target.as_mut().context("沒有顯示記憶體緩衝")?;
         let done = hardware.pending;
         let buffer = hardware.buffers[done].clone();
         // 先把下一帧要上：它画进另一块，和调用方接下来对这一块的编码并行。
@@ -438,7 +438,7 @@ impl Grab {
 
     /// 要一帧，并且说明它要画进哪一块缓冲。
     fn request_into(&mut self, index: usize) -> Result<()> {
-        let target = self.target.as_ref().context("没有显存缓冲")?;
+        let target = self.target.as_ref().context("沒有顯示記憶體緩衝")?;
         self.state.dmabuf_target = Some(target.wl[index].clone());
         self.request()
     }
@@ -457,7 +457,7 @@ impl Grab {
             .state
             .dmabuf
             .clone()
-            .context("合成器没有 zwp_linux_dmabuf_v1")?;
+            .context("合成器沒有 zwp_linux_dmabuf_v1")?;
         self.state.dmabuf_target = None;
         self.request()?;
         while self.state.offer.is_none() {
@@ -474,7 +474,7 @@ impl Grab {
             frame.destroy();
         }
         self.state.failed = false;
-        let (format, width, height) = self.state.offer.context("合成器没有说明 dma-buf")?;
+        let (format, width, height) = self.state.offer.context("合成器沒有說明 dma-buf")?;
         let handle = self.queue.handle();
         let mut buffers = Vec::with_capacity(2);
         let mut wl = Vec::with_capacity(2);
@@ -485,8 +485,8 @@ impl Grab {
             wl.push(buffer.wrap(&dmabuf, &handle));
             buffers.push(buffer);
         }
-        let [b0, b1] = <[_; 2]>::try_from(buffers).ok().context("缓冲数量不对")?;
-        let [w0, w1] = <[_; 2]>::try_from(wl).ok().context("缓冲数量不对")?;
+        let [b0, b1] = <[_; 2]>::try_from(buffers).ok().context("緩衝數量不對")?;
+        let [w0, w1] = <[_; 2]>::try_from(wl).ok().context("緩衝數量不對")?;
         self.target = Some(Hardware {
             buffers: [b0, b1],
             wl: [w0, w1],
@@ -499,14 +499,14 @@ impl Grab {
     /// new one.
     fn request(&mut self) -> Result<()> {
         let handle = self.queue.handle();
-        let manager = self.state.manager.clone().context("采集已关闭")?;
+        let manager = self.state.manager.clone().context("擷取已關閉")?;
         self.state.wanted = None;
         self.drop_frame();
         let output = self
             .state
             .outputs
             .get(self.output)
-            .context("采集的输出已消失")?;
+            .context("擷取的輸出已消失")?;
         self.state.frame =
             Some(manager.capture_output(i32::from(self.cursor), &output.proxy, &handle, ()));
         Ok(())
@@ -526,10 +526,10 @@ impl Grab {
     /// waits on the socket.
     fn wait(&mut self, timeout: Duration) -> Result<()> {
         self.queue.dispatch_pending(&mut self.state)?;
-        let connection = self.state.connection.as_ref().context("采集已关闭")?;
+        let connection = self.state.connection.as_ref().context("擷取已關閉")?;
         // `dispatch_pending` only drains what has already arrived; a request
         // made since the last wait is still in the outgoing buffer.
-        connection.flush().context("发送 Wayland 请求失败")?;
+        connection.flush().context("傳送 Wayland 請求失敗")?;
         let Some(guard) = connection.prepare_read() else {
             return Ok(());
         };
@@ -555,7 +555,7 @@ impl Grab {
                     continue;
                 }
                 drop(guard);
-                bail!("等待 Wayland 事件失败：{error}");
+                bail!("等待 Wayland 事件失敗：{error}");
             }
             if ready == 0 {
                 // Dropping the guard releases the prepared read.
@@ -576,7 +576,7 @@ impl Grab {
             {
                 return Ok(());
             }
-            Err(error) => return Err(error).context("读取 Wayland 事件失败"),
+            Err(error) => return Err(error).context("讀取 Wayland 事件失敗"),
         }
         self.queue.dispatch_pending(&mut self.state)?;
         Ok(())
@@ -689,7 +689,7 @@ fn pick(outputs: &[Output], screen: &Screen) -> Result<usize> {
         return Ok(index);
     }
     bail!(
-        "合成器没有提供名为 {} 的输出（可用：{}）",
+        "合成器沒有提供名為 {} 的輸出（可用：{}）",
         screen.device_name,
         outputs
             .iter()
@@ -741,7 +741,7 @@ impl Dispatch<wl_registry::WlRegistry, ()> for State {
                         // that serves the protocol today is at 3 or above, so
                         // this is a guard, not a fix.
                         state.error = Some(format!(
-                            "合成器的 zwlr_screencopy_manager_v1 只有版本 {version}，缺少 buffer_done，无法采集"
+                            "合成器的 zwlr_screencopy_manager_v1 只有版本 {version}，缺少 buffer_done，無法擷取"
                         ));
                         return;
                     }
@@ -847,7 +847,7 @@ impl Dispatch<zwlr_screencopy_frame_v1::ZwlrScreencopyFrameV1, ()> for State {
                 stride,
             } => {
                 let Ok(format) = format.into_result() else {
-                    state.error = Some("合成器给出了未知的共享内存像素格式".into());
+                    state.error = Some("合成器給出了未知的共用記憶體像素格式".into());
                     return;
                 };
                 state.wanted = Some((format as u32, width, height, stride));
@@ -899,17 +899,17 @@ impl State {
             }
             return Ok(());
         }
-        let (format, width, height, stride) = self.wanted.context("帧没有说明缓冲格式")?;
-        ensure!(width > 0 && height > 0 && stride > 0, "帧的缓冲尺寸无效");
+        let (format, width, height, stride) = self.wanted.context("影格沒有說明緩衝格式")?;
+        ensure!(width > 0 && height > 0 && stride > 0, "影格的緩衝尺寸無效");
         let stale = self
             .shm_buffer
             .as_ref()
             .is_none_or(|shm| !shm.matches(format, width, height, stride));
         if stale {
-            let shm = self.shm.as_ref().context("采集已关闭")?;
+            let shm = self.shm.as_ref().context("擷取已關閉")?;
             self.shm_buffer = Some(allocate(shm, format, width, height, stride, handle)?);
         }
-        let shm = self.shm_buffer.as_ref().context("没有共享缓冲")?;
+        let shm = self.shm_buffer.as_ref().context("沒有分享緩衝")?;
         if let Some(frame) = &self.frame {
             frame.copy_with_damage(&shm.buffer);
         }
@@ -927,7 +927,7 @@ fn swapped_channels(format: u32) -> Result<bool> {
     Ok(match Format::try_from(format) {
         Ok(Format::Argb8888) | Ok(Format::Xrgb8888) => false,
         Ok(Format::Abgr8888) | Ok(Format::Xbgr8888) => true,
-        _ => bail!("不支持的共享内存像素格式 {format:#x}（只支持 32 位 ARGB/XRGB/ABGR/XBGR）"),
+        _ => bail!("不支援的共用記憶體像素格式 {format:#x}（只支援 32 位 ARGB/XRGB/ABGR/XBGR）"),
     })
 }
 
@@ -943,7 +943,7 @@ fn allocate(
 ) -> Result<Shm> {
     use wayland_client::protocol::wl_shm::Format;
     let format = Format::try_from(format)
-        .map_err(|()| anyhow::anyhow!("未知的共享内存像素格式 {format:#x}"))?;
+        .map_err(|()| anyhow::anyhow!("未知的共用記憶體像素格式 {format:#x}"))?;
     let swap = swapped_channels(format as u32)?;
     // A row of this buffer is four bytes per pixel wide, and a compositor that
     // says otherwise is describing something this backend cannot read: every
@@ -951,7 +951,7 @@ fn allocate(
     // width, so it is checked rather than trusted.
     ensure!(
         u64::from(stride) >= u64::from(width) * 4,
-        "合成器给出的行距 {stride} 小于一行的宽度 {}",
+        "合成器給出的行距 {stride} 小於一行的寬度 {}",
         u64::from(width) * 4
     );
     let length = stride as usize * height as usize;
@@ -959,13 +959,13 @@ fn allocate(
     // Safe because the name is a valid C string and the flags are plain bits.
     let fd = unsafe { libc::memfd_create(name.as_ptr(), libc::MFD_CLOEXEC) };
     if fd < 0 {
-        bail!("无法创建共享内存：{}", std::io::Error::last_os_error());
+        bail!("無法建立共用記憶體：{}", std::io::Error::last_os_error());
     }
     // Safe because `memfd_create` returned a fresh descriptor on success.
     let fd = unsafe { OwnedFd::from_raw_fd(fd) };
     // Safe because `fd` is a live descriptor and the length was just computed.
     if unsafe { libc::ftruncate(fd.as_raw_fd(), length as libc::off_t) } < 0 {
-        bail!("无法调整共享内存大小：{}", std::io::Error::last_os_error());
+        bail!("無法調整共用記憶體大小：{}", std::io::Error::last_os_error());
     }
     let pool = shm.create_pool(fd.as_fd(), length as i32, handle, ());
     let buffer = pool.create_buffer(
@@ -990,7 +990,7 @@ fn allocate(
         )
     };
     if map == libc::MAP_FAILED {
-        bail!("无法映射共享内存：{}", std::io::Error::last_os_error());
+        bail!("無法對應共用記憶體：{}", std::io::Error::last_os_error());
     }
     Ok(Shm {
         _fd: fd,
@@ -1163,11 +1163,11 @@ pub(crate) mod dmabuf_tests {
         // 画布是横的，尺寸报错就会被判成 invalid dmabuf parameters。
         let size = grab.state.outputs[grab.output].mode;
         let Some(dmabuf) = grab.state.dmabuf.clone() else {
-            bail!("合成器没有 zwp_linux_dmabuf_v1");
+            bail!("合成器沒有 zwp_linux_dmabuf_v1");
         };
         let handle = grab.queue.handle();
         let output = grab.state.outputs[grab.output].proxy.clone();
-        let manager = grab.state.manager.clone().context("采集已关闭")?;
+        let manager = grab.state.manager.clone().context("擷取已關閉")?;
         grab.state.manual = true;
         let frame = manager.capture_output(0, &output, &handle, ());
         grab.state.frame = Some(frame.clone());
@@ -1177,7 +1177,7 @@ pub(crate) mod dmabuf_tests {
                 break;
             }
         }
-        ensure!(grab.state.frame.is_some(), "帧已经被收走");
+        ensure!(grab.state.frame.is_some(), "影格已經被收走");
         let format = grab
             .state
             .offer
@@ -1193,8 +1193,8 @@ pub(crate) mod dmabuf_tests {
             }
             grab.wait(std::time::Duration::from_millis(200))?;
         }
-        ensure!(!grab.state.failed, "合成器拒绝了 dma-buf");
-        ensure!(grab.state.ready, "合成器没有在 5 秒内画进这块 dma-buf");
+        ensure!(!grab.state.failed, "合成器拒絕了 dma-buf");
+        ensure!(grab.state.ready, "合成器沒有在 5 秒內畫進這塊 dma-buf");
         // 画面已经画完，连接可以放掉：内容在缓冲里，fd 的引用我们拿着。这一帧也
         // 得自己收掉，走这条路的那次拷贝不是 `request` 要的。
         if let Some(frame) = grab.state.frame.take() {
@@ -1214,9 +1214,9 @@ pub(crate) mod dmabuf_tests {
             if !wanted.is_empty() && screen.device_name != wanted {
                 continue;
             }
-            let buffer = capture_into_dmabuf(screen).expect("采集到 dma-buf 失败");
+            let buffer = capture_into_dmabuf(screen).expect("擷取到 dma-buf 失敗");
             println!(
-                "{} 输出 {:?} 缓冲 {}x{} 行距 {} 尺寸 {} 格式 {:#x}",
+                "{} 輸出 {:?} 緩衝 {}x{} 行距 {} 尺寸 {} 格式 {:#x}",
                 screen.device_name,
                 (screen.width, screen.height),
                 buffer.width,
@@ -1225,10 +1225,10 @@ pub(crate) mod dmabuf_tests {
                 buffer.size,
                 buffer.format,
             );
-            let pixels = buffer.read_back().expect("读回显存缓冲失败");
+            let pixels = buffer.read_back().expect("讀回顯示記憶體緩衝失敗");
             let name = format!("/tmp/openuuyc-dmabuf-{}.bgra", screen.device_name);
             std::fs::write(&name, &pixels).unwrap();
-            println!("  已写出 {name}（{} 字节）", pixels.len());
+            println!("  已寫出 {name}（{} 位元組）", pixels.len());
         }
     }
 
@@ -1254,9 +1254,9 @@ pub(crate) mod dmabuf_tests {
                     break;
                 }
             }
-            let picture = picture.expect("共享内存那条路没有采到画面");
+            let picture = picture.expect("共用記憶體那條路沒有采到畫面");
             println!(
-                "{} mode={mode:?} transform={transform:?} 共享内存 {}x{}",
+                "{} mode={mode:?} transform={transform:?} 共用記憶體 {}x{}",
                 screen.device_name, picture.width, picture.height
             );
             std::fs::write(
@@ -1264,7 +1264,7 @@ pub(crate) mod dmabuf_tests {
                 &picture.pixels,
             )
             .unwrap();
-            let buffer = capture_into_dmabuf(screen).expect("采集到 dma-buf 失败");
+            let buffer = capture_into_dmabuf(screen).expect("擷取到 dma-buf 失敗");
             println!("  dma-buf {}x{}", buffer.width, buffer.height);
             let raw = buffer.read_back().unwrap();
             // dma-buf 里是合成器的原始画布：先按输出自己的尺寸裁掉行距，再解旋转。
@@ -1276,7 +1276,7 @@ pub(crate) mod dmabuf_tests {
                 tight.extend_from_slice(&line[..buffer.width as usize * 4]);
             }
             let (pixels, width, height) = orient(tight, buffer.width, buffer.height, transform);
-            println!("  解旋转后 {width}x{height}");
+            println!("  解旋轉後 {width}x{height}");
             std::fs::write(
                 format!("/tmp/openuuyc-dmabuf-{}.bgra", screen.device_name),
                 &pixels,

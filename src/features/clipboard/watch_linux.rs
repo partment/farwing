@@ -43,7 +43,7 @@ impl Watch {
                     // 而「重复复制同一个文件没反应」正是那一路的老毛病。
                     tracing::info!(
                         error = format!("{error:#}"),
-                        "剪贴板写事件通道不可用，退回按内容判断"
+                        "剪貼簿寫事件通道不可用，退回按內容判斷"
                     );
                 }
                 // 通道断了以后写次数就停在原地：调用方不能再拿「没前进」当「没变化」，
@@ -51,7 +51,7 @@ impl Watch {
                 running.store(false, Ordering::Release);
             });
         if let Err(error) = spawned {
-            tracing::info!(%error, "剪贴板写事件线程起不来");
+            tracing::info!(%error, "剪貼簿寫事件執行緒起不來");
         }
         Self { generation, alive }
     }
@@ -76,7 +76,7 @@ struct State {
 }
 
 fn run(counter: &Arc<AtomicU64>, alive: &Arc<AtomicBool>) -> Result<()> {
-    let connection = Connection::connect_to_env().context("没有可用的 Wayland 会话")?;
+    let connection = Connection::connect_to_env().context("沒有可用的 Wayland 工作階段")?;
     let mut queue = connection.new_event_queue::<State>();
     let handle = queue.handle();
     connection.display().get_registry(&handle, ());
@@ -89,9 +89,9 @@ fn run(counter: &Arc<AtomicU64>, alive: &Arc<AtomicBool>) -> Result<()> {
     };
     queue
         .roundtrip(&mut state)
-        .context("读取 Wayland 全局对象失败")?;
+        .context("讀取 Wayland 全域物件失敗")?;
     let (Some(manager), Some(seat)) = (state.manager.clone(), state.seat.clone()) else {
-        bail!("合成器没有 zwlr_data_control_manager_v1 或 wl_seat");
+        bail!("合成器沒有 zwlr_data_control_manager_v1 或 wl_seat");
     };
     let device = manager.get_data_device(&seat, &handle, ());
     // 连接和设备都建好了，写次数从这里起看得见：调用方可以开始按「没前进」跳过重读。
@@ -99,7 +99,7 @@ fn run(counter: &Arc<AtomicU64>, alive: &Arc<AtomicBool>) -> Result<()> {
     while !state.finished {
         if let Err(error) = queue.blocking_dispatch(&mut state) {
             // 连接断了（合成器重启之类）：到此为止，调用方退回按内容判断。
-            return Err(error).context("剪贴板写事件通道已断开");
+            return Err(error).context("剪貼簿寫事件通道已中斷連線");
         }
     }
     device.destroy();

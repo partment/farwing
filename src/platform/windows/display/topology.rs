@@ -15,7 +15,7 @@ use windows::{
 /// CDS_TEST rejected the requested mode before any change was applied. Initial
 /// preferences may retain the current mode; explicit runtime requests still fail.
 #[derive(Debug, thiserror::Error)]
-#[error("显示驱动拒绝分辨率：{0}")]
+#[error("顯示驅動程式拒絕解析度：{0}")]
 pub(crate) struct ModeTestRejected(pub i32);
 
 pub(crate) const DPI_VALUES: [u32; 12] =
@@ -141,10 +141,10 @@ impl Topology {
             let mode = self
                 .modes
                 .get(unsafe { path.sourceInfo.Anonymous.modeInfoIdx } as usize)
-                .context("活动显示路径缺少源模式")?;
+                .context("活動顯示路徑缺少源模式")?;
             ensure!(
                 mode.infoType == DISPLAYCONFIG_MODE_INFO_TYPE_SOURCE,
-                "无效源模式类型"
+                "無效源模式類型"
             );
             let source = unsafe { mode.Anonymous.sourceMode };
             let scan = self
@@ -158,7 +158,7 @@ impl Topology {
                         .scanLineOrdering
                         .0
                 });
-            ensure!((1..=3).contains(&scan), "活动显示模式缺少有效扫描方式");
+            ensure!((1..=3).contains(&scan), "活動顯示模式缺少有效掃描方式");
             result.targets.push(SavedTarget {
                 identity,
                 source_group: format!(
@@ -189,10 +189,10 @@ impl Topology {
             let status = unsafe { GetDisplayConfigBufferSizes(flags, &mut paths, &mut modes) };
             ensure!(
                 status == ERROR_SUCCESS,
-                "读取显示拓扑大小失败：{}",
+                "讀取顯示拓撲大小失敗：{}",
                 status.0
             );
-            ensure!(paths <= 4096 && modes <= 16384, "显示拓扑规模异常");
+            ensure!(paths <= 4096 && modes <= 16384, "顯示拓撲規模異常");
             let mut result = Self {
                 paths: vec![DISPLAYCONFIG_PATH_INFO::default(); paths as usize],
                 modes: vec![DISPLAYCONFIG_MODE_INFO::default(); modes as usize],
@@ -210,12 +210,12 @@ impl Topology {
             if status == ERROR_INSUFFICIENT_BUFFER {
                 continue;
             }
-            ensure!(status == ERROR_SUCCESS, "读取显示拓扑失败：{}", status.0);
+            ensure!(status == ERROR_SUCCESS, "讀取顯示拓撲失敗：{}", status.0);
             result.paths.truncate(paths as usize);
             result.modes.truncate(modes as usize);
             return Ok(result);
         }
-        bail!("显示拓扑正在变化，请稍后重试")
+        bail!("顯示拓撲正在變化，請稍後再試一次")
     }
 
     pub(crate) fn targets(&self) -> Result<Vec<Target>> {
@@ -246,7 +246,7 @@ impl Topology {
                 // Inactive QDC_ALL_PATHS candidates can have no monitor attached.
                 ensure!(
                     path.flags & DISPLAYCONFIG_PATH_ACTIVE == 0,
-                    "读取活动显示器身份失败：{status}"
+                    "讀取活動顯示器身分失敗：{status}"
                 );
                 continue;
             }
@@ -357,9 +357,9 @@ fn target_identity(path: &DISPLAYCONFIG_PATH_INFO) -> Result<String> {
         ..Default::default()
     };
     let status = unsafe { DisplayConfigGetDeviceInfo(&mut target.header) };
-    ensure!(status == 0, "读取显示目标身份失败：{status}");
+    ensure!(status == 0, "讀取顯示目標身分失敗：{status}");
     let identity = text(&target.monitorDevicePath).to_ascii_lowercase();
-    ensure!(!identity.is_empty(), "显示目标身份为空");
+    ensure!(!identity.is_empty(), "顯示目標身分為空");
     Ok(identity)
 }
 
@@ -370,7 +370,7 @@ impl SavedTopology {
         use std::collections::{HashMap, HashSet};
         ensure!(
             !self.targets.is_empty() && self.targets.len() <= 64,
-            "无效的目标显示布局"
+            "無效的目標顯示設定"
         );
         let inventory = Topology::query(false)?;
         let current = Topology::query(true)?;
@@ -389,14 +389,14 @@ impl SavedTopology {
         let mut seen_targets = HashSet::new();
         let mut missing = Vec::new();
         for saved in &self.targets {
-            ensure!(seen_targets.insert(&saved.identity), "布局包含重复显示目标");
+            ensure!(seen_targets.insert(&saved.identity), "設定包含重複顯示目標");
             ensure!(
                 (1..=16384).contains(&saved.width)
                     && (1..=16384).contains(&saved.height)
                     && (1..=4).contains(&saved.rotation)
                     && (1..=3).contains(&saved.scan_line_ordering)
                     && saved.refresh_denominator != 0,
-                "无效的保存显示模式"
+                "無效的儲存顯示模式"
             );
             let group = groups.get(&saved.source_group).copied();
             let candidate = candidates
@@ -489,10 +489,10 @@ impl SavedTopology {
                 DISPLAYCONFIG_SCANLINE_ORDERING(saved.scan_line_ordering);
             paths.push(path);
         }
-        ensure!(!paths.is_empty(), "原显示目标均不可用，保留当前布局");
+        ensure!(!paths.is_empty(), "原顯示目標均不可用，保留目前設定");
         let flags = SDC_USE_SUPPLIED_DISPLAY_CONFIG | SDC_ALLOW_CHANGES;
         let status = unsafe { SetDisplayConfig(Some(&paths), Some(&modes), flags | SDC_VALIDATE) };
-        ensure!(status == 0, "显示驱动拒绝目标布局：{}", status);
+        ensure!(status == 0, "顯示驅動程式拒絕目標設定：{}", status);
         let status = unsafe {
             SetDisplayConfig(
                 Some(&paths),
@@ -500,7 +500,7 @@ impl SavedTopology {
                 flags | SDC_APPLY | SDC_SAVE_TO_DATABASE,
             )
         };
-        ensure!(status == 0, "应用显示布局失败：{}", status);
+        ensure!(status == 0, "套用顯示設定失敗：{}", status);
         Ok(missing)
     }
 }
@@ -537,7 +537,7 @@ pub(crate) fn modes(source: &str) -> Result<Vec<Mode>> {
             result.push(mode);
         }
     }
-    bail!("显示模式列表过大")
+    bail!("顯示模式清單過大")
 }
 
 #[repr(C)]
@@ -566,23 +566,23 @@ fn dpi_raw(adapter: LUID, id: u32) -> Result<GetDpi> {
         ..Default::default()
     };
     let status = unsafe { DisplayConfigGetDeviceInfo(&mut value.header) };
-    ensure!(status == 0, "读取DPI范围失败：{status}");
+    ensure!(status == 0, "讀取DPI範圍失敗：{status}");
     ensure!(
         value.minimum <= 0
             && value.maximum >= 0
             && (value.minimum..=value.maximum).contains(&value.current),
-        "无效DPI范围"
+        "無效DPI範圍"
     );
     Ok(value)
 }
 fn dpi(adapter: LUID, id: u32) -> Result<Dpi> {
     let value = dpi_raw(adapter, id)?;
-    let base = value.minimum.checked_neg().context("无效推荐DPI索引")?;
-    let current = base.checked_add(value.current).context("无效当前DPI索引")?;
-    let last = base.checked_add(value.maximum).context("无效最大DPI索引")?;
-    let recommended = *DPI_VALUES.get(base as usize).context("未知推荐DPI")?;
-    let current = *DPI_VALUES.get(current as usize).context("未知当前DPI")?;
-    ensure!(last >= 0, "无效DPI上限");
+    let base = value.minimum.checked_neg().context("無效建議DPI索引")?;
+    let current = base.checked_add(value.current).context("無效目前DPI索引")?;
+    let last = base.checked_add(value.maximum).context("無效最大DPI索引")?;
+    let recommended = *DPI_VALUES.get(base as usize).context("未知建議DPI")?;
+    let current = *DPI_VALUES.get(current as usize).context("未知目前DPI")?;
+    ensure!(last >= 0, "無效DPI上限");
     Ok(Dpi {
         current,
         recommended,
@@ -596,21 +596,21 @@ impl Target {
             .metadata()?
             .into_iter()
             .find(|t| t.identity == self.identity && t.available)
-            .context("目标显示器已断开")
+            .context("目標顯示器已中斷連線")
     }
     pub(crate) fn set_dpi(&self, requested: u32, active: impl Fn() -> bool) -> Result<()> {
         let target = self.revalidate()?;
-        ensure!(target.active, "目标显示器未启用");
+        ensure!(target.active, "目標顯示器未啟用");
         let adapter = native_luid(target.source_adapter);
         let value = dpi_raw(adapter, target.source_id)?;
         let index = DPI_VALUES
             .iter()
             .position(|v| *v == requested)
-            .context("不支持的DPI比例")? as i32;
-        let relative = index.checked_add(value.minimum).context("无效DPI偏移")?;
+            .context("不支援的DPI比例")? as i32;
+        let relative = index.checked_add(value.minimum).context("無效DPI偏移")?;
         ensure!(
             (value.minimum..=value.maximum).contains(&relative),
-            "DPI超出显示器支持范围"
+            "DPI超出顯示器支援範圍"
         );
         if value.current == relative {
             return Ok(());
@@ -624,9 +624,9 @@ impl Target {
             },
             relative,
         };
-        ensure!(active(), "显示操作已取消");
+        ensure!(active(), "顯示操作已取消");
         let status = unsafe { DisplayConfigSetDeviceInfo(&value.header) };
-        ensure!(status == 0, "应用DPI失败：{status}");
+        ensure!(status == 0, "套用DPI失敗：{status}");
         Ok(())
     }
     pub(crate) fn set_resolution(
@@ -636,7 +636,7 @@ impl Target {
         active: impl Fn() -> bool,
     ) -> Result<()> {
         let target = self.revalidate()?;
-        ensure!(target.active, "目标显示器未启用");
+        ensure!(target.active, "目標顯示器未啟用");
         let source = wide(&target.source);
         let mut mode = DEVMODEW {
             dmSize: size_of::<DEVMODEW>() as u16,
@@ -652,7 +652,7 @@ impl Target {
                 )
             }
             .as_bool(),
-            "读取当前显示模式失败"
+            "讀取目前顯示模式失敗"
         );
         if (mode.dmPelsWidth, mode.dmPelsHeight) == (width, height) {
             return Ok(());
@@ -661,7 +661,7 @@ impl Target {
             modes(&target.source)?
                 .iter()
                 .any(|m| m.width == width && m.height == height),
-            "不支持的物理分辨率"
+            "不支援的實體解析度"
         );
         mode.dmPelsWidth = width;
         mode.dmPelsHeight = height;
@@ -673,7 +673,7 @@ impl Target {
             return Err(ModeTestRejected(status.0).into());
         }
         // Apply once; an ambiguous failure is never automatically replayed.
-        ensure!(active(), "显示操作已取消");
+        ensure!(active(), "顯示操作已取消");
         let status = unsafe {
             ChangeDisplaySettingsExW(
                 PCWSTR(source.as_ptr()),
@@ -685,7 +685,7 @@ impl Target {
         };
         ensure!(
             status == DISP_CHANGE_SUCCESSFUL,
-            "应用分辨率失败：{}",
+            "套用解析度失敗：{}",
             status.0
         );
         Ok(())

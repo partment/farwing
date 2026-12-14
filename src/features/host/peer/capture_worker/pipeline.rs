@@ -187,7 +187,7 @@ mod real {
                     // 正等着它退出——采集线程会永久卡在 join 上。
                     drop(tx);
                     let _ = thread.join();
-                    anyhow::bail!("编码线程未能启动");
+                    anyhow::bail!("編碼執行緒未能啟動");
                 }
             }
         }
@@ -200,7 +200,7 @@ mod real {
             hdr: bool,
             maximum: (u32, u32),
         ) -> Result<Option<capture::RawCapture>> {
-            anyhow::ensure!(!self.output.is_closed(), "画面发送队列已关闭");
+            anyhow::ensure!(!self.output.is_closed(), "畫面傳送佇列已關閉");
             let submitted = (self.output.capacity() > 0).then(|| {
                 if self.keyframe.load(Ordering::Acquire) {
                     0
@@ -237,7 +237,7 @@ mod real {
                     Ok(false)
                 }
                 Err(std::sync::mpsc::TrySendError::Disconnected(_)) => {
-                    anyhow::bail!("编码线程已退出")
+                    anyhow::bail!("編碼執行緒已結束")
                 }
             }
         }
@@ -341,7 +341,7 @@ mod real {
             // 发送队列满时在编码前就把这一帧丢掉，而不是编完了再丢：编完再丢会
             // 丢掉下游正在引用的参考帧，而主控那边没有 RTP 丢包、不会请求关键帧。
             // 队列只有这个线程往里放，编码期间容量只增不减，所以放行后不会再满。
-            anyhow::ensure!(!sender.is_closed(), "画面发送队列已关闭");
+            anyhow::ensure!(!sender.is_closed(), "畫面傳送佇列已關閉");
             if sender.capacity() == 0 {
                 stats.send_drops.fetch_add(1, Ordering::Relaxed);
                 stats.retry(job.capture.revision);
@@ -462,7 +462,7 @@ mod real {
                         drop(frame);
                     }
                     Err(tokio::sync::mpsc::error::TrySendError::Closed(_)) => {
-                        anyhow::bail!("画面发送队列已关闭");
+                        anyhow::bail!("畫面傳送佇列已關閉");
                     }
                 }
             }
@@ -492,7 +492,7 @@ impl Pipeline {
         _cancel: Arc<AtomicBool>,
         _started: Instant,
     ) -> Result<Self> {
-        anyhow::bail!("Windows 编码流水线不可用")
+        anyhow::bail!("Windows 編位元流水線不可用")
     }
 
     pub(crate) fn next_raw(
@@ -531,6 +531,6 @@ impl Pipeline {
     }
 
     pub(crate) fn path(&self) -> &'static str {
-        "软件编码"
+        "軟體編碼"
     }
 }

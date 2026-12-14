@@ -111,7 +111,7 @@ impl Catcher {
         _allowed: Arc<dyn Fn() -> bool + Send + Sync>,
         _notify: Arc<dyn Fn(portal::Event) + Send + Sync>,
     ) -> Result<Self> {
-        anyhow::bail!("Windows 不在指针底下接取拖放")
+        anyhow::bail!("Windows 不在指標底下接取拖放")
     }
     pub fn cancel(&self) {
         match *self {}
@@ -141,7 +141,7 @@ impl Session {
         }
         ensure!(
             unsafe { GetAsyncKeyState(VK_LBUTTON.0 as i32) } < 0,
-            "鼠标已松开，拖出已取消"
+            "滑鼠已鬆開，拖出已取消"
         );
         Self::start_mode(
             Position {
@@ -175,7 +175,7 @@ impl Session {
             released: AtomicBool::new(false),
             feedback: AtomicU32::new(u32::MAX),
         });
-        ensure!(shared.allowed(), "拖放未获许可");
+        ensure!(shared.allowed(), "拖放未獲授權");
         let running = shared.clone();
         std::thread::Builder::new()
             .name("OLE remote drag".into())
@@ -198,7 +198,7 @@ impl Session {
                     Err(_) => running.emit(Event::Finished {
                         accepted: false,
                         effect: 0,
-                        error: Some("拖放执行线程已停止".into()),
+                        error: Some("拖放執行緒已停止".into()),
                     }),
                 }
             })?;
@@ -215,7 +215,7 @@ impl Session {
         let mut desired = super::lock(&self.shared.desired);
         ensure!(
             desired.phase == Phase::Dragging && !self.shared.finished.load(Ordering::Acquire),
-            "拖放已结束"
+            "拖放已結束"
         );
         desired.point = point;
         desired.phase = Phase::Drop;
@@ -393,7 +393,7 @@ fn run(shared: Arc<Shared>, object: impl FnOnce() -> Result<IDataObject>) -> Res
         }
         ensure!(
             result == WAIT_TIMEOUT && std::time::Instant::now() < deadline,
-            "桌面正在处理另一个拖放"
+            "桌面正在處理另一個拖放"
         );
     }
     let previous_dpi =
@@ -420,7 +420,7 @@ fn run(shared: Arc<Shared>, object: impl FnOnce() -> Result<IDataObject>) -> Res
     }
     let _ole = Ole;
     let object = object()?;
-    ensure!(shared.allowed(), "拖放许可已撤销");
+    ensure!(shared.allowed(), "拖放授權已撤銷");
     let class = windows::core::w!("OpenUUYC.DragSource");
     let module = unsafe { GetModuleHandleW(None)? };
     let wc = WNDCLASSW {
@@ -467,7 +467,7 @@ fn run(shared: Arc<Shared>, object: impl FnOnce() -> Result<IDataObject>) -> Res
     });
     ensure!(
         unsafe { SetTimer(Some(hwnd), TICK, 8, None) } != 0,
-        "无法启动拖放消息泵"
+        "無法啟動拖放訊息泵"
     );
     let source: IDropSource = Source { shared }.into();
     // OLE obtains its initial mouse position/state from a mouse message in the
@@ -486,7 +486,7 @@ fn run(shared: Arc<Shared>, object: impl FnOnce() -> Result<IDataObject>) -> Res
         } else {
             ensure!(
                 GetAsyncKeyState(VK_LBUTTON.0 as i32) < 0,
-                "鼠标已松开，拖出已取消"
+                "滑鼠已鬆開，拖出已取消"
             );
         }
         let mut point = POINT {
@@ -495,7 +495,7 @@ fn run(shared: Arc<Shared>, object: impl FnOnce() -> Result<IDataObject>) -> Res
         };
         ensure!(
             ScreenToClient(hwnd, &mut point).as_bool(),
-            "无法转换拖放起点"
+            "無法轉換拖放起點"
         );
         let xy = LPARAM(((point.x as u16 as u32) | ((point.y as u16 as u32) << 16)) as isize);
         PostMessageW(Some(hwnd), WM_MOUSEMOVE, WPARAM(1), xy)?;

@@ -29,7 +29,7 @@ impl Screen {
     pub fn rect(&self) -> Result<Rect> {
         ensure!(
             self.width > 0 && self.height > 0 && self.width <= 65536 && self.height <= 65536,
-            "屏幕尺寸无效"
+            "螢幕尺寸無效"
         );
         Ok(Rect {
             left: self.left,
@@ -37,11 +37,11 @@ impl Screen {
             right: self
                 .left
                 .checked_add(self.width as i32)
-                .ok_or_else(|| anyhow::anyhow!("屏幕坐标溢出"))?,
+                .ok_or_else(|| anyhow::anyhow!("螢幕座標溢出"))?,
             bottom: self
                 .top
                 .checked_add(self.height as i32)
-                .ok_or_else(|| anyhow::anyhow!("屏幕坐标溢出"))?,
+                .ok_or_else(|| anyhow::anyhow!("螢幕座標溢出"))?,
         })
     }
 }
@@ -56,11 +56,11 @@ pub(crate) struct Geometry {
 }
 impl Geometry {
     pub fn validate(&self) -> Result<()> {
-        ensure!(self.screens.len() <= 32, "输入屏幕数量无效");
+        ensure!(self.screens.len() <= 32, "輸入螢幕數量無效");
         let mut ids = std::collections::BTreeSet::new();
         for screen in &self.screens {
             screen.rect()?;
-            ensure!(ids.insert(screen.id), "重复输入屏幕");
+            ensure!(ids.insert(screen.id), "重複輸入螢幕");
         }
         Ok(())
     }
@@ -68,6 +68,6 @@ impl Geometry {
         self.screens
             .iter()
             .find(|s| s.id == id.unwrap_or(self.current))
-            .ok_or_else(|| anyhow::anyhow!("输入目标屏幕已失效"))
+            .ok_or_else(|| anyhow::anyhow!("輸入目標螢幕已失效"))
     }
 }

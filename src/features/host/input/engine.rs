@@ -113,9 +113,9 @@ impl Engine {
         if self.device.is_some() {
             "OpenUUYC HID"
         } else if self.privileged {
-            "Windows · 系统服务"
+            "Windows · 系統服務"
         } else {
-            "Windows · 当前用户"
+            "Windows · 目前使用者"
         }
     }
     pub fn take_sas(&mut self) -> bool {
@@ -326,7 +326,7 @@ impl Engine {
         let result = self
             .device
             .as_mut()
-            .ok_or_else(|| anyhow::anyhow!("HID设备已失效"))?
+            .ok_or_else(|| anyhow::anyhow!("HID裝置已失效"))?
             .report(report);
         self.hid_failed |= result.is_err();
         result
@@ -355,7 +355,7 @@ impl Engine {
             16 => 4,
             32 => 8,
             64 => 16,
-            _ => anyhow::bail!("无效鼠标按键"),
+            _ => anyhow::bail!("無效滑鼠按鍵"),
         };
         if !down && self.buttons & bit == 0 {
             return Ok(());
@@ -416,7 +416,7 @@ impl Engine {
     fn relative(&mut self, mut x: i32, mut y: i32, permitted: &impl Fn() -> bool) -> Result<()> {
         ensure!(
             x.unsigned_abs() <= 1_000_000 && y.unsigned_abs() <= 1_000_000,
-            "相对位移过大"
+            "相對位移過大"
         );
         if self.buttons == 0 {
             self.mouse_mode = MouseMode::Relative;
@@ -428,7 +428,7 @@ impl Engine {
             return system::mouse(x, y, 0, MOUSEEVENTF_MOVE);
         }
         while x != 0 || y != 0 {
-            ensure!(permitted(), "输入已取消");
+            ensure!(permitted(), "輸入已取消");
             let dx = x.clamp(-32767, 32767) as i16;
             let dy = y.clamp(-32767, 32767) as i16;
             self.mouse_report(dx, dy, 0, 0)?;
@@ -455,15 +455,15 @@ impl Engine {
         geometry: Geometry,
         permitted: &impl Fn() -> bool,
     ) -> Result<()> {
-        ensure!(permitted(), "被控输入许可已撤销");
+        ensure!(permitted(), "被控輸入授權已撤銷");
         self.synchronize(geometry)?;
-        ensure!(permitted(), "被控输入许可已撤销");
+        ensure!(permitted(), "被控輸入授權已撤銷");
         if matches!(event, Event::Heartbeat | Event::Sync(_)) {
             self.heartbeat.record(Instant::now());
             if let Event::Sync(state) = event {
                 let keys = self.keys.iter().map(|(&key, held)| (key, held.asserted));
                 for (key, down) in state.corrections(keys) {
-                    ensure!(permitted(), "被控输入许可已撤销");
+                    ensure!(permitted(), "被控輸入授權已撤銷");
                     self.key(key, down)?;
                     if down {
                         self.interrupted = false;
@@ -485,7 +485,7 @@ impl Engine {
             Event::Command(command) => {
                 use super::wire::Command;
                 self.release()?;
-                ensure!(permitted(), "被控输入许可已撤销");
+                ensure!(permitted(), "被控輸入授權已撤銷");
                 let keys: &[u16] = match command {
                     Command::Desktop => &[0x5b, 0x44],
                     Command::TaskView => &[0x5b, 0x09],
@@ -498,7 +498,7 @@ impl Engine {
                     }
                 };
                 for &key in keys {
-                    ensure!(permitted(), "快捷输入已撤销");
+                    ensure!(permitted(), "快捷輸入已撤銷");
                     self.key(key, true)?;
                 }
                 for &key in keys.iter().rev() {
@@ -514,7 +514,7 @@ impl Engine {
             } => {
                 if down && key == 0x4c && [0x5b, 0x5c].iter().any(|k| self.keys.contains_key(k)) {
                     self.release()?;
-                    ensure!(permitted(), "被控输入许可已撤销");
+                    ensure!(permitted(), "被控輸入授權已撤銷");
                     unsafe {
                         windows::Win32::System::Shutdown::LockWorkStation()?;
                     }
@@ -526,7 +526,7 @@ impl Engine {
                     && [0x12, 0xa4, 0xa5].iter().any(|k| self.keys.contains_key(k))
                 {
                     self.release()?;
-                    ensure!(permitted(), "被控输入许可已撤销");
+                    ensure!(permitted(), "被控輸入授權已撤銷");
                     self.sas = true;
                     return Ok(());
                 }
@@ -557,7 +557,7 @@ impl Engine {
                         GetSystemMetrics(SM_CYVIRTUALSCREEN),
                     )
                 };
-                ensure!(w > 0 && h > 0, "桌面范围无效");
+                ensure!(w > 0 && h > 0, "桌面範圍無效");
                 self.relative(
                     (s.width as f64 / w as f64 * 65535.0 * x) as i32,
                     (s.height as f64 / h as f64 * 65535.0 * y) as i32,
@@ -574,7 +574,7 @@ impl Engine {
                         GetSystemMetrics(SM_CYVIRTUALSCREEN),
                     )
                 };
-                ensure!(w > 1 && h > 1, "桌面范围无效");
+                ensure!(w > 1 && h > 1, "桌面範圍無效");
                 let px = (r.left as f64 + (r.right - r.left) as f64 * x)
                     .round()
                     .clamp(r.left as f64, (r.right - 1) as f64);
@@ -629,7 +629,7 @@ impl Engine {
             Event::Text(text) => system::text(&text, &permitted)?,
             Event::Combination { down, keys } => {
                 for item in keys {
-                    ensure!(permitted(), "组合输入已取消");
+                    ensure!(permitted(), "組合輸入已取消");
                     match item {
                         KeyOrButton::Key(k) => self.key(k, down)?,
                         KeyOrButton::Button(b) => self.button(b, down)?,

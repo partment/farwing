@@ -132,8 +132,8 @@ pub(crate) fn dialog_header(
             close_rect,
             if response.hovered() { TEXT } else { MUTED },
         );
-        response.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, "关闭"));
-        response.on_hover_text("关闭").clicked()
+        response.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, "關閉"));
+        response.on_hover_text("關閉").clicked()
     } else {
         false
     };

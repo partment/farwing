@@ -62,7 +62,7 @@ impl Instance {
         if directory.exists() && !enabled(&directory)? {
             // 上一次没走到 enable 就死了。这种实例还没有 DRM 设备，撤掉重建最省事，
             // 也不会打扰任何合成器。
-            crate::note("发现未启用的残留实例，重建");
+            crate::note("發現未啟用的殘留執行個體，重建");
             teardown(&directory)?;
         }
         if !directory.exists() {
@@ -83,7 +83,7 @@ impl Instance {
     /// 租一路连接器出来，并报出内核给它的名字。
     pub fn attach(&self, taken: &BTreeSet<usize>) -> Result<Lease> {
         let capacity = self.capacity()?;
-        ensure!(capacity > 0, "虚拟显示器设备没有可用的连接器");
+        ensure!(capacity > 0, "虛擬顯示器裝置沒有可用的連接器");
         for slot in 0..capacity {
             if taken.contains(&slot) {
                 continue;
@@ -100,7 +100,7 @@ impl Instance {
                 }
             }
         }
-        bail!("虚拟显示器已经用满（{capacity} 块）")
+        bail!("虛擬顯示器已經用滿（{capacity} 塊）")
     }
 
     /// 还一路。名字必须是 [`Self::attach`] 发出去的。
@@ -114,7 +114,7 @@ impl Instance {
         let connectors = self.connectors()?;
         for slot in 0..connectors.len() {
             if let Err(error) = set_status(slot, Status::Disconnected) {
-                crate::note(&format!("第 {slot} 路连接器断开失败：{error:#}"));
+                crate::note(&format!("第 {slot} 路連接器中斷連線失敗：{error:#}"));
             }
         }
         Ok(())
@@ -128,7 +128,7 @@ impl Instance {
     fn connectors(&self) -> Result<Vec<String>> {
         let mut names: Vec<(u32, String)> = Vec::new();
         let directory = Path::new("/sys/class/drm");
-        for entry in std::fs::read_dir(directory).context("无法读取 /sys/class/drm")? {
+        for entry in std::fs::read_dir(directory).context("無法讀取 /sys/class/drm")? {
             let entry = entry?;
             let file = entry.file_name().to_string_lossy().into_owned();
             let Some(rest) = file.strip_prefix(&format!("{}-", self.card)) else {
@@ -144,7 +144,7 @@ impl Instance {
             // 报给客户端的是 DRM 连接器名（`Virtual-5`），不是 sysfs 目录名
             // （`card5-Virtual-5`）：合成器只认前者。
             names.push((
-                index.parse().context("连接器编号不是数字")?,
+                index.parse().context("連接器編號不是數字")?,
                 rest.to_owned(),
             ));
         }
@@ -181,7 +181,7 @@ impl Instance {
             }
             ensure!(
                 Instant::now() < deadline,
-                "连接器接上后内核没有报出新的显示器"
+                "連接器接上後核心沒有報出新的顯示器"
             );
             std::thread::sleep(Duration::from_millis(20));
         }
@@ -211,10 +211,10 @@ fn load_module() -> Result<()> {
     let output = std::process::Command::new("modprobe")
         .args([MODULE, "create_default_dev=N"])
         .output()
-        .context("无法执行 modprobe")?;
+        .context("無法執行 modprobe")?;
     ensure!(
         output.status.success(),
-        "加载 {MODULE} 模块失败：{}",
+        "載入 {MODULE} 模組失敗：{}",
         String::from_utf8_lossy(&output.stderr).trim()
     );
     Ok(())
@@ -249,17 +249,17 @@ fn ensure_supported() -> Result<()> {
     }
     if Path::new("/sys/module/vkms").exists() {
         return Err(KernelTooOld(format!(
-            "本机加载的 VKMS 模块没有 configfs 接口（{ROOT} 不存在），虚拟屏需要 Linux 6.19 或更新的内核"
+            "本機載入的 VKMS 模組沒有 configfs 介面（{ROOT} 不存在），虛擬螢幕需要 Linux 6.19 或更新的核心"
         ))
         .into());
     }
     ensure!(
         Path::new(CONFIGFS).exists(),
-        "系统没有挂载 configfs（{CONFIGFS}），无法创建虚拟显示器"
+        "系統沒有掛載 configfs（{CONFIGFS}），無法建立虛擬顯示器"
     );
     if !module_has_default_dev_parameter()? {
         return Err(KernelTooOld(format!(
-            "本机内核 {} 的 VKMS 不支持 configfs，虚拟屏需要 Linux 6.19 或更新的内核",
+            "本機核心 {} 的 VKMS 不支援 configfs，虛擬螢幕需要 Linux 6.19 或更新的核心",
             kernel_release()
         ))
         .into());
@@ -272,10 +272,10 @@ fn module_has_default_dev_parameter() -> Result<bool> {
     let output = std::process::Command::new("modinfo")
         .args(["-F", "parm", MODULE])
         .output()
-        .context("无法执行 modinfo（需要 kmod）")?;
+        .context("無法執行 modinfo（需要 kmod）")?;
     ensure!(
         output.status.success(),
-        "无法读取 {MODULE} 模块的信息：{}",
+        "無法讀取 {MODULE} 模組的資訊：{}",
         String::from_utf8_lossy(&output.stderr).trim()
     );
     Ok(String::from_utf8_lossy(&output.stdout)
@@ -297,7 +297,7 @@ fn enabled(instance: &Path) -> Result<bool> {
 /// 按 configfs 的规矩把实例搭起来：先摆满管线，最后才 enable。
 fn build(instance: &Path) -> Result<()> {
     std::fs::create_dir_all(instance)
-        .with_context(|| format!("无法创建 {}", instance.display()))?;
+        .with_context(|| format!("無法建立 {}", instance.display()))?;
     for slot in 0..SLOTS {
         let crtc = instance.join(format!("crtcs/crtc{slot}"));
         let encoder = instance.join(format!("encoders/encoder{slot}"));
@@ -305,7 +305,7 @@ fn build(instance: &Path) -> Result<()> {
         let connector = connector_slot(slot);
         for directory in [&crtc, &encoder, &plane, &connector] {
             std::fs::create_dir_all(directory)
-                .with_context(|| format!("无法创建 {}", directory.display()))?;
+                .with_context(|| format!("無法建立 {}", directory.display()))?;
         }
         // 管线要连起来才成一条：平面和编码器都能用这个 CRTC，连接器能用这个编码器。
         symlink(
@@ -336,7 +336,7 @@ fn build(instance: &Path) -> Result<()> {
 fn teardown(instance: &Path) -> Result<()> {
     ensure!(
         !enabled(instance)?,
-        "拒绝撤掉一个已经启用的实例：合成器认领过它，撤掉会留下无法回收的输出"
+        "拒絕撤掉一個已經啟用的執行個體：合成器認領過它，撤掉會留下無法回收的輸出"
     );
     for slot in 0..SLOTS {
         let crtc = instance.join(format!("crtcs/crtc{slot}"));
@@ -378,7 +378,7 @@ fn wait_for_card(deadline: Duration) -> Result<String> {
         }
         ensure!(
             Instant::now() < until,
-            "VKMS 设备已经启用，但 /sys/class/drm 里找不到它"
+            "VKMS 裝置已經啟用，但 /sys/class/drm 裡找不到它"
         );
         std::thread::sleep(Duration::from_millis(20));
     }
@@ -397,13 +397,13 @@ fn write_attr(path: &Path, value: &str) -> Result<()> {
     let mut file = std::fs::OpenOptions::new()
         .write(true)
         .open(path)
-        .with_context(|| format!("无法写入 {}", path.display()))?;
+        .with_context(|| format!("無法寫入 {}", path.display()))?;
     let written = file
         .write(value.as_bytes())
-        .with_context(|| format!("写入 {} 失败", path.display()))?;
+        .with_context(|| format!("寫入 {} 失敗", path.display()))?;
     ensure!(
         written == value.len(),
-        "{} 只写进去了一部分",
+        "{} 只寫進去了一部分",
         path.display()
     );
     Ok(())
@@ -411,7 +411,7 @@ fn write_attr(path: &Path, value: &str) -> Result<()> {
 
 fn read_trim(path: &Path) -> Result<String> {
     let text =
-        std::fs::read_to_string(path).with_context(|| format!("无法读取 {}", path.display()))?;
+        std::fs::read_to_string(path).with_context(|| format!("無法讀取 {}", path.display()))?;
     Ok(text.trim().to_owned())
 }
 
@@ -420,7 +420,7 @@ fn symlink(target: &Path, link: &Path) -> Result<()> {
         return Ok(());
     }
     std::os::unix::fs::symlink(target, link)
-        .with_context(|| format!("无法建立管线连接 {}", link.display()))
+        .with_context(|| format!("無法建立管線連線 {}", link.display()))
 }
 
 fn remove_ignore_missing(path: &Path) -> Result<()> {
@@ -429,6 +429,6 @@ fn remove_ignore_missing(path: &Path) -> Result<()> {
         _ => Err(error),
     }) {
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
-        other => other.with_context(|| format!("无法删除 {}", path.display())),
+        other => other.with_context(|| format!("無法刪除 {}", path.display())),
     }
 }

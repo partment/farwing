@@ -101,7 +101,7 @@ impl ScreenTabBar {
                             ui.separator();
                             if crate::ui::controls::menu_row(
                                 ui,
-                                "在独立窗口打开",
+                                "在獨立視窗開啟",
                                 "",
                                 None,
                                 true,
@@ -145,12 +145,12 @@ impl ScreenTabBar {
                                 && snapshot.topology_support.create
                                 && (!snapshot.topology.pending || snapshot.topology.dismissed),
                         )
-                        .on_hover_text("添加虚拟屏")
+                        .on_hover_text("新增虛擬螢幕")
                         .on_disabled_hover_text(
                             snapshot
                                 .topology_support
                                 .create_unavailable
-                                .unwrap_or("正在处理显示器操作"),
+                                .unwrap_or("正在處理顯示器操作"),
                         )
                         .clicked()
                     {
@@ -181,14 +181,14 @@ impl ScreenTabBar {
                     ui.set_width(300.0);
                     let close = crate::ui::controls::dialog_header(
                         ui,
-                        "显示器操作失败",
+                        "無法調整螢幕設定",
                         crate::ui::controls::DialogIcon::Error,
                         true,
                     );
                     ui.label(error);
                     let accept = crate::ui::controls::dialog_actions(
                         ui,
-                        Some(crate::ui::controls::DialogAction::new("确定")),
+                        Some(crate::ui::controls::DialogAction::new("確定")),
                         None,
                     )
                     .0;
@@ -349,7 +349,7 @@ impl ScreenWindows {
             .active_screen
             .filter(|id| stored.catalog.iter().any(|screen| screen.id == *id))
             .or_else(|| stored.catalog.first().map(|screen| screen.id))
-            .context("目标设备没有可用显示器")?;
+            .context("目標裝置沒有可用顯示器")?;
         let active_session = stored
             .catalog
             .iter()
@@ -357,7 +357,7 @@ impl ScreenWindows {
             .and_then(|screen| stored.sessions.get(&screen.video_track_index))
             .cloned()
             .or_else(|| stored.sessions.values().next().cloned())
-            .context("目标设备的视频解码器不可用")?;
+            .context("目標裝置的視訊解碼器不可用")?;
         let tabs: Vec<_> = stored.catalog.iter().map(|screen| screen.id).collect();
         let app = ThreadedWindowsApp::from_session(
             &window,
@@ -420,7 +420,7 @@ impl ScreenWindows {
     ) -> Result<(StoredConnectionScreens, Option<winit::dpi::PhysicalSize<u32>>)> {
         let size = self.windows.values().next().map(|slot| slot.window.inner_size());
         if key != self.active_connection {
-            let stored = self.connections.remove(key).context("目标设备尚未就绪")?;
+            let stored = self.connections.remove(key).context("目標裝置尚未準備好")?;
             self.connection_tabs.remove(key);
             if self.requested_connection.as_deref() == Some(key) {
                 self.requested_connection = None;
@@ -441,20 +441,20 @@ impl ScreenWindows {
             && self.connections.contains_key(next_key)
         {
             self.activate_connection(next_key)?;
-            let stored = self.connections.remove(key).context("目标设备尚未就绪")?;
+            let stored = self.connections.remove(key).context("目標裝置尚未準備好")?;
             self.sync_bars();
             return Ok((stored, size));
         }
 
         let Some(next_key) = next else {
-            anyhow::bail!("这个窗口只剩一台设备，不能再拖出");
+            anyhow::bail!("這個視窗只剩一台裝置，不能再拖出");
         };
         let alias = self
             .connection_tabs
             .snapshot()
             .iter()
             .find(|tab| tab.key == next_key)
-            .map_or("设备", |tab| tab.alias.as_str())
+            .map_or("裝置", |tab| tab.alias.as_str())
             .to_owned();
         let root_id = self
             .windows
@@ -462,7 +462,7 @@ impl ScreenWindows {
             .find(|(_, slot)| slot.window.has_focus())
             .map(|(id, _)| *id)
             .or_else(|| self.windows.keys().next().copied())
-            .context("观看窗口已关闭")?;
+            .context("觀看視窗已關閉")?;
         let detached: Vec<_> = self
             .windows
             .keys()
@@ -574,7 +574,7 @@ impl ScreenWindows {
                 .active_screen
                 .filter(|id| replacement.catalog.iter().any(|screen| screen.id == *id))
                 .or_else(|| replacement.catalog.first().map(|screen| screen.id))
-                .context("重连设备没有可用显示器")?;
+                .context("重新連線裝置沒有可用顯示器")?;
             let active_session = replacement
                 .catalog
                 .iter()
@@ -582,7 +582,7 @@ impl ScreenWindows {
                 .and_then(|screen| replacement.sessions.get(&screen.video_track_index))
                 .cloned()
                 .or_else(|| replacement.sessions.values().next().cloned())
-                .context("重连设备的视频解码器不可用")?;
+                .context("重新連線裝置的視訊解碼器不可用")?;
             let tabs: Vec<_> = replacement.catalog.iter().map(|screen| screen.id).collect();
             let root_id = self
                 .windows
@@ -590,10 +590,10 @@ impl ScreenWindows {
                 .find(|(_, slot)| slot.window.has_focus())
                 .map(|(id, _)| *id)
                 .or_else(|| self.windows.keys().next().copied())
-                .context("观看窗口已关闭")?;
+                .context("觀看視窗已關閉")?;
             {
-                let slot = self.windows.get_mut(&root_id).context("观看窗口已关闭")?;
-                let app = slot.app.as_mut().context("观看窗口播放器不可用")?;
+                let slot = self.windows.get_mut(&root_id).context("觀看視窗已關閉")?;
+                let app = slot.app.as_mut().context("觀看視窗播放器不可用")?;
                 if let Err(error) = app.replace_session(&slot.window, active_session) {
                     for session in replacement.sessions.values() {
                         session.close_handle().close();
@@ -673,12 +673,12 @@ impl ScreenWindows {
         if self.active_connection == key {
             return Ok(());
         }
-        let target = self.connections.get(key).context("连接已断开")?;
+        let target = self.connections.get(key).context("連線已中斷")?;
         let screen_id = target
             .active_screen
             .filter(|id| target.catalog.iter().any(|screen| screen.id == *id))
             .or_else(|| target.catalog.first().map(|screen| screen.id))
-            .context("目标设备没有可用显示器")?;
+            .context("目標裝置沒有可用顯示器")?;
         let active_session = target
             .catalog
             .iter()
@@ -686,7 +686,7 @@ impl ScreenWindows {
             .and_then(|screen| target.sessions.get(&screen.video_track_index))
             .cloned()
             .or_else(|| target.sessions.values().next().cloned())
-            .context("目标设备的视频解码器不可用")?;
+            .context("目標裝置的視訊解碼器不可用")?;
         let target_tabs: Vec<_> = target.catalog.iter().map(|screen| screen.id).collect();
         let target_factory = target.factory.clone();
         let target_sessions = target.sessions.clone();
@@ -698,20 +698,20 @@ impl ScreenWindows {
             .find(|(_, slot)| slot.window.has_focus())
             .map(|(id, _)| *id)
             .or_else(|| self.windows.keys().next().copied())
-            .context("观看窗口已关闭")?;
+            .context("觀看視窗已關閉")?;
         let alias = self
             .connection_tabs
             .snapshot()
             .iter()
             .find(|tab| tab.key == key)
-            .map_or("设备", |tab| tab.alias.as_str())
+            .map_or("裝置", |tab| tab.alias.as_str())
             .to_owned();
 
         // Validate and swap the render/input session before moving ownership maps.
         // If D3D setup fails, keep the old window and its old active key intact.
         {
-            let root = self.windows.get_mut(&root_id).context("观看窗口已关闭")?;
-            let app = root.app.as_mut().context("观看窗口播放器不可用")?;
+            let root = self.windows.get_mut(&root_id).context("觀看視窗已關閉")?;
+            let app = root.app.as_mut().context("觀看視窗播放器不可用")?;
             let saved_size = active_session
                 .stream_control
                 .device_preferences()
@@ -776,7 +776,7 @@ impl ScreenWindows {
         if !self.sessions.is_empty() {
             self.store_active_connection();
         }
-        let _target = self.connections.remove(key).context("连接已断开")?;
+        let _target = self.connections.remove(key).context("連線已中斷")?;
         self.active_connection = key.to_owned();
         self.active_screen = Some(screen_id);
         self.factory = target_factory;
@@ -845,14 +845,14 @@ impl ScreenWindows {
                     unusable.sessions.clear();
                     unusable.factory.close_decoders();
                     self.connection_tabs
-                        .set_failed(&next_key, "切换到该设备失败");
+                        .set_failed(&next_key, "切換到該裝置失敗");
                 }
                 let alias = self
                     .connection_tabs
                     .snapshot()
                     .iter()
                     .find(|tab| tab.key == next_key)
-                    .map_or("设备", |tab| tab.alias.as_str())
+                    .map_or("裝置", |tab| tab.alias.as_str())
                     .to_owned();
                 for slot in self.windows.values_mut() {
                     slot.tabs.clear();
@@ -1000,8 +1000,8 @@ impl ScreenWindows {
             .catalog
             .iter()
             .find(|screen| screen.id == screen_id)
-            .context("显示器已断开")?;
-        let slot = self.windows.get_mut(&window).context("窗口已关闭")?;
+            .context("顯示器已中斷連線")?;
+        let slot = self.windows.get_mut(&window).context("視窗已關閉")?;
         slot.failed_screen = None;
         if slot.selected == Some(screen_id) && slot.app.is_some() {
             slot.pending.take();
@@ -1028,7 +1028,7 @@ impl ScreenWindows {
         let (progress, receiver) = std_mpsc::channel();
         let _ = progress.send(ConnectionProgress::working(
             10,
-            "正在打开显示器",
+            "正在開啟顯示器",
             screen.label(&self.catalog),
         ));
         let (connecting, display) = if slot.app.is_some() {
@@ -1041,7 +1041,7 @@ impl ScreenWindows {
         } else {
             let (mut connecting, display) = WindowsConnectionApp::new(
                 &slot.window,
-                "显示器".into(),
+                "顯示器".into(),
                 receiver,
                 self.proxy.clone(),
                 self.generation,
@@ -1112,7 +1112,7 @@ impl ScreenWindows {
         screen: i32,
         at: PhysicalPosition<i32>,
     ) -> Result<()> {
-        let source = self.windows.get(&from).context("原窗口已关闭")?;
+        let source = self.windows.get(&from).context("原視窗已關閉")?;
         if !source.tabs.contains(&screen) {
             return Ok(());
         }
@@ -1134,7 +1134,7 @@ impl ScreenWindows {
         }
         if let Some(app) = source.app.as_ref() {
             app.stream_control
-                .require_entitlement("multi_window", "多屏独立窗口")?;
+                .require_entitlement("multi_window", "多螢幕獨立視窗")?;
         }
         let target = {
             let window = event_loop.create_window(
@@ -1424,7 +1424,7 @@ impl ScreenWindows {
                 return false;
             }
             if self.connection_tabs.active_key().as_deref() == Some(active.as_str()) {
-                self.connection_tabs.set_failed(&active, "设备会话已断开");
+                self.connection_tabs.set_failed(&active, "裝置工作階段已中斷連線");
             }
         }
         if let Some(command) = self.connection_tabs.take_command() {
@@ -1451,7 +1451,7 @@ impl ScreenWindows {
                                 Err(error) => {
                                     tracing::error!(key = %key, error = %error, "viewer device tab selection failed");
                                     self.connection_tabs
-                                        .set_failed(&key, format!("切换失败：{error:#}"));
+                                        .set_failed(&key, format!("切換失敗：{error:#}"));
                                     self.connection_tabs.select(&previous);
                                 }
                             }
@@ -1512,7 +1512,7 @@ impl ScreenWindows {
                 .and_then(|pending| match pending.result.try_recv() {
                     Ok(result) => Some(result),
                     Err(tokio::sync::oneshot::error::TryRecvError::Closed) => {
-                        Some(Err(anyhow!("屏幕加载已取消")))
+                        Some(Err(anyhow!("螢幕載入已取消")))
                     }
                     Err(tokio::sync::oneshot::error::TryRecvError::Empty) => None,
                 });

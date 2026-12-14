@@ -66,7 +66,7 @@ impl Sampler {
                     self.image = Some(image);
                     self.handle = pointer.handle;
                 }
-                Err(error) => tracing::debug!(%error, "读取光标形状失败"),
+                Err(error) => tracing::debug!(%error, "讀取游標形狀失敗"),
             }
         }
         Ok(Snapshot {
@@ -92,7 +92,7 @@ impl Sampler {
             shape.height,
             image::ExtendedColorType::Rgba8,
         )?;
-        ensure!(png.len() <= 4 * 1024 * 1024, "光标图片过大");
+        ensure!(png.len() <= 4 * 1024 * 1024, "游標圖片過大");
         Ok(Image {
             width: shape.width,
             height: shape.height,
@@ -113,11 +113,11 @@ static SAMPLER: Mutex<Option<Connection>> = Mutex::new(None);
 fn sample<T>(read: impl FnOnce(&GetCursorImageAndNameReply) -> T) -> Result<T> {
     let mut sampler = SAMPLER.lock().unwrap_or_else(|e| e.into_inner());
     if sampler.is_none() {
-        let (connection, _) = x11rb::connect(None).context("连接 X11 显示失败")?;
+        let (connection, _) = x11rb::connect(None).context("連線 X11 顯示失敗")?;
         connection
             .xfixes_query_version(4, 0)?
             .reply()
-            .context("X 服务器不支持 XFixes")?;
+            .context("X 伺服器不支援 XFixes")?;
         *sampler = Some(Connection {
             connection,
             last: None,
@@ -137,7 +137,7 @@ fn sample<T>(read: impl FnOnce(&GetCursorImageAndNameReply) -> T) -> Result<T> {
         }
         Err(error) => {
             *sampler = None;
-            Err(error.context("读取光标失败"))
+            Err(error.context("讀取游標失敗"))
         }
     }
 }
@@ -182,10 +182,10 @@ pub(crate) fn shape(handle: usize) -> Result<Shape> {
 
 fn convert(reply: &GetCursorImageAndNameReply) -> Result<Shape> {
     let (width, height) = (u32::from(reply.width), u32::from(reply.height));
-    ensure!(width > 0 && height > 0, "光标不可见");
+    ensure!(width > 0 && height > 0, "游標不可見");
     ensure!(
         reply.cursor_image.len() >= (width * height) as usize,
-        "光标图像不完整"
+        "游標影像不完整"
     );
     let mut rgba = Vec::with_capacity((width * height * 4) as usize);
     for &argb in &reply.cursor_image[..(width * height) as usize] {

@@ -152,15 +152,15 @@ impl Editor {
                 crate::ui::controls::configure(ui.style_mut(), crate::ui::controls::HEIGHT);
                 ui.spacing_mut().item_spacing = Vec2::new(8.0, 6.0);
                 ui.horizontal(|ui| {
-                    ui.menu_button("文件", |ui| {
-                        if ui.button("新建节点图").clicked() {
+                    ui.menu_button("檔案", |ui| {
+                        if ui.button("新增節點圖").clicked() {
                             create = true;
                             ui.close();
                         }
                         ui.separator();
-                        ui.weak("打开节点图");
+                        ui.weak("開啟節點圖");
                         if self.saved.is_empty() {
-                            ui.weak("暂无已保存的节点图");
+                            ui.weak("目前沒有已儲存的節點圖");
                         }
                         egui::ScrollArea::vertical()
                             .max_height(240.0)
@@ -177,7 +177,7 @@ impl Editor {
                                 }
                             });
                         ui.separator();
-                        if ui.button("打开图文件夹").clicked() {
+                        if ui.button("開啟圖資料夾").clicked() {
                             if let Err(e) = directory().and_then(|p| open_folder(&p)) {
                                 self.message = e.to_string();
                             }
@@ -192,17 +192,17 @@ impl Editor {
                                 &mut doc.name,
                                 crate::ui::controls::HEIGHT,
                             )
-                            .hint_text("节点图名称"),
+                            .hint_text("節點圖名稱"),
                         )
-                        .on_hover_text("节点图名称");
+                        .on_hover_text("節點圖名稱");
                     }
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         if ui
                             .add_sized(
                                 [64.0, crate::ui::controls::HEIGHT],
-                                crate::ui::controls::primary("应用"),
+                                crate::ui::controls::primary("套用"),
                             )
-                            .on_hover_text("保存并应用到使用此图的观看窗口")
+                            .on_hover_text("儲存並套用到使用此圖的觀看視窗")
                             .clicked()
                         {
                             self.save(true);
@@ -210,9 +210,9 @@ impl Editor {
                         if ui
                             .add_sized(
                                 [64.0, crate::ui::controls::HEIGHT],
-                                egui::Button::new("保存"),
+                                egui::Button::new("儲存"),
                             )
-                            .on_hover_text("仅保存草稿")
+                            .on_hover_text("僅儲存草稿")
                             .clicked()
                         {
                             self.save(false);
@@ -220,9 +220,9 @@ impl Editor {
                         if ui
                             .add_sized(
                                 [64.0, crate::ui::controls::HEIGHT],
-                                egui::Button::new("校验"),
+                                egui::Button::new("驗證"),
                             )
-                            .on_hover_text("检查节点和连线")
+                            .on_hover_text("檢查節點和連線")
                             .clicked()
                         {
                             self.validate();
@@ -234,10 +234,10 @@ impl Editor {
                     if ui
                         .add_enabled(
                             !self.undo.is_empty(),
-                            egui::Button::new("撤销")
+                            egui::Button::new("撤銷")
                                 .min_size(Vec2::new(56.0, crate::ui::controls::HEIGHT)),
                         )
-                        .on_hover_text("撤销上一步")
+                        .on_hover_text("撤銷上一步")
                         .clicked()
                     {
                         self.undo();
@@ -257,21 +257,21 @@ impl Editor {
                     if ui
                         .add_sized(
                             [96.0, crate::ui::controls::HEIGHT],
-                            egui::Button::new("刷新节点库"),
+                            egui::Button::new("重新整理節點庫"),
                         )
                         .clicked()
                     {
                         self.refresh();
                     }
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        ui.menu_button("帮助", |ui| {
+                        ui.menu_button("說明", |ui| {
                             for (action, gesture) in [
-                                ("添加节点", "从节点库拖入"),
-                                ("连线", "拖动端口"),
-                                ("添加中继点", "双击连线"),
-                                ("平移画布", "中键拖动"),
-                                ("缩放画布", "滚轮"),
-                                ("多选节点", "Ctrl + 单击"),
+                                ("新增節點", "從節點庫拖入"),
+                                ("連線", "拖曳連接埠"),
+                                ("新增中繼點", "按兩下連線"),
+                                ("平移畫布", "中鍵拖曳"),
+                                ("縮放畫布", "滾輪"),
+                                ("複選節點", "Ctrl + 按一下"),
                             ] {
                                 ui.horizontal(|ui| {
                                     ui.add_sized([105.0, 24.0], egui::Label::new(action));
@@ -289,7 +289,7 @@ impl Editor {
                         if ui
                             .add_sized(
                                 [72.0, crate::ui::controls::HEIGHT],
-                                egui::Button::new("适应画布"),
+                                egui::Button::new("適應畫布"),
                             )
                             .clicked()
                         {
@@ -298,9 +298,9 @@ impl Editor {
                         if ui
                             .add_sized(
                                 [72.0, crate::ui::controls::HEIGHT],
-                                egui::Button::new("整理节点"),
+                                egui::Button::new("整理節點"),
                             )
-                            .on_hover_text("重新排列并清除中继点，可撤销")
+                            .on_hover_text("重新排列並清除中繼點，可撤銷")
                             .clicked()
                         {
                             self.arrange();
@@ -326,7 +326,7 @@ impl Editor {
             crate::ui::controls::notice(
                 ui.ctx(),
                 "plugin-editor",
-                "节点图",
+                "節點圖",
                 crate::ui::controls::DialogIcon::Info,
                 std::mem::take(&mut self.message),
             );
@@ -380,15 +380,15 @@ impl Editor {
                 ui.set_width(360.0);
                 cancel = crate::ui::controls::dialog_header(
                     ui,
-                    "节点图尚未保存",
+                    "節點圖尚未儲存",
                     crate::ui::controls::DialogIcon::Warning,
                     true,
                 );
-                ui.label("切换会丢弃当前修改。可以先继续编辑并保存，再切换节点图。");
+                ui.label("切換會捨棄目前修改。可以先繼續編輯並儲存，再切換節點圖。");
                 let (accept, dismiss) = crate::ui::controls::dialog_actions(
                     ui,
-                    Some(crate::ui::controls::DialogAction::new("继续编辑")),
-                    Some("放弃修改并切换"),
+                    Some(crate::ui::controls::DialogAction::new("繼續編輯")),
+                    Some("放棄修改並切換"),
                 );
                 cancel |= accept;
                 discard = dismiss;
@@ -411,9 +411,9 @@ impl Editor {
         match result {
             Ok(()) => {
                 self.message = if apply {
-                    "已应用"
+                    "已套用"
                 } else {
-                    "已保存草稿"
+                    "已儲存草稿"
                 }
                 .into();
                 self.baseline = serde_json::to_value(doc).ok();
@@ -470,9 +470,9 @@ impl Editor {
             self.message = match compile(doc, catalog) {
                 Ok(plan) => {
                     if plan.warnings.is_empty() {
-                        "校验通过".into()
+                        "驗證通過".into()
                     } else {
-                        format!("校验通过\n{}", plan.warnings.join("\n"))
+                        format!("驗證通過\n{}", plan.warnings.join("\n"))
                     }
                 }
                 Err(errors) => errors
@@ -506,7 +506,7 @@ impl Editor {
         }
     }
     fn library(&mut self, ui: &mut egui::Ui) {
-        ui.strong("节点库");
+        ui.strong("節點庫");
         let types = self
             .catalog
             .as_ref()
@@ -559,7 +559,7 @@ impl Editor {
                                     })
                                     .inner
                                     .on_hover_text(format!(
-                                        "{}\n\n按住拖入画布 · 点击添加",
+                                        "{}\n\n按住拖入畫布 · 按一下新增",
                                         ty.definition.description
                                     ))
                                     .on_hover_cursor(egui::CursorIcon::Grab);
@@ -617,7 +617,7 @@ impl Editor {
             .as_ref()
             .is_none_or(|doc| doc.nodes.len() >= 64)
         {
-            self.message = "节点数量已达上限".into();
+            self.message = "節點數量已達上限".into();
             return;
         }
         self.checkpoint();
@@ -670,7 +670,7 @@ impl Editor {
                 self.insert_node(node);
                 ui.ctx().request_repaint();
             } else if inside && !capacity {
-                self.message = "节点数量已达上限".into();
+                self.message = "節點數量已達上限".into();
             }
             return;
         }
@@ -1039,12 +1039,12 @@ impl Editor {
             let mut edited = node.clone();
             let mut edit_id = None;
             nr.context_menu(|ui| {
-                let enabled = ui.checkbox(&mut edited.enabled, "启用节点");
+                let enabled = ui.checkbox(&mut edited.enabled, "啟用節點");
                 if enabled.changed() {
                     edit_id = Some(enabled.id);
                 }
                 ui.separator();
-                if ui.button("断开连线").clicked() {
+                if ui.button("中斷連線").clicked() {
                     remove_edges.extend(
                         doc.edges
                             .iter()
@@ -1053,7 +1053,7 @@ impl Editor {
                     );
                     ui.close();
                 }
-                if ui.button("删除节点").clicked() {
+                if ui.button("刪除節點").clicked() {
                     remove_nodes.insert(node.id.clone());
                     ui.close();
                 }
@@ -1063,7 +1063,7 @@ impl Editor {
                 .get(&node.type_id)
                 .map(|t| t.definition.description.as_str())
                 .filter(|s| !s.is_empty())
-                .unwrap_or("插件未提供此节点的用途说明。");
+                .unwrap_or("外掛程式未提供此節點的用途說明。");
             let description_rect = Rect::from_min_max(
                 r.min + Vec2::new(12.0, 37.0),
                 Pos2::new(r.right() - 12.0, r.top() + 76.0),
@@ -1139,7 +1139,7 @@ impl Editor {
                 );
                 rows.set_clip_rect(r.intersect(rect));
                 rows.spacing_mut().item_spacing = Vec2::new(4.0, 4.0);
-                rows.weak("图层顺序 · 上层在前");
+                rows.weak("圖層順序 · 上層在前");
                 let mut swap = None;
                 for (i, edge) in layers.iter().enumerate() {
                     rows.push_id(&edge.id, |ui| {
@@ -1148,25 +1148,25 @@ impl Editor {
                                 .nodes
                                 .iter()
                                 .find(|n| n.id == edge.from.node)
-                                .map_or("未知节点", |n| node_name(n, &catalog));
+                                .map_or("未知節點", |n| node_name(n, &catalog));
                             ui.add_sized([190.0, 26.0], egui::Label::new(name).truncate());
                             if ui
                                 .add_enabled(i > 0, egui::Button::new("↑"))
-                                .on_hover_text("上移一层")
+                                .on_hover_text("上移一層")
                                 .clicked()
                             {
                                 swap = Some((i, i - 1));
                             }
                             if ui
                                 .add_enabled(i + 1 < layers.len(), egui::Button::new("↓"))
-                                .on_hover_text("下移一层")
+                                .on_hover_text("下移一層")
                                 .clicked()
                             {
                                 swap = Some((i, i + 1));
                             }
                             if crate::ui::controls::close_button(
                                 ui,
-                                "断开图层",
+                                "中斷連線圖層",
                                 crate::ui::controls::COMPACT_HEIGHT,
                             )
                             .clicked()
@@ -1325,9 +1325,9 @@ impl Editor {
                     wire_consumed = true;
                 }
                 response
-                    .on_hover_text("拖动调整连线；右键删除")
+                    .on_hover_text("拖曳調整連線。右鍵刪除")
                     .context_menu(|ui| {
-                        if ui.button("删除中继点").clicked() {
+                        if ui.button("刪除中繼點").clicked() {
                             remove_knot = Some(key);
                             ui.close();
                         }
@@ -1378,7 +1378,7 @@ impl Editor {
             }
             pr.clone().on_hover_text(hint.join("\n"));
             pr.context_menu(|ui| {
-                if ui.button("断开连线").clicked() {
+                if ui.button("中斷連線").clicked() {
                     remove_edges.extend(
                         doc.edges
                             .iter()
@@ -1556,7 +1556,7 @@ impl Editor {
             .as_ref()
             .is_none_or(|d| d.nodes.len() + nodes.len() > 64 || d.edges.len() + edges.len() > 256)
         {
-            self.message = "粘贴后会超出图规模限制".into();
+            self.message = "貼上後會超出圖規模限制".into();
             return;
         }
         self.checkpoint();

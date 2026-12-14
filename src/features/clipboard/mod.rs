@@ -56,7 +56,7 @@ pub(crate) fn shutdown() {
 #[cfg(any(windows, target_os = "macos"))]
 pub(crate) fn track() {
     if let Err(error) = native::start() {
-        tracing::warn!(%error, "剪贴板变化记录没有启动");
+        tracing::warn!(%error, "剪貼簿變化記錄沒有啟動");
     }
 }
 fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
@@ -202,7 +202,7 @@ fn inflate(packed: &[u8], size: usize) -> Result<Value, String> {
     if read.is_ok() && data.len() == size {
         Ok(Value::Data(data))
     } else {
-        Err("剪贴板压缩数据无效".into())
+        Err("剪貼簿壓縮資料無效".into())
     }
 }
 enum Value {
@@ -332,11 +332,11 @@ impl Clipboard {
         &self,
         paths: Vec<std::path::PathBuf>,
     ) -> Result<FileSummary> {
-        ensure!(self.0.file_offers.is_some(), "文件发布需要独立会话");
+        ensure!(self.0.file_offers.is_some(), "檔案發布需要獨立工作階段");
         let epoch = self.epoch();
         ensure!(
             self.0.valid(epoch) && self.0.file_allowed(),
-            "拖放文件会话不可用"
+            "拖放檔案工作階段不可用"
         );
         let source = self.0.clone();
         let prepared = tokio::task::spawn_blocking(move || {
@@ -353,7 +353,7 @@ impl Clipboard {
         ))?;
         receiver
             .await
-            .map_err(|_| anyhow!("文件发布已结束"))?
+            .map_err(|_| anyhow!("檔案發布已結束"))?
             .map_err(anyhow::Error::msg)?;
         Ok(summary)
     }
@@ -595,7 +595,7 @@ impl Clipboard {
                                 | ClipboardRequestKind::CancelRequest(_)
                                 | ClipboardRequestKind::DescSegment(_)
                         ),
-                        "独立文件会话收到其他剪贴板操作"
+                        "獨立檔案工作階段收到其他剪貼簿操作"
                     );
                 }
                 match kind {
@@ -661,7 +661,7 @@ impl Clipboard {
                     ))?,
                 }
             } else if let Some(text) = req.text {
-                ensure!(self.0.file_offers.is_none(), "独立文件会话不接收文本");
+                ensure!(self.0.file_offers.is_none(), "獨立檔案工作階段不接收文字");
                 ensure!(text.data.len() <= MAX_DATA, "clipboard text too large");
                 native::post(native::Command::Text(
                     Arc::downgrade(&self.0),
@@ -702,7 +702,7 @@ impl Inner {
     }
     fn cancel_pending(&self) {
         for (_, p) in lock(&self.pending).drain() {
-            p.waiter.finish(Err("剪贴板操作已取消".into()));
+            p.waiter.finish(Err("剪貼簿操作已取消".into()));
         }
     }
     fn enqueue(&self, item: Outbound) -> Result<()> {
@@ -716,19 +716,19 @@ impl Inner {
                 n.checked_add(size)
                     .filter(|n| *n <= MAX_DATA + 4 * 1024 * 1024)
             })
-            .map_err(|_| anyhow!("剪贴板发送超过内存预算"))?;
+            .map_err(|_| anyhow!("剪貼簿傳送超過記憶體預算"))?;
         let queued = Queued {
             item,
             budget: SendBudget(size),
         };
         lock(&self.sender)
             .as_ref()
-            .ok_or_else(|| anyhow!("剪贴板通道未就绪"))?
+            .ok_or_else(|| anyhow!("剪貼簿通道尚未準備好"))?
             .try_send(queued)
-            .map_err(|_| anyhow!("剪贴板发送队列已满或关闭"))
+            .map_err(|_| anyhow!("剪貼簿傳送佇列已滿或關閉"))
     }
     fn emit(&self, epoch: u64, msg: Envelope) -> Result<()> {
-        ensure!(self.valid(epoch), "剪贴板同步已暂停");
+        ensure!(self.valid(epoch), "剪貼簿同步已暫停");
         self.enqueue(Outbound::Message(epoch, msg))
     }
     async fn send<F, Fut>(&self, send: &mut F, epoch: u64, msg: Envelope) -> Result<()>
@@ -736,9 +736,9 @@ impl Inner {
         F: FnMut(u64, Vec<u8>) -> Fut,
         Fut: std::future::Future<Output = Result<()>>,
     {
-        ensure!(self.valid(epoch), "剪贴板同步已暂停");
+        ensure!(self.valid(epoch), "剪貼簿同步已暫停");
         let data = msg.encode_to_vec();
-        ensure!(data.len() < 524288, "剪贴板消息过大");
+        ensure!(data.len() < 524288, "剪貼簿訊息過大");
         // A bounded producer plus the SCTP queue provides backpressure; no retry of an uncertain send.
         send(epoch, data).await?;
         Ok(())
@@ -757,7 +757,7 @@ impl Inner {
         });
         {
             let mut p = lock(&self.pending);
-            ensure!(p.len() < MAX_PENDING, "剪贴板请求过多");
+            ensure!(p.len() < MAX_PENDING, "剪貼簿請求過多");
             p.insert(
                 id,
                 Pending {
@@ -782,13 +782,13 @@ impl Inner {
             }
             if !self.valid(epoch) {
                 lock(&self.pending).remove(&id);
-                bail!("剪贴板操作已取消");
+                bail!("剪貼簿操作已取消");
             }
             // 每个有效数据块都续期。不能只靠通道关闭来唤醒正在粘贴的程序。
             if started.elapsed() >= REQUEST_LIMIT || lock(&waiter.progress).elapsed() >= REQUEST_IDLE {
                 lock(&self.pending).remove(&id);
-                self.fail("读取远端剪贴板超时，请重新复制后再粘贴".into());
-                bail!("读取远端剪贴板超时");
+                self.fail("讀取遠端剪貼簿逾時，請重新複製後再貼上".into());
+                bail!("讀取遠端剪貼簿逾時");
             }
             native::pump();
             let guard = lock(&waiter.value);
@@ -820,7 +820,7 @@ impl Inner {
             .and_then(|(id, w)| self.wait(epoch, id, w))
             .and_then(|value| match value {
                 Value::Data(v) => Ok(v),
-                _ => bail!("剪贴板响应类型错误"),
+                _ => bail!("剪貼簿回應類型錯誤"),
             });
         // 粘贴失败时调用方只把错误转成 COM 错误码，不留日志。取哪个格式、多大、等了多久、
         // 为什么失败，只有这里看得到。
@@ -830,12 +830,12 @@ impl Inner {
             bytes = result.as_ref().map_or(0, Vec::len),
             elapsed_ms = started.elapsed().as_millis() as u64,
             error = result.as_ref().err().map(tracing::field::display),
-            "向对面取剪贴板内容"
+            "向對面取剪貼簿內容"
         );
         result
     }
     fn descriptors(&self, epoch: u64, task: u32) -> Result<Vec<ClipboardFileDescriptor>> {
-        ensure!(self.file_allowed(), "文件剪贴板已关闭");
+        ensure!(self.file_allowed(), "檔案剪貼簿已關閉");
         let (id, w) = self.begin(
             epoch,
             ClipboardRequestKind::FileDescListRequest(ClipboardFileDescriptorListRequest {
@@ -850,7 +850,7 @@ impl Inner {
         )?;
         match self.wait(epoch, id, w)? {
             Value::Files(v) => Ok(v),
-            _ => bail!("文件列表响应类型错误"),
+            _ => bail!("檔案清單回應類型錯誤"),
         }
     }
     fn read_file(
@@ -862,8 +862,8 @@ impl Inner {
         length: usize,
         flags: u32,
     ) -> Result<Vec<u8>> {
-        ensure!(self.file_allowed(), "文件剪贴板已关闭");
-        ensure!(length <= FILE_BLOCK, "文件读取过大");
+        ensure!(self.file_allowed(), "檔案剪貼簿已關閉");
+        ensure!(length <= FILE_BLOCK, "檔案讀取過大");
         // The official producer correlates by task_id. Serialize reads for each remote OLE object.
         let (id, w) = self.begin(
             epoch,
@@ -881,7 +881,7 @@ impl Inner {
         )?;
         match self.wait(epoch, id, w)? {
             Value::Data(v) => Ok(v),
-            _ => bail!("文件内容响应类型错误"),
+            _ => bail!("檔案內容回應類型錯誤"),
         }
     }
     fn response(&self, id: i64, r: ClipboardResponseKind) -> Result<()> {
@@ -902,7 +902,7 @@ impl Inner {
                             || v.block_count as usize > MAX_DATA / BLOCK
                             || v.openuuyc_inflated > MAX_DATA as u64
                         {
-                            p.waiter.finish(Err("远端无法提供剪贴板内容".into()));
+                            p.waiter.finish(Err("遠端無法提供剪貼簿內容".into()));
                         } else {
                             *count = Some(v.block_count as usize);
                             *inflated = v.openuuyc_inflated as usize;
@@ -918,7 +918,7 @@ impl Inner {
                                 || v.segment_count == 0
                                 || v.segment_count as usize > MAX_FILES
                             {
-                                p.waiter.finish(Err("远端无法提供文件列表".into()));
+                                p.waiter.finish(Err("遠端無法提供檔案清單".into()));
                             } else {
                                 *count = Some(v.segment_count as usize);
                             }
@@ -935,7 +935,7 @@ impl Inner {
                         p.waiter.finish(if v.err == 1 && v.data.len() <= maximum {
                             Ok(Value::Data(v.data))
                         } else {
-                            Err("远端文件读取失败".into())
+                            Err("遠端檔案讀取失敗".into())
                         });
                     }
                 }
@@ -979,7 +979,7 @@ impl Inner {
                             || bytes.len() + b.data.len() > MAX_DATA
                             || b.data.is_empty()
                         {
-                            p.waiter.finish(Err("无效的剪贴板数据块".into()));
+                            p.waiter.finish(Err("無效的剪貼簿資料塊".into()));
                             break;
                         }
                         *lock(&p.waiter.progress) = Instant::now();
@@ -1034,7 +1034,7 @@ impl Inner {
                                 .iter()
                                 .any(|f| !native::safe_name(&f.file_name))
                         {
-                            p.waiter.finish(Err("无效的剪贴板文件列表".into()));
+                            p.waiter.finish(Err("無效的剪貼簿檔案清單".into()));
                             break;
                         }
                         // 线上的时间戳两套量纲（见 `protocol::wire_filetime`），进来就
@@ -1156,7 +1156,7 @@ mod tests {
         });
         assert!(inner.wait(clipboard.epoch(), 1, waiter).is_err());
         assert!(lock(&inner.pending).is_empty());
-        assert!(clipboard.snapshot().error.unwrap().contains("超时"));
+        assert!(clipboard.snapshot().error.unwrap().contains("逾時"));
     }
     fn stream(deflate: bool, data: Vec<u8>) -> Stream {
         let ask = ClipboardFormatDataAsk {

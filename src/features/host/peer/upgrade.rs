@@ -53,19 +53,19 @@ impl UpdateNotice {
             }
         }
         let operation = async {
-            ensure!(!self.cancel.is_cancelled(), "被控连接已结束");
+            ensure!(!self.cancel.is_cancelled(), "被控連線已結束");
             let channel = self
                 .routes
                 .borrow()
                 .text
                 .as_ref()
                 .and_then(std::sync::Weak::upgrade)
-                .context("更新通知通道尚未就绪")?;
+                .context("更新通知通道尚未準備好")?;
             ensure!(
                 channel.ordered()
                     && channel.max_packet_lifetime().is_none()
                     && channel.max_retransmits().is_none(),
-                "更新通知需要已就绪的可靠有序通道"
+                "更新通知需要已準備好的可靠有序通道"
             );
             match channel.ready_state() {
                 RTCDataChannelState::Open => {}
@@ -74,7 +74,7 @@ impl UpdateNotice {
                     self.cancel.cancelled().await;
                     return Ok(false);
                 }
-                _ => anyhow::bail!("更新通知通道尚未就绪"),
+                _ => anyhow::bail!("更新通知通道尚未準備好"),
             }
             let bytes = crate::features::stream_control::publisher::update_started();
             if let Err(error) = channel.send_text_bytes(&bytes::Bytes::from(bytes)).await {
@@ -109,7 +109,7 @@ impl UpdateNotice {
             biased;
             _=self.cancel.cancelled()=>Ok(false),
             result=&mut operation=>result,
-            _=tokio::time::sleep(Duration::from_secs(3))=>Err(anyhow::anyhow!("更新通知未在限定时间内确认")),
+            _=tokio::time::sleep(Duration::from_secs(3))=>Err(anyhow::anyhow!("更新通知未在限定時間內確認")),
         };
         // A timed-out enqueue may have submitted SCTP fragments. Retire this
         // connection before dropping that future; never resume/retry a partial

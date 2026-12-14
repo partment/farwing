@@ -12,14 +12,14 @@ impl Ticket {
     ) -> Result<()> {
         ensure!(
             point.valid() && self.snapshot().stage == Stage::Dragging,
-            "拖出手势已结束"
+            "拖出手勢已結束"
         );
         *lock(&self.point) = point;
         *lock(&self.resume_position) = Some(position);
         lock(&self.snapshot).stage = Stage::Returning;
         self.input.try_send(Command::Resume(self.id)).map_err(|_| {
             self.cancel();
-            anyhow::anyhow!("拖回队列不可用")
+            anyhow::anyhow!("拖回佇列不可用")
         })
     }
     pub fn return_position(&self, point: Point) -> u32 {
@@ -29,7 +29,7 @@ impl Ticket {
         0
     }
     pub fn return_commit(&self, point: Point) -> Result<()> {
-        ensure!(point.valid(), "拖回位置无效");
+        ensure!(point.valid(), "拖回位置無效");
         *lock(&self.point) = point;
         Ok(())
     }
@@ -68,7 +68,7 @@ impl Actor {
                     .as_ref()
                     .and_then(|s| s.current.as_ref())
                     .is_some_and(|f| f()),
-            "原按下所有权已结束"
+            "原按下所有權已結束"
         );
         entry.resuming = true;
         entry.resume_at = Some(Instant::now());
@@ -86,7 +86,7 @@ impl Actor {
             self.role == Role::Host
                 && self.shared.return_capable.load(Ordering::Acquire)
                 && self.shared.enabled.load(Ordering::Acquire),
-            "拖回未获许可"
+            "拖回未獲授權"
         );
         let position = self.position(point)?;
         let Some(entry) = self.entries.get_mut(&id).filter(|e| {
@@ -103,7 +103,7 @@ impl Actor {
         let portal = entry
             .portal
             .as_ref()
-            .ok_or_else(|| anyhow::anyhow!("原拖动接管已结束"))?;
+            .ok_or_else(|| anyhow::anyhow!("原拖曳接管已結束"))?;
         entry.resuming = true;
         entry.resume_at = Some(Instant::now());
         portal.resume(position);
@@ -164,7 +164,7 @@ impl Actor {
         let entry = &self.entries[&id];
         let age = entry.resume_at.map_or(Duration::ZERO, |at| at.elapsed());
         if age > Duration::from_secs(5) {
-            self.finish(id, 4, "拖回交接超时，已释放按下".into())
+            self.finish(id, 4, "拖回交接逾時，已釋放按下".into())
                 .await?;
             return Ok(());
         }

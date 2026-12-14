@@ -24,13 +24,13 @@ impl Settings {
     }
     pub(super) fn load_from(path: &Path) -> Result<Self> {
         match std::fs::read(path) {
-            Ok(bytes) => serde_json::from_slice(&bytes).context("读取更新设置失败"),
+            Ok(bytes) => serde_json::from_slice(&bytes).context("讀取更新設定失敗"),
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(Self::default()),
-            Err(error) => Err(error).context("读取更新设置失败"),
+            Err(error) => Err(error).context("讀取更新設定失敗"),
         }
     }
     pub(super) fn save_to(self, path: &Path) -> Result<()> {
-        let parent = path.parent().context("更新设置目录无效")?;
+        let parent = path.parent().context("更新設定資料夾無效")?;
         std::fs::create_dir_all(parent)?;
         let temporary = parent.join(format!(".updates-{}.tmp", uuid::Uuid::new_v4()));
         let result = (|| -> Result<()> {
@@ -47,6 +47,6 @@ impl Settings {
         if result.is_err() {
             let _ = std::fs::remove_file(&temporary);
         }
-        result.context("保存更新设置失败")
+        result.context("儲存更新設定失敗")
     }
 }

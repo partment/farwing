@@ -21,8 +21,8 @@ impl DisplayAspect {
     ];
     pub fn label(self) -> &'static str {
         match self {
-            Self::Video => "保持画面比例",
-            Self::Display => "跟随目标显示器比例",
+            Self::Video => "保持畫面比例",
+            Self::Display => "與遠端螢幕相同比例",
             Self::Wide => "拉伸至 16:9",
             Self::WideTen => "拉伸至 16:10",
             Self::Standard => "拉伸至 4:3",

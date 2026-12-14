@@ -36,19 +36,19 @@ pub(crate) fn bridge_open_error(error: windows::core::Error) -> anyhow::Error {
     let reason = if missing {
         match PACKAGE.unavailable_reason() {
             Ok(Some(reason)) => {
-                format!("OpenUUYC 虚拟声卡不可用：{reason}；请在被控端连接设置中检查虚拟声卡")
+                format!("OpenUUYC 虛擬音效卡不可用：{reason}。請在被控端連線設定中檢查虛擬音效卡")
             }
             Ok(None) => {
-                "OpenUUYC 虚拟声卡设备已启动，但音频接口不可用，请查看被控端诊断信息".into()
+                "OpenUUYC 虛擬音效卡裝置已啟動，但音訊介面不可用，請查看被控端診斷資訊".into()
             }
-            Err(status) => format!("OpenUUYC 虚拟声卡接口不可用，设备状态读取失败：{status:#}"),
+            Err(status) => format!("OpenUUYC 虛擬音效卡介面不可用，裝置狀態讀取失敗：{status:#}"),
         }
     } else if error.code() == ERROR_ACCESS_DENIED.to_hresult() {
-        "无法访问 OpenUUYC 虚拟声卡，请检查被控服务是否已安装并正常运行".into()
+        "無法存取 OpenUUYC 虛擬音效卡，請檢查被控服務是否已安裝並正常執行".into()
     } else if error.code() == ERROR_SHARING_VIOLATION.to_hresult() {
-        "OpenUUYC 虚拟声卡正在被其他会话或进程使用，请结束占用后重试".into()
+        "OpenUUYC 虛擬音效卡正在被其他工作階段或處理程序使用，請結束占用後再試一次".into()
     } else {
-        "无法打开 OpenUUYC 虚拟声卡接口，请查看被控端诊断信息".into()
+        "無法開啟 OpenUUYC 虛擬音效卡介面，請查看被控端診斷資訊".into()
     };
     // Preserve the original Windows error for policy classification and the
     // installer's occupancy guard; the diagnostic text is not an error code.
@@ -63,7 +63,7 @@ fn idle() -> Result<()> {
                 let state = bridge.state()?;
                 ensure!(
                     state.microphone_running == 0 && state.speaker_running == 0,
-                    "虚拟声卡正在使用，请先关闭使用它的应用和连接"
+                    "虛擬音效卡正在使用，請先關閉使用它的套用和連線"
                 );
             }
             Err(error) => {
@@ -83,7 +83,7 @@ fn idle() -> Result<()> {
                         .iter()
                         .any(|code| error.code() == code.to_hresult())
                     });
-                ensure!(missing, "虚拟声卡接口不可用或正在使用中：{error:#}");
+                ensure!(missing, "虛擬音效卡介面不可用或正在使用中：{error:#}");
             }
         }
     }
@@ -100,14 +100,14 @@ pub(crate) fn execute(operation: Operation) -> Result<bool> {
     match operation {
         Operation::Install => {
             let mut defaults =
-                super::defaults::Defaults::snapshot().context("无法保存安装前的默认音频设备")?;
+                super::defaults::Defaults::snapshot().context("無法儲存安裝前的預設音訊裝置")?;
             // Windows decides whether this boot permits the test-signed image.
             // TESTSIGNING is not the only supported development route (the
             // Startup Settings one-boot option leaves that BCD setting off).
             // Catalog verification, package ownership and PnP checks still run.
-            let installed = PACKAGE.install().context("虚拟声卡安装或加载失败；此测试签名包需要本次启动允许测试驱动，具体原因见系统错误和安装日志")
+            let installed = PACKAGE.install().context("虛擬音效卡安裝或載入失敗。此測試簽章包需要這次啟動允許測試驅動程式，具體原因見系統錯誤和安裝記錄")
                 .and_then(|reboot| { if !reboot { defaults.wait_for_install()?; } Ok(reboot) });
-            let restored = defaults.restore().context("安装后恢复默认音频设备失败");
+            let restored = defaults.restore().context("安裝後恢復預設音訊裝置失敗");
             match (installed, restored) {
                 (Err(error), _) => Err(error),
                 (Ok(_), Err(error)) => Err(error),
@@ -115,7 +115,7 @@ pub(crate) fn execute(operation: Operation) -> Result<bool> {
             }
         }
         Operation::Uninstall => {
-            super::Defaults::recover_defaults().context("卸载前恢复默认音频设备失败")?;
+            super::Defaults::recover_defaults().context("解除安裝前恢復預設音訊裝置失敗")?;
             PACKAGE.removal()?.execute()
         }
     }

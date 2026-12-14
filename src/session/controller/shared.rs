@@ -175,7 +175,7 @@ impl Session {
                 self.viewing
                     .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
                     .is_ok(),
-                "该设备的观看窗口已打开"
+                "該裝置的觀看視窗已開啟"
             );
             lock(&self.forwarder).take()
         } else {
@@ -212,7 +212,7 @@ impl Session {
                     _ = failed.cancelled() => return Err(SignalFailure::Peer(
                         "native WebRTC ICE connection failed (3021)".into(),
                     ).into()),
-                    result = rx.changed() => if result.is_err() { bail!("设备连接已结束"); },
+                    result = rx.changed() => if result.is_err() { bail!("裝置連線已結束"); },
                 }
             }
         }

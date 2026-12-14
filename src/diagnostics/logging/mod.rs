@@ -67,33 +67,33 @@ macro_rules! modules {
     };
 }
 modules! {
-    ("app", "界面与设备管理", false, ["openuuyc::application::app", "openuuyc::session::controller"]),
-    ("auth", "登录与凭据", false, ["openuuyc::account::auth", "openuuyc::account::login", "openuuyc::account::session_restore"]),
-    ("api", "账号接口", false, ["openuuyc::account::api", "openuuyc::account::client", "openuuyc::account::nrd_http", "openuuyc::account::assist"]),
-    ("presence", "在线状态", false, ["openuuyc::session::presence", "openuuyc::session::device_session"]),
-    ("host", "本机被控", false, ["openuuyc::features::host", "openuuyc_codec::encoder", "openuuyc::platform::windows::software_encoder", "openuuyc::media::encoding", "openuuyc::platform::windows::capture", "openuuyc::platform::windows::encoder", "openuuyc::platform::windows::nvenc", "openuuyc::platform::windows::amf", "openuuyc::platform::windows::qsv", "openuuyc::platform::windows::gdi", "openuuyc::platform::windows::preprocess", "openuuyc::platform::windows::transfer", "openuuyc::platform::windows::gpu_conversion", "openuuyc::platform::windows::cursor", "openuuyc::platform::windows::wol", "openuuyc::platform::linux::capture", "openuuyc::platform::linux::encoder", "openuuyc::platform::linux::nvenc", "openuuyc::platform::linux::vaapi", "openuuyc::platform::linux::software_encoder", "openuuyc::platform::linux::cuda", "openuuyc::platform::linux::cursor_shape", "openuuyc::platform::linux::wol"]),
-    ("signal", "信令与协商", false, ["openuuyc::transport::signal"]),
-    ("rtc", "实时传输", false, ["openuuyc::transport::rtc", "openuuyc::transport::uu_kcp"]),
-    ("recovery", "丢包恢复", false, ["openuuyc::transport::official_receiver", "openuuyc::nack_audit", "openuuyc::transport::rsfec", "openuuyc::transport::ulpfec", "openuuyc::transport::flexfec", "openuuyc::transport::xor_fec"]),
-    ("decoder", "视频解码", false, ["openuuyc::media::decoder", "openuuyc::media::decoder_pool", "openuuyc::media::decoder_result", "openuuyc::media::codec_parameters", "openuuyc_codec::decoder", "openuuyc_h264", "openuuyc_av1::bitstream", "openuuyc_av1::decoder", "openuuyc::platform::windows::decoder", "openuuyc::platform::windows::surface", "openuuyc::platform::linux::decoder"]),
-    ("viewer", "播放窗口", false, ["openuuyc::application::viewer", "openuuyc::session::controller::windows", "openuuyc::media::video_color", "openuuyc::media::video_format", "openuuyc::platform::windows::video_shader", "openuuyc::platform::windows::swapchain", "openuuyc::platform::linux::video_layer"]),
-    ("audio", "音频", false, ["openuuyc::media::audio", "openuuyc::media::microphone"]),
-    ("control", "串流设置", false, ["openuuyc::features::stream_control", "openuuyc::features::viewing_settings"]),
-    ("keyboard", "键盘输入", false, ["openuuyc::application::viewer::windows_keyboard", "openuuyc::application::viewer::linux_keyboard"]),
-    ("mouse", "鼠标与光标", false, ["openuuyc::application::viewer::windows_mouse", "openuuyc::application::viewer::windows_cursor", "openuuyc::features::remote_cursor", "openuuyc::viewer::input"]),
-    ("input", "控制发送", false, ["openuuyc::features::remote_input", "openuuyc::transport::rtc::input"]),
-    ("performance", "性能与网络统计", false, ["openuuyc::diagnostics::performance", "openuuyc::features::network_control", "openuuyc::transport::timing", "openuuyc::transport::rtcp_timing", "openuuyc::transport::rtc::clock"]),
-    ("plugins", "插件宿主", false, ["openuuyc::plugins"]),
-    ("ui", "界面渲染", false, ["openuuyc::ui", "openuuyc::ui_timing", "openuuyc::platform::windows::graphics", "openuuyc::platform::linux::graphics"]),
+    ("app", "介面與裝置管理", false, ["openuuyc::application::app", "openuuyc::session::controller"]),
+    ("auth", "登入與認證資料", false, ["openuuyc::account::auth", "openuuyc::account::login", "openuuyc::account::session_restore"]),
+    ("api", "帳號介面", false, ["openuuyc::account::api", "openuuyc::account::client", "openuuyc::account::nrd_http", "openuuyc::account::assist"]),
+    ("presence", "上線狀態", false, ["openuuyc::session::presence", "openuuyc::session::device_session"]),
+    ("host", "遠端存取", false, ["openuuyc::features::host", "openuuyc_codec::encoder", "openuuyc::platform::windows::software_encoder", "openuuyc::media::encoding", "openuuyc::platform::windows::capture", "openuuyc::platform::windows::encoder", "openuuyc::platform::windows::nvenc", "openuuyc::platform::windows::amf", "openuuyc::platform::windows::qsv", "openuuyc::platform::windows::gdi", "openuuyc::platform::windows::preprocess", "openuuyc::platform::windows::transfer", "openuuyc::platform::windows::gpu_conversion", "openuuyc::platform::windows::cursor", "openuuyc::platform::windows::wol", "openuuyc::platform::linux::capture", "openuuyc::platform::linux::encoder", "openuuyc::platform::linux::nvenc", "openuuyc::platform::linux::vaapi", "openuuyc::platform::linux::software_encoder", "openuuyc::platform::linux::cuda", "openuuyc::platform::linux::cursor_shape", "openuuyc::platform::linux::wol"]),
+    ("signal", "信令與協商", false, ["openuuyc::transport::signal"]),
+    ("rtc", "即時傳輸", false, ["openuuyc::transport::rtc", "openuuyc::transport::uu_kcp"]),
+    ("recovery", "封包遺失恢復", false, ["openuuyc::transport::official_receiver", "openuuyc::nack_audit", "openuuyc::transport::rsfec", "openuuyc::transport::ulpfec", "openuuyc::transport::flexfec", "openuuyc::transport::xor_fec"]),
+    ("decoder", "視訊解碼", false, ["openuuyc::media::decoder", "openuuyc::media::decoder_pool", "openuuyc::media::decoder_result", "openuuyc::media::codec_parameters", "openuuyc_codec::decoder", "openuuyc_h264", "openuuyc_av1::bitstream", "openuuyc_av1::decoder", "openuuyc::platform::windows::decoder", "openuuyc::platform::windows::surface", "openuuyc::platform::linux::decoder"]),
+    ("viewer", "播放視窗", false, ["openuuyc::application::viewer", "openuuyc::session::controller::windows", "openuuyc::media::video_color", "openuuyc::media::video_format", "openuuyc::platform::windows::video_shader", "openuuyc::platform::windows::swapchain", "openuuyc::platform::linux::video_layer"]),
+    ("audio", "音訊", false, ["openuuyc::media::audio", "openuuyc::media::microphone"]),
+    ("control", "串流設定", false, ["openuuyc::features::stream_control", "openuuyc::features::viewing_settings"]),
+    ("keyboard", "鍵盤輸入", false, ["openuuyc::application::viewer::windows_keyboard", "openuuyc::application::viewer::linux_keyboard"]),
+    ("mouse", "滑鼠與游標", false, ["openuuyc::application::viewer::windows_mouse", "openuuyc::application::viewer::windows_cursor", "openuuyc::features::remote_cursor", "openuuyc::viewer::input"]),
+    ("input", "控制傳送", false, ["openuuyc::features::remote_input", "openuuyc::transport::rtc::input"]),
+    ("performance", "效能與網路統計", false, ["openuuyc::diagnostics::performance", "openuuyc::features::network_control", "openuuyc::transport::timing", "openuuyc::transport::rtcp_timing", "openuuyc::transport::rtc::clock"]),
+    ("plugins", "外掛程式宿主", false, ["openuuyc::plugins"]),
+    ("ui", "介面繪製", false, ["openuuyc::ui", "openuuyc::ui_timing", "openuuyc::platform::windows::graphics", "openuuyc::platform::linux::graphics"]),
     ("webrtc", "WebRTC", true, ["webrtc", "webrtc_data", "webrtc_util", "interceptor"]),
     ("kcp", "KCP", true, ["kcp"]),
-    ("ice", "ICE 直连与中转", true, ["webrtc_ice", "stun", "turn", "webrtc_mdns"]),
+    ("ice", "ICE 直連與轉送", true, ["webrtc_ice", "stun", "turn", "webrtc_mdns"]),
     ("sctp", "SCTP / DTLS / SRTP", true, ["webrtc_sctp", "dtls", "webrtc_srtp"]),
     ("http", "HTTP / TLS / WebSocket", true, ["reqwest", "hyper", "hyper_util", "rustls", "tokio_tungstenite", "tungstenite", "tower"]),
-    ("credentials", "系统凭据库", true, ["keyring_core"]),
-    ("runtime", "异步运行时", true, ["tokio", "mio"]),
-    ("graphics", "图像与字体", true, ["epaint", "glifo", "vello_common", "zune_core", "zune_jpeg", "fax"]),
-    ("native", "窗口与音频后端", true, ["winit", "egui", "cpal", "display_info", "arboard", "webbrowser"]),
+    ("credentials", "系統認證資料庫", true, ["keyring_core"]),
+    ("runtime", "非同步執行時", true, ["tokio", "mio"]),
+    ("graphics", "影像與字型", true, ["epaint", "glifo", "vello_common", "zune_core", "zune_jpeg", "fax"]),
+    ("native", "視窗與音訊後端", true, ["winit", "egui", "cpal", "display_info", "arboard", "webbrowser"]),
 }
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
@@ -118,7 +118,7 @@ impl Settings {
     fn filter(&self) -> Result<EnvFilter> {
         for id in self.modules.keys() {
             if !MODULES.iter().any(|m| m.id == id) {
-                bail!("未知日志模块：{id}");
+                bail!("未知記錄模組：{id}");
             }
         }
         let mut directives = format!(
@@ -133,7 +133,7 @@ impl Settings {
                 }
             }
         }
-        EnvFilter::try_new(directives).context("解析日志级别")
+        EnvFilter::try_new(directives).context("解析記錄等級")
     }
 }
 type FilterHandle = tracing_subscriber::reload::Handle<EnvFilter, tracing_subscriber::Registry>;
@@ -196,13 +196,13 @@ pub fn snapshot() -> Option<Snapshot> {
     })
 }
 pub fn apply(mut settings: Settings) -> Result<()> {
-    let r = RUNTIME.get().context("日志系统尚未初始化")?;
+    let r = RUNTIME.get().context("記錄系統尚未初始化")?;
     let filter = settings.filter()?;
     settings.revision = uuid::Uuid::new_v4().to_string();
     let bytes = serde_json::to_vec_pretty(&settings)?;
     let mut state = r.state.lock().unwrap_or_else(|e| e.into_inner());
     files::save_config(&r.config, &bytes)?;
-    r.filter.reload(filter).context("更新日志过滤器")?;
+    r.filter.reload(filter).context("更新紀錄過濾器")?;
     state.settings = settings;
     state.observed = Some(bytes);
     state.override_filter = None;
@@ -251,18 +251,18 @@ pub fn configure_child(command: &mut std::process::Command) {
     }
 }
 pub fn open_directory() -> Result<()> {
-    files::open_directory(&RUNTIME.get().context("日志系统尚未初始化")?.directory)
+    files::open_directory(&RUNTIME.get().context("記錄系統尚未初始化")?.directory)
 }
 fn read_settings(path: &Path) -> Result<Option<Vec<u8>>> {
     let file = match File::open(path) {
         Ok(file) => file,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
-        Err(e) => return Err(e).context("读取日志设置"),
+        Err(e) => return Err(e).context("讀取記錄設定"),
     };
     let mut bytes = Vec::new();
     file.take(65537).read_to_end(&mut bytes)?;
     if bytes.len() > 65536 {
-        bail!("日志设置文件过大");
+        bail!("記錄設定檔案過大");
     }
     Ok(Some(bytes))
 }
@@ -276,7 +276,7 @@ fn decode_settings(bytes: Option<&[u8]>) -> Result<Settings> {
 }
 pub fn init(level: Option<&str>, path: Option<&Path>) -> Result<LoggingGuard> {
     let (config_directory, default_directory) = files::directories()?;
-    std::fs::create_dir_all(&config_directory).context("创建日志设置目录")?;
+    std::fs::create_dir_all(&config_directory).context("建立記錄設定資料夾")?;
     let config = dunce::canonicalize(&config_directory)?.join("logging.json");
     let (observed, settings, error) = match read_settings(&config) {
         Ok(bytes) => match decode_settings(bytes.as_deref()) {
@@ -284,17 +284,17 @@ pub fn init(level: Option<&str>, path: Option<&Path>) -> Result<LoggingGuard> {
             Err(e) => (
                 bytes,
                 Settings::default(),
-                Some(format!("日志设置无效，暂用默认级别：{e:#}")),
+                Some(format!("記錄設定無效，暫用預設等級：{e:#}")),
             ),
         },
         Err(e) => (
             None,
             Settings::default(),
-            Some(format!("日志设置读取失败：{e:#}")),
+            Some(format!("記錄設定讀取失敗：{e:#}")),
         ),
     };
     let filter = if let Some(level) = level {
-        EnvFilter::try_new(level).context("无效的 --log-level")?
+        EnvFilter::try_new(level).context("無效的 --log-level")?
     } else {
         settings.filter()?
     };
@@ -303,16 +303,16 @@ pub fn init(level: Option<&str>, path: Option<&Path>) -> Result<LoggingGuard> {
         .as_ref()
         .is_some_and(|path| path.file_name().is_none())
     {
-        bail!("日志路径必须包含文件名");
+        bail!("記錄路徑必須包含檔名");
     }
     let directory = explicit_file
         .as_ref()
         .and_then(|p| p.parent())
         .map(Path::to_owned)
         .unwrap_or(default_directory);
-    std::fs::create_dir_all(&directory).context("创建日志目录")?;
+    std::fs::create_dir_all(&directory).context("建立記錄資料夾")?;
     // Resolve MSIX/AppData virtualization and shell-incompatible verbatim prefixes.
-    let directory = dunce::canonicalize(&directory).context("解析实际日志目录")?;
+    let directory = dunce::canonicalize(&directory).context("解析實際記錄資料夾")?;
     let explicit_file = explicit_file.map(|path| directory.join(path.file_name().unwrap()));
     let session = std::env::var("OPENUUYC_LOG_SESSION")
         .ok()
@@ -369,7 +369,7 @@ pub fn init(level: Option<&str>, path: Option<&Path>) -> Result<LoggingGuard> {
         )
         .with(journal)
         .try_init()
-        .context("初始化日志系统")?;
+        .context("初始化記錄系統")?;
     let runtime = Arc::new(Runtime {
         state: Mutex::new(State {
             settings,
@@ -388,7 +388,7 @@ pub fn init(level: Option<&str>, path: Option<&Path>) -> Result<LoggingGuard> {
     });
     RUNTIME
         .set(runtime.clone())
-        .map_err(|_| anyhow::anyhow!("日志系统已初始化"))?;
+        .map_err(|_| anyhow::anyhow!("記錄系統已初始化"))?;
     let (stop, rx) = mpsc::channel();
     let watcher = std::thread::Builder::new()
         .name("log-settings".into())
@@ -409,16 +409,16 @@ pub fn init(level: Option<&str>, path: Option<&Path>) -> Result<LoggingGuard> {
                             Ok(())
                         });
                         state.error = result.err().map(|e: anyhow::Error| {
-                            format!("更新日志设置失败，保留当前级别：{e:#}")
+                            format!("更新紀錄設定失敗，保留目前等級：{e:#}")
                         });
                         state.observed = bytes;
                     }
-                    Err(e) => state.error = Some(format!("读取日志设置失败：{e:#}")),
+                    Err(e) => state.error = Some(format!("讀取記錄設定失敗：{e:#}")),
                     _ => {}
                 }
             }
         })
-        .context("启动日志设置同步")?;
+        .context("啟動記錄設定同步")?;
     Ok(LoggingGuard {
         stop,
         watcher: Some(watcher),

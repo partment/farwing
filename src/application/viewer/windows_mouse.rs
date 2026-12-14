@@ -399,7 +399,7 @@ impl RawRouter {
             target
                 .control
                 .mouse()
-                .pause_for_recovery("读取原始鼠标输入失败");
+                .pause_for_recovery("讀取原始滑鼠輸入失敗");
             return false;
         }
         let mouse = unsafe { raw.data.mouse };
@@ -684,7 +684,7 @@ impl WindowMouse {
     fn release_capture(&mut self, window: &Window) -> bool {
         if self.grabbed {
             if let Err(error) = window.set_cursor_grab(CursorGrabMode::None) {
-                self.input.fail(format!("释放本地鼠标捕获失败：{error}"));
+                self.input.fail(format!("釋放本機滑鼠擷取失敗：{error}"));
                 return false;
             }
             self.grabbed = false;
@@ -694,7 +694,7 @@ impl WindowMouse {
                 && let Some(position) = self.restore_position.take()
                 && let Err(error) = window.set_cursor_position(position)
             {
-                self.input.fail(format!("恢复鼠标位置失败：{error}"));
+                self.input.fail(format!("恢復滑鼠位置失敗：{error}"));
                 return false;
             }
         }
@@ -771,7 +771,7 @@ impl WindowMouse {
                 && let Some(position) = self.restore_position.take()
                 && let Err(error) = window.set_cursor_position(position)
             {
-                self.input.fail(format!("恢复鼠标位置失败：{error}"));
+                self.input.fail(format!("恢復滑鼠位置失敗：{error}"));
                 self.release(window);
                 return;
             }
@@ -810,7 +810,7 @@ impl WindowMouse {
                 y: local_center.y,
             };
             if !unsafe { ClientToScreen(HWND(self.owner as _), &mut center).as_bool() } {
-                self.input.fail("无法定位鼠标捕获区域".into());
+                self.input.fail("無法定位滑鼠擷取區域".into());
                 self.release(window);
                 return;
             }
@@ -834,7 +834,7 @@ impl WindowMouse {
                     .and_then(|()| window.set_cursor_position(local_center))
                     .and_then(|()| window.set_cursor_grab(CursorGrabMode::Locked));
                 if let Err(error) = result {
-                    self.input.fail(format!("捕获游戏鼠标失败：{error}"));
+                    self.input.fail(format!("擷取遊戲滑鼠失敗：{error}"));
                     // Also retire a capture whose final native call partly failed.
                     self.grabbed = true;
                     self.release(window);

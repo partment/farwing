@@ -31,7 +31,7 @@ impl GuiWorker {
                 Ok(runtime) => runtime,
                 Err(error) => {
                     let _ = event_sender
-                        .send(GuiEvent::Error(format!("无法启动 GUI 后台服务：{error}")));
+                        .send(GuiEvent::Error(format!("無法啟動 GUI 背景服務：{error}")));
                     return;
                 }
             };
@@ -117,14 +117,14 @@ pub(super) async fn gui_worker_loop(
         )
         .await
         {
-            let _ = events.send(GuiEvent::Warning(format!("后台启动失败：{error:#}")));
+            let _ = events.send(GuiEvent::Warning(format!("背景啟動失敗：{error:#}")));
         }
     }
     let device_runtime = match crate::session::device_session::DeviceRuntime::start() {
         Ok(runtime) => runtime,
         Err(error) => {
             let _ = events.send(GuiEvent::SessionUnavailable(format!(
-                "无法打开本机设备身份：{error:#}"
+                "無法開啟本機裝置身分：{error:#}"
             )));
             return;
         }
@@ -267,9 +267,9 @@ pub(super) async fn gui_worker_loop(
                                     takeover,
                                 )
                             })
-                            .ok_or_else(|| "请先登录".to_owned())
+                            .ok_or_else(|| "請先登入".to_owned())
                     } else {
-                        Err("账号状态已改变".into())
+                        Err("帳號狀態已改變".into())
                     };
                     let _ =
                         events.send(GuiEvent::Viewer(generation, key, alias, device_id, result));
@@ -333,7 +333,7 @@ pub(super) async fn gui_worker_loop(
                         None => {
                             let _ = events.send(GuiEvent::FuseMounted(
                                 generation,
-                                Err("设备后台服务已停止或已切换账号，请重试".to_owned()),
+                                Err("裝置背景服務已停止或已切換帳號，請再試一次".to_owned()),
                             ));
                         }
                     }
@@ -396,7 +396,7 @@ pub(super) async fn gui_worker_loop(
                         let _ = events.send(GuiEvent::AssistOperation(
                             generation,
                             sequence,
-                            Err("当前无法处理远程协助操作".into()),
+                            Err("目前無法處理遠端協助操作".into()),
                         ));
                     } else if let Some(client) = &client {
                         let client = Arc::clone(client);
@@ -431,7 +431,7 @@ pub(super) async fn gui_worker_loop(
                             attempt,
                             phone,
                             dispatched: false,
-                            result: Err("请等待当前操作完成".into()),
+                            result: Err("請等待目前操作完成".into()),
                         });
                         continue;
                     }
@@ -479,7 +479,7 @@ pub(super) async fn gui_worker_loop(
                         || sms_login_task.is_some()
                         || sms_task.is_some()
                     {
-                        Err(anyhow!("登录操作已改变，请重新获取验证码"))
+                        Err(anyhow!("登入操作已改變，請重新取得驗證碼"))
                     } else {
                         sms_gate.validate_submission(&phone, &code, agreed)
                     };
@@ -531,7 +531,7 @@ pub(super) async fn gui_worker_loop(
                     {
                         let _ = events.send(GuiEvent::MutationFinished(
                             generation,
-                            Err("当前无法执行设备操作，未发送请求".into()),
+                            Err("目前無法執行裝置操作，未傳送請求".into()),
                         ));
                     } else if let Some(client) = &client {
                         let client = Arc::clone(client);
@@ -668,7 +668,7 @@ pub(super) async fn gui_worker_loop(
                     } else {
                         let _ = events.send(GuiEvent::LoggedOut(
                             crate::account::client::LogoutOutcome {
-                                remote_error: Some("没有可用账号会话，未发送服务端退出请求".into()),
+                                remote_error: Some("沒有可用帳號工作階段，未傳送伺服器端結束請求".into()),
                                 local_error: None,
                             },
                         ));
@@ -788,7 +788,7 @@ pub(super) async fn gui_worker_loop(
                     let _ = events.send(GuiEvent::AssistOperation(
                         assist_operation_context.0,
                         assist_operation_context.1,
-                        Err(format!("远程协助操作中断：{error}")),
+                        Err(format!("遠端協助操作中斷：{error}")),
                     ));
                 }
             }
@@ -811,7 +811,7 @@ pub(super) async fn gui_worker_loop(
                 Err(error) => {
                     let _ = events.send(GuiEvent::AssistLists(
                         assist_lists_generation,
-                        Err(format!("记录读取中断：{error}")),
+                        Err(format!("記錄讀取中斷：{error}")),
                     ));
                 }
             }
@@ -826,8 +826,8 @@ pub(super) async fn gui_worker_loop(
                 Err(error) => {
                     let _ =
                         events.send(GuiEvent::LoggedOut(crate::account::client::LogoutOutcome {
-                            remote_error: Some(format!("退出后台任务异常：{error}")),
-                            local_error: Some("后台退出未完成，凭据删除结果未知".into()),
+                            remote_error: Some(format!("結束背景工作異常：{error}")),
+                            local_error: Some("背景結束未完成，認證資料刪除結果未知".into()),
                         }));
                 }
             }
@@ -876,7 +876,7 @@ pub(super) async fn gui_worker_loop(
             client = None;
             allow_load = false;
             let _ = events.send(GuiEvent::AccountEnded(
-                "本机设备的账号会话已结束，正在关闭观看连接；请重新登录".into(),
+                "本機裝置的帳號工作階段已結束，正在關閉觀看連線。請重新登入".into(),
             ));
             stop_active_signal(&mut host_signal).await;
         }
@@ -907,7 +907,7 @@ pub(super) async fn gui_worker_loop(
             let signal = host_signal.take().expect("finished presence");
             presence_stopped = true;
             if let Err(error) = signal.task.await.unwrap_or_else(|error| Err(error.into())) {
-                let _ = events.send(GuiEvent::Warning(format!("本机在线会话已停止：{error:#}")));
+                let _ = events.send(GuiEvent::Warning(format!("本機已上線工作階段已停止：{error:#}")));
             }
             let _ = events.send(GuiEvent::Presence(PresenceState::Offline));
         }
@@ -947,7 +947,7 @@ pub(super) async fn gui_worker_loop(
                         GuiEvent::SignedOut
                     } else {
                         tracing::warn!(%error, "saved account could not be opened; credentials retained");
-                        GuiEvent::SessionUnavailable(format!("无法打开账号会话：{error:#}"))
+                        GuiEvent::SessionUnavailable(format!("無法開啟帳號工作階段：{error:#}"))
                     };
                     let _ = events.send(event);
                 }
@@ -991,7 +991,7 @@ pub(super) async fn gui_worker_loop(
                     .unwrap_or_else(|error| Err(error.into()))
                 {
                     let _ = events.send(GuiEvent::Warning(format!(
-                        "本机媒体能力检查失败：{error:#}；连接时将重新检查"
+                        "本機媒體能力檢查失敗：{error:#}。連線時將重新檢查"
                     )));
                 }
                 media_ready = Some(catalog_generation);
@@ -1028,7 +1028,7 @@ pub(super) async fn gui_worker_loop(
                     allow_load = false;
                     tracing::warn!(%error, "saved account restoration failed");
                     let _ = events.send(GuiEvent::SessionUnavailable(format!(
-                        "登录恢复未完成，凭据已保留，可点击登录重试：{error:#}"
+                        "登入恢復未完成，認證資料已保留，可按一下登入再試一次：{error:#}"
                     )));
                     device_sync.reset().await;
                     client = None;
@@ -1036,7 +1036,7 @@ pub(super) async fn gui_worker_loop(
                     continue;
                 }
                 let _ = events.send(GuiEvent::Warning(format!(
-                    "设备同步失败：{error:#}；可手动刷新重试"
+                    "裝置同步失敗：{error:#}。可手動重新整理再試一次"
                 )));
             }
             if host_signal.is_none() && !presence_stopped {

@@ -140,7 +140,7 @@ impl Controller {
             match Loader::start(plan.videos.clone(), self.context.clone()) {
                 Ok(loader) => Some(loader),
                 Err(e) => {
-                    self.error = Some(format!("准备失败，当前图保持运行：{e:#}"));
+                    self.error = Some(format!("準備失敗，目前圖保持執行：{e:#}"));
                     return;
                 }
             }
@@ -166,7 +166,7 @@ impl Controller {
                 pending.loader = None;
                 match result {
                     Ok(programs) => pending.programs = Some(programs),
-                    Err(e) => failure = Some(format!("视频节点准备失败：{e:#}")),
+                    Err(e) => failure = Some(format!("視訊節點準備失敗：{e:#}")),
                 }
             }
             for analysis in &pending.analyses {
@@ -184,7 +184,7 @@ impl Controller {
                     failure = Some(
                         lock(&self.shared.error)
                             .clone()
-                            .unwrap_or_else(|| "GPU准备失败".into()),
+                            .unwrap_or_else(|| "GPU準備失敗".into()),
                     );
                 } else if self.shared.applied_revision.load(Ordering::Acquire) == revision {
                     commit = true;
@@ -204,7 +204,7 @@ impl Controller {
         }
         if let Some(error) = failure {
             self.pending = None;
-            self.error = Some(format!("应用失败，当前图未替换：{error}"));
+            self.error = Some(format!("套用失敗，目前圖未替換：{error}"));
         } else if commit {
             let pending = self.pending.take().expect("pending graph");
             let revision = pending.revision.expect("submitted graph");
@@ -304,7 +304,7 @@ impl Controller {
             return;
         }
         let mut close = false;
-        egui::Window::new("节点图")
+        egui::Window::new("節點圖")
             .id(egui::Id::new("viewer-plugin-menu"))
             .open(open)
             .title_bar(false)
@@ -322,11 +322,11 @@ impl Controller {
                 style(ui);
                 ui.set_width(320.0);
                 ui.horizontal(|ui| {
-                    ui.strong("节点图");
+                    ui.strong("節點圖");
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         close = crate::ui::controls::close_button(
                             ui,
-                            "关闭",
+                            "關閉",
                             crate::ui::controls::COMPACT_HEIGHT,
                         )
                         .clicked();
@@ -348,7 +348,7 @@ impl Controller {
                 self.saved
                     .iter()
                     .find(|d| Some(&d.graph_id) == self.selected.as_ref())
-                    .map_or("选择节点图", |d| d.name.as_str()),
+                    .map_or("選擇節點圖", |d| d.name.as_str()),
             )
             .show_ui(ui, |ui| {
                 for doc in &self.saved {
@@ -363,7 +363,7 @@ impl Controller {
         if ui
             .add_enabled(
                 self.selected.is_some(),
-                egui::Checkbox::new(&mut enabled, "启用节点图"),
+                egui::Checkbox::new(&mut enabled, "啟用節點圖"),
             )
             .changed()
         {
@@ -374,7 +374,7 @@ impl Controller {
             }
         }
         if let Some(active) = &mut self.active {
-            ui.weak(format!("运行：{}", active.plan.document.name));
+            ui.weak(format!("執行：{}", active.plan.document.name));
             for analysis in &mut active.analyses {
                 ui.push_id(analysis.id, |ui| {
                     egui::CollapsingHeader::new(&analysis.name)
@@ -385,15 +385,15 @@ impl Controller {
             crate::ui::controls::observe_notice(
                 ui.ctx(),
                 "plugin-video-bypass",
-                "视频节点异常",
+                "視訊節點異常",
                 crate::ui::controls::DialogIcon::Error,
                 (self.shared.video_failed.load(Ordering::Acquire) == active.revision)
-                    .then_some("视频节点已旁路"),
+                    .then_some("視訊節點已旁路"),
             );
             let generated = self.shared.generated.load(Ordering::Relaxed);
             if generated > 0 {
                 ui.weak(format!(
-                    "生成帧 {generated} · 跳过 {}",
+                    "產生影格 {generated} · 跳過 {}",
                     self.shared.skipped.load(Ordering::Relaxed)
                 ));
             }
@@ -401,18 +401,18 @@ impl Controller {
         crate::ui::controls::progress_notice(
             ui.ctx(),
             "plugin-prepare",
-            "准备节点图",
-            self.pending.is_some().then_some("正在准备新图…"),
+            "準備節點圖",
+            self.pending.is_some().then_some("正在準備新圖…"),
         );
         crate::ui::controls::observe_notice(
             ui.ctx(),
             "plugin-runtime",
-            "节点图运行失败",
+            "節點圖執行失敗",
             crate::ui::controls::DialogIcon::Error,
             self.error.as_deref(),
         );
         ui.horizontal(|ui| {
-            if ui.button("刷新列表").clicked() {
+            if ui.button("重新整理清單").clicked() {
                 match super::graph::list() {
                     Ok(saved) => self.saved = saved,
                     Err(e) => self.error = Some(e.to_string()),
@@ -421,21 +421,21 @@ impl Controller {
             if ui
                 .add_enabled(
                     self.enabled && self.latest.is_some(),
-                    egui::Button::new("重新应用"),
+                    egui::Button::new("重新套用"),
                 )
                 .clicked()
                 && let Some(plan) = self.latest.clone()
             {
                 self.prepare(plan);
             }
-            if ui.button("图文件夹").clicked()
+            if ui.button("圖資料夾").clicked()
                 && let Err(e) = super::graph::directory().and_then(|p| open_folder(&p))
             {
                 self.error = Some(e.to_string());
             }
         });
         if self.saved.is_empty() {
-            ui.weak("在控制中心的插件管理中创建并应用节点图。");
+            ui.weak("在控制中心的外掛程式管理中建立並套用節點圖。");
         }
     }
     pub fn paint(&mut self, ctx: &egui::Context, width: f32, height: f32, video: [f32; 4]) {
@@ -557,22 +557,22 @@ impl Controller {
                 let on = gate.as_ref().is_some_and(|g| g.snapshot().0) && self.input_allowed;
                 let key = gate
                     .as_ref()
-                    .map_or_else(|| "未绑定快捷键".into(), |g| g.binding_text());
+                    .map_or_else(|| "未設定快速鍵".into(), |g| g.binding_text());
                 let status = if on {
                     "生效中"
                 } else if self.input_allowed && gate.as_ref().is_some_and(|g| g.suspended()) {
-                    "已暂停"
+                    "已暫停"
                 } else if self.input_allowed && gate.as_ref().is_some_and(|g| g.master_enabled()) {
-                    "已开启 · 待触发"
+                    "已開啟 · 待觸發"
                 } else {
-                    "已关闭"
+                    "已關閉"
                 };
                 let name = active
                     .plan
                     .document
                     .nodes
                     .get((c.instance.id - 1) as usize)
-                    .map_or("控制节点", |n| n.name.as_str());
+                    .map_or("控制節點", |n| n.name.as_str());
                 rows.push((name.to_owned(), key, on, status));
             }
         }
@@ -603,7 +603,7 @@ impl Controller {
                                 ui.weak(key);
                             });
                             if !self.input_allowed {
-                                ui.small("等待前台相对鼠标控制");
+                                ui.small("等待前景相對滑鼠控制");
                             }
                         }
                     });

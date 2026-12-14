@@ -31,9 +31,26 @@ const HEADER_HEIGHT: f32 = 48.0;
 /// 顶部壁纸平均亮度超过这个值就认为底色是浅色，返回文字换深墨色。
 const LIGHT_WALLPAPER_LUMA: f32 = 0.55;
 
+// The service still sends hardware keys in Simplified Chinese. Localize
+// labels at display time and leave the reported values intact.
+pub(super) fn hardware_label(label: &str) -> &str {
+    match label {
+        "主板" => "主機板",
+        "处理器" => "處理器",
+        "总内存" | "總記憶體" | "内存" => "記憶體",
+        "显卡" => "顯示卡",
+        "系统版本" => "系統版本",
+        "系统" => "系統",
+        "操作系统" => "作業系統",
+        "设备名称" => "裝置名稱",
+        "网卡地址" => "網路卡位址",
+        _ => label,
+    }
+}
+
 fn hardware_summary(label: &str, value: &str) -> String {
     match label {
-        "主板" => {
+        "主機板" => {
             if let Some((maker, model)) = value.split_once("Product:") {
                 let maker = maker.trim().trim_start_matches("Manufacturer:").trim();
                 let maker = if maker.eq_ignore_ascii_case("ASUSTeK COMPUTER INC.") {
@@ -44,12 +61,12 @@ fn hardware_summary(label: &str, value: &str) -> String {
                 return format!("{} {}", maker, model.trim());
             }
         }
-        "处理器" => {
+        "處理器" => {
             let clean = value.replace("(R)", "").replace("(TM)", "");
             let clean = clean.split_once(" Gen ").map_or(clean.as_str(), |(_, v)| v);
             return clean.split(" @ ").next().unwrap_or(clean).trim().to_owned();
         }
-        "内存" => {
+        "記憶體" => {
             if let Some(mb) = value
                 .trim()
                 .strip_suffix(" MB")
@@ -60,7 +77,7 @@ fn hardware_summary(label: &str, value: &str) -> String {
                 return format!("{:.1} GB", mb / 1024.0);
             }
         }
-        "显卡" => {
+        "顯示卡" => {
             let parts = value.split('|').map(str::trim).collect::<Vec<_>>();
             let primary = parts
                 .iter()
@@ -126,9 +143,9 @@ fn specification(
         let mut copy_ui = ui.new_child(egui::UiBuilder::new().max_rect(button_rect));
         let response = copy_ui
             .add_sized(button_rect.size(), egui::Button::new("").frame(false))
-            .on_hover_text("复制设备 ID");
+            .on_hover_text("複製裝置 ID");
         response.widget_info(|| {
-            egui::WidgetInfo::labeled(egui::WidgetType::Button, true, "复制设备 ID")
+            egui::WidgetInfo::labeled(egui::WidgetType::Button, true, "複製裝置 ID")
         });
         paint_glyph(ui.painter(), button_rect.shrink(4.0), Glyph::Copy, MUTED);
         let feedback_id = ui.id().with(("copied-device-id", value));
@@ -140,7 +157,7 @@ fn specification(
         if let Some(at) = ui.ctx().data(|data| data.get_temp::<Instant>(feedback_id))
             && at.elapsed() < Duration::from_secs(2)
         {
-            response.show_tooltip_text("已复制设备 ID");
+            response.show_tooltip_text("已複製裝置 ID");
             ui.ctx().request_repaint_after(
                 Duration::from_secs(2) - at.elapsed().min(Duration::from_secs(2)),
             );
@@ -451,9 +468,9 @@ impl DeviceCenterApp {
                     .add_enabled(
                         self.detail_pending.as_deref() != Some(&id),
                         egui::Button::new(if self.detail_pending.as_deref() == Some(&id) {
-                            "刷新中…"
+                            "重新整理中…"
                         } else {
-                            "刷新详情"
+                            "重新整理詳細資料"
                         }),
                     )
                     .clicked();
@@ -510,18 +527,18 @@ impl DeviceCenterApp {
             })
             .cloned();
         let wallpaper_note = if device.wallpaper_url.is_empty() {
-            "未提供桌面壁纸"
+            "未提供桌布"
         } else if self.center_ui.wallpapers.failed(&id) {
-            "壁纸暂时无法加载"
+            "桌布暫時無法載入"
         } else {
-            "正在加载桌面壁纸…"
+            "正在載入桌布…"
         };
         let fields = detail.as_ref().and_then(|r| r.as_ref().ok());
         let os = fields
             .and_then(|d| {
                 d.details
                     .iter()
-                    .find(|(k, _)| matches!(k.as_str(), "系统版本" | "系统"))
+                    .find(|(k, _)| matches!(hardware_label(k), "系統版本" | "系統" | "作業系統"))
             })
             .map(|(_, v)| v.clone())
             .filter(|v| !v.is_empty())
@@ -541,7 +558,7 @@ impl DeviceCenterApp {
         crate::ui::controls::observe_notice(
             ui.ctx(),
             ("device-detail-error", &id),
-            "硬件信息读取失败",
+            "硬體資訊讀取失敗",
             crate::ui::controls::DialogIcon::Warning,
             detail
                 .as_ref()
@@ -551,7 +568,7 @@ impl DeviceCenterApp {
         crate::ui::controls::observe_notice(
             ui.ctx(),
             ("device-detail-refresh", &id),
-            "硬件信息刷新失败",
+            "硬體資訊重新整理失敗",
             crate::ui::controls::DialogIcon::Warning,
             self.catalog
                 .as_ref()
@@ -661,11 +678,11 @@ impl DeviceCenterApp {
                     egui::pos2(title_x, card.top() + 88.0),
                     card.max - vec2(15.0, 5.0),
                 )));
-            let mut summary_text = format!("{os}   |   设备 ID: {id}   |   客户端版本: {version}");
+            let mut summary_text = format!("{os}   |   裝置 ID: {id}   |   用戶端版本: {version}");
             if let Some(tags) = self.tags.as_ref().map(|store| store.tags(&id))
                 && !tags.is_empty()
             {
-                summary_text.push_str("   |   标签: ");
+                summary_text.push_str("   |   標籤: ");
                 for (index, tag) in tags.iter().enumerate() {
                     if index > 0 {
                         summary_text.push(' ');
@@ -695,11 +712,11 @@ impl DeviceCenterApp {
                 let button = detail_button(
                     &mut button_ui,
                     if own_session {
-                        "打开观看窗口"
+                        "開啟觀看視窗"
                     } else if self.needs_takeover(&device) {
-                        "接管设备"
+                        "接管裝置"
                     } else {
-                        "连接设备"
+                        "連線裝置"
                     },
                     Glyph::Monitor,
                     !self.mutation_pending && !self.logout_pending && issue.is_none(),
@@ -766,7 +783,7 @@ impl DeviceCenterApp {
                 let mut file_ui = ui.new_child(egui::UiBuilder::new().max_rect(file_rect));
                 let file_button = detail_button(
                     &mut file_ui,
-                    "文件传输",
+                    "檔案傳輸",
                     Glyph::Files,
                     !self.logout_pending
                         && device.is_connected()
@@ -784,12 +801,12 @@ impl DeviceCenterApp {
                     .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
                     .show(|ui| {
                         ui.set_min_width(160.0);
-                        if ui.button("传统传输窗口").clicked() {
+                        if ui.button("傳統傳輸視窗").clicked() {
                             files = true;
                             ui.close();
                         }
                         #[cfg(target_os = "linux")]
-                        if ui.button("FUSE 挂载").clicked() {
+                        if ui.button("FUSE 掛載").clicked() {
                             fuse_mount = true;
                             ui.close();
                         }
@@ -805,7 +822,7 @@ impl DeviceCenterApp {
                     ui.new_child(egui::UiBuilder::new().max_rect(terminal_rect));
                 let terminal_button = detail_button(
                     &mut terminal_ui,
-                    "终端",
+                    "終端機",
                     Glyph::Terminal,
                     !self.logout_pending
                         && device.is_connected()
@@ -844,14 +861,14 @@ impl DeviceCenterApp {
                         ui.spacing_mut().item_spacing = egui::vec2(8.0, 10.0);
                         ui.horizontal(|ui| {
                             ui.label(
-                                egui::RichText::new("远端终端").size(theme::SECTION).strong(),
+                                egui::RichText::new("遠端終端機").size(theme::SECTION).strong(),
                             );
                             ui.with_layout(
                                 egui::Layout::right_to_left(egui::Align::Center),
                                 |ui| {
                                     if crate::ui::controls::close_button(
                                         ui,
-                                        "收起面板",
+                                        "收合面板",
                                         crate::ui::controls::COMPACT_HEIGHT,
                                     )
                                     .clicked()
@@ -869,12 +886,12 @@ impl DeviceCenterApp {
                             {
                                 ui.label(
                                     egui::RichText::new(
-                                        state.error.as_deref().unwrap_or("连接终端服务失败"),
+                                        state.error.as_deref().unwrap_or("連線終端機服務失敗"),
                                     )
                                     .small()
                                     .color(RED),
                                 );
-                                if ui.button("重试").clicked() {
+                                if ui.button("再試一次").clicked() {
                                     retry = true;
                                 }
                             }
@@ -885,16 +902,16 @@ impl DeviceCenterApp {
                             {
                                 if state.sessions.is_empty() {
                                     ui.label(
-                                        egui::RichText::new("对端没有活跃终端会话")
+                                        egui::RichText::new("遠端沒有活躍終端機工作階段")
                                             .small()
                                             .color(MUTED),
                                     );
                                 }
                                 for session in &state.sessions {
                                     let (state_label, color) = match session.state.as_str() {
-                                        "running" => ("运行中", GREEN),
-                                        "detached" => ("已分离", MUTED),
-                                        "exited" => ("已退出", RED),
+                                        "running" => ("執行中", GREEN),
+                                        "detached" => ("已分離", MUTED),
+                                        "exited" => ("已結束", RED),
                                         _ => ("未知", MUTED),
                                     };
                                     ui.horizontal(|ui| {
@@ -915,7 +932,7 @@ impl DeviceCenterApp {
                                                 if ui
                                                     .add_enabled(
                                                         session.state != "exited",
-                                                        crate::ui::controls::secondary("连接"),
+                                                        crate::ui::controls::secondary("連線"),
                                                     )
                                                     .clicked()
                                                 {
@@ -926,7 +943,7 @@ impl DeviceCenterApp {
                                     });
                                     ui.label(
                                         egui::RichText::new(format!(
-                                            "{} · 编号 {}",
+                                            "{} · 編號 {}",
                                             if session.shell.is_empty() {
                                                 "未知 shell"
                                             } else {
@@ -940,7 +957,7 @@ impl DeviceCenterApp {
                                 }
                                 ui.separator();
                                 if ui
-                                    .add(crate::ui::controls::secondary("新建终端"))
+                                    .add(crate::ui::controls::secondary("新增終端機"))
                                     .clicked()
                                 {
                                     manual_new = true;
@@ -949,7 +966,7 @@ impl DeviceCenterApp {
                             _ => {
                                 ui.horizontal(|ui| {
                                     ui.add(egui::Spinner::new().size(16.0));
-                                    ui.label("正在读取对端终端列表…");
+                                    ui.label("正在讀取遠端終端機清單…");
                                 });
                                 ui.ctx().request_repaint_after(Duration::from_millis(200));
                             }
@@ -1006,7 +1023,7 @@ impl DeviceCenterApp {
                             && device.controlled_support));
                 ports = detail_button(
                     &mut button_ui,
-                    "端口转发",
+                    "連接埠轉送",
                     Glyph::PortMapping,
                     available,
                     rect.size(),
@@ -1016,7 +1033,7 @@ impl DeviceCenterApp {
                         ButtonTone::Normal
                     },
                 )
-                .on_disabled_hover_text("设备需要在线且允许连接")
+                .on_disabled_hover_text("裝置需要上線且允許連線")
                 .clicked();
             }
             if viewing {
@@ -1031,7 +1048,7 @@ impl DeviceCenterApp {
                 let issue = self.viewer_action_issue(&device);
                 let button = detail_button(
                     &mut button_ui,
-                    "仅音频",
+                    "僅音訊",
                     Glyph::Headphones,
                     !self.mutation_pending && !self.logout_pending && issue.is_none(),
                     rect.size(),
@@ -1050,29 +1067,29 @@ impl DeviceCenterApp {
             ui.painter().text(
                 egui::pos2(left, canvas.top() + info_y),
                 egui::Align2::LEFT_TOP,
-                "硬件信息",
+                "硬體資訊",
                 FontId::proportional(crate::ui::theme::SECTION),
                 TEXT,
             );
             ui.painter().text(
                 egui::pos2(right, canvas.top() + info_y),
                 egui::Align2::LEFT_TOP,
-                "设备信息",
+                "裝置資訊",
                 FontId::proportional(crate::ui::theme::SECTION),
                 TEXT,
             );
             let hardware = [
-                ("主板", Glyph::Board),
-                ("处理器", Glyph::Chip),
-                ("总内存", Glyph::Memory),
-                ("显卡", Glyph::Gpu),
+                ("主機板", Glyph::Board),
+                ("處理器", Glyph::Chip),
+                ("記憶體", Glyph::Memory),
+                ("顯示卡", Glyph::Gpu),
             ];
             for (i, (key, glyph)) in hardware.into_iter().enumerate() {
                 let value = fields
-                    .and_then(|d| d.details.iter().find(|(k, _)| k == key))
+                    .and_then(|d| d.details.iter().find(|(k, _)| hardware_label(k) == key))
                     .map(|(_, v)| v.as_str())
                     .unwrap_or(if detail.is_none() {
-                        "正在读取…"
+                        "正在讀取…"
                     } else {
                         "未提供"
                     });
@@ -1083,16 +1100,16 @@ impl DeviceCenterApp {
                 specification(
                     ui,
                     rect,
-                    if key == "总内存" { "内存" } else { key },
+                    key,
                     value,
                     glyph,
                     false,
                 );
             }
             for (i, (label, value, glyph, copy)) in [
-                ("操作系统", os.as_str(), Glyph::System, false),
-                ("设备 ID", id.as_str(), Glyph::Monitor, true),
-                ("客户端版本", version, Glyph::Version, false),
+                ("作業系統", os.as_str(), Glyph::System, false),
+                ("裝置 ID", id.as_str(), Glyph::Monitor, true),
+                ("用戶端版本", version, Glyph::Version, false),
             ]
             .into_iter()
             .enumerate()
@@ -1122,12 +1139,12 @@ impl DeviceCenterApp {
                         .layout(egui::Layout::left_to_right(Align::Center)),
                 );
                 row.label(
-                    RichText::new("允许控制本机")
+                    RichText::new("允許控制本機")
                         .size(crate::ui::theme::COMPACT_TEXT)
                         .color(MUTED),
                 )
                 .on_hover_text(
-                    "这台设备能否远程控制本机；跟随全局即按被控设置里的「允许被控」，设为允许则在那个开关关掉时也放行",
+                    "這台裝置能否遠端控制本機。選擇「使用共用設定」會沿用「允許遠端控制」的設定。選擇「允許」則一律允許這台裝置連線。",
                 );
                 row.with_layout(egui::Layout::right_to_left(Align::Center), |ui| {
                     egui::ComboBox::from_id_salt(("device-policy", &id))
@@ -1166,7 +1183,7 @@ impl DeviceCenterApp {
                         canvas.top() + tags_y + theme::CONTROL_HEIGHT / 2.0,
                     ),
                     egui::Align2::LEFT_CENTER,
-                    "标签",
+                    "標籤",
                     FontId::proportional(crate::ui::theme::SECTION),
                     TEXT,
                 );
@@ -1185,12 +1202,12 @@ impl DeviceCenterApp {
                     .add_enabled_ui(enabled, |ui| {
                         ui.add_sized(
                             [field_width, theme::CONTROL_HEIGHT],
-                            singleline_input(draft).hint_text("用空格或逗号分隔，例如：家里 主力机"),
+                            singleline_input(draft).hint_text("用空格或逗號分隔，例如：家裡 主力機"),
                         )
                     })
                     .inner;
                 tag_row.label(
-                    RichText::new("回车或点到别处即保存；不上传账号，只在本机与同步目录之间交换")
+                    RichText::new("按 Enter 或點選其他位置即可儲存。標籤只會存到本機及同步資料夾，不會上傳到帳號。")
                         .size(crate::ui::theme::TINY)
                         .color(MUTED),
                 );
@@ -1203,7 +1220,7 @@ impl DeviceCenterApp {
                         canvas.top() + footer_y + theme::CONTROL_HEIGHT / 2.0,
                     ),
                     egui::Align2::LEFT_CENTER,
-                    "设备管理",
+                    "裝置管理",
                     FontId::proportional(crate::ui::theme::SECTION),
                     TEXT,
                 );
@@ -1219,7 +1236,7 @@ impl DeviceCenterApp {
                 footer.add_enabled_ui(!self.mutation_pending && !self.logout_pending, |ui| {
                     if detail_button(
                         ui,
-                        "重命名设备",
+                        "重新命名裝置",
                         Glyph::Edit,
                         true,
                         vec2(144.0, theme::CONTROL_HEIGHT),
@@ -1243,7 +1260,7 @@ impl DeviceCenterApp {
                             vec2(144.0, theme::CONTROL_HEIGHT),
                             ButtonTone::Normal,
                         )
-                        .on_hover_text("获取远端 OpenUUYC 诊断包；点击查看进度和结果");
+                        .on_hover_text("取得遠端 OpenUUYC 診斷檔。按一下查看進度和結果");
                         if let Some(state) = &diagnostic_state
                             && state.busy
                             && state.progress.total > 0
@@ -1266,7 +1283,7 @@ impl DeviceCenterApp {
                     if current {
                         if detail_button(
                             ui,
-                            "退出本机账号",
+                            "結束本機帳號",
                             Glyph::Trash,
                             true,
                             vec2(144.0, theme::CONTROL_HEIGHT),
@@ -1278,7 +1295,7 @@ impl DeviceCenterApp {
                         }
                     } else if detail_button(
                         ui,
-                        "从账号移除",
+                        "從帳號移除",
                         Glyph::Trash,
                         true,
                         vec2(144.0, theme::CONTROL_HEIGHT),

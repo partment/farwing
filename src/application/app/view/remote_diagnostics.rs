@@ -14,21 +14,21 @@ impl DeviceCenterApp {
             })
             .is_err()
         {
-            self.status = StatusMessage::error("设备后台服务已停止");
+            self.status = StatusMessage::error("裝置背景服務已停止");
         }
     }
 }
 pub(super) fn button_label(snapshot: Option<&crate::diagnostics::remote::Snapshot>) -> String {
     use crate::diagnostics::remote::Phase;
     let Some(state) = snapshot else {
-        return "获取诊断包".into();
+        return "取得診斷檔".into();
     };
     if state.busy {
         let phase = match state.phase {
-            Phase::Connecting => return "正在连接…".into(),
-            Phase::Preparing => "打包",
-            Phase::Downloading => "下载",
-            Phase::Saving => return "正在保存…".into(),
+            Phase::Connecting => return "正在連線…".into(),
+            Phase::Preparing => "封裝",
+            Phase::Downloading => "下載",
+            Phase::Saving => return "正在儲存…".into(),
         };
         return if state.progress.total > 0 {
             format!("{} {:.0}%", phase, state.progress.fraction() * 100.0)
@@ -37,11 +37,11 @@ pub(super) fn button_label(snapshot: Option<&crate::diagnostics::remote::Snapsho
         };
     }
     if state.path.is_some() {
-        "诊断包已保存".into()
+        "診斷檔已儲存".into()
     } else if state.error.is_some() {
-        "获取失败".into()
+        "取得失敗".into()
     } else {
-        "获取诊断包".into()
+        "取得診斷檔".into()
     }
 }
 
@@ -60,14 +60,14 @@ pub(super) fn popup(
             ui.spacing_mut().item_spacing = egui::vec2(8.0, 10.0);
             ui.horizontal(|ui| {
                 ui.label(
-                    egui::RichText::new("远端诊断包")
+                    egui::RichText::new("遠端診斷檔")
                         .size(theme::SECTION)
                         .strong(),
                 );
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     if crate::ui::controls::close_button(
                         ui,
-                        "收起面板",
+                        "收合面板",
                         crate::ui::controls::COMPACT_HEIGHT,
                     )
                     .clicked()
@@ -89,7 +89,7 @@ pub(super) fn popup(
                             ui.label(&p.stage);
                         });
                     }
-                    if ui.button("取消获取").clicked() {
+                    if ui.button("取消取得").clicked() {
                         crate::diagnostics::remote::service::cancel(controller, target);
                     }
                     ui.ctx().request_repaint_after(Duration::from_millis(100));
@@ -97,9 +97,9 @@ pub(super) fn popup(
                 Some(state) if state.path.is_some() => {
                     ui.label(
                         egui::RichText::new(if state.warnings > 0 {
-                            "已保存，部分日志未包含"
+                            "已儲存，部分記錄未包含"
                         } else {
-                            "诊断包已保存到本机"
+                            "診斷檔已儲存到本機"
                         })
                         .color(if state.warnings > 0 {
                             theme::AMBER
@@ -120,20 +120,20 @@ pub(super) fn popup(
                     )
                     .on_hover_text(path.display().to_string());
                     ui.horizontal(|ui| {
-                        if ui.button("打开文件夹").clicked() {
+                        if ui.button("開啟資料夾").clicked() {
                             if let Err(error) = crate::diagnostics::bundle::open_folder(path) {
                                 tracing::warn!(%error,"open diagnostic folder failed");
                                 crate::ui::controls::notice(
                                     ui.ctx(),
                                     ("diagnostic-folder", target),
-                                    "无法打开文件夹",
+                                    "無法開啟資料夾",
                                     crate::ui::controls::DialogIcon::Error,
-                                    "诊断包已保存，但文件夹未能打开，请从日志目录查看。",
+                                    "診斷檔已儲存，但資料夾未能開啟，請從記錄資料夾查看。",
                                 );
                             }
                         }
                         start |= ui
-                            .add_enabled(can_start, egui::Button::new("重新获取"))
+                            .add_enabled(can_start, egui::Button::new("重新取得"))
                             .clicked();
                     });
                 }
@@ -142,19 +142,19 @@ pub(super) fn popup(
                         egui::RichText::new(state.error.as_deref().unwrap()).color(theme::AMBER),
                     );
                     start |= ui
-                        .add_enabled(can_start, egui::Button::new("重试"))
+                        .add_enabled(can_start, egui::Button::new("再試一次"))
                         .clicked();
                 }
                 Some(_) => {
-                    ui.label(egui::RichText::new("已取消本次获取").color(theme::MUTED));
+                    ui.label(egui::RichText::new("已取消這次取得").color(theme::MUTED));
                     start |= ui
-                        .add_enabled(can_start, egui::Button::new("重新获取"))
+                        .add_enabled(can_start, egui::Button::new("重新取得"))
                         .clicked();
                 }
                 None => {
                     ui.horizontal(|ui| {
                         ui.add(egui::Spinner::new().size(16.0));
-                        ui.label("正在准备连接…");
+                        ui.label("正在準備連線…");
                     });
                 }
             }

@@ -34,7 +34,7 @@ impl Cursor {
         }
         ensure!(
             frame.PointerShapeBufferSize <= 4 * 1024 * 1024,
-            "光标形状过大"
+            "游標形狀過大"
         );
         let mut raw = vec![0u8; frame.PointerShapeBufferSize as usize];
         let mut info = DXGI_OUTDUPL_POINTER_SHAPE_INFO::default();
@@ -47,19 +47,19 @@ impl Cursor {
                 &mut info,
             )?;
         }
-        ensure!(required as usize <= raw.len(), "光标缓冲区不足");
+        ensure!(required as usize <= raw.len(), "游標緩衝區不足");
         ensure!(
             matches!(info.Type, 1 | 2 | 4)
                 && info.Width > 0
                 && info.Width <= 1024
                 && info.Height > 0
                 && info.Height <= 2048,
-            "不支持的光标形状"
+            "不支援的游標形狀"
         );
         let mono = info.Type == 1;
-        ensure!(!mono || info.Height % 2 == 0, "单色光标掩码尺寸无效");
+        ensure!(!mono || info.Height % 2 == 0, "單色游標掩碼尺寸無效");
         let height = if mono { info.Height / 2 } else { info.Height };
-        ensure!(height <= 1024, "光标高度过大");
+        ensure!(height <= 1024, "游標高度過大");
         let row = if mono {
             info.Width.div_ceil(8)
         } else {
@@ -68,7 +68,7 @@ impl Cursor {
         ensure!(
             info.Pitch >= row
                 && u64::from(info.Pitch) * u64::from(info.Height) <= u64::from(required),
-            "光标行跨度无效"
+            "游標行跨度無效"
         );
         let mut rgba = vec![0u8; info.Width as usize * height as usize * 4];
         for y in 0..height as usize {
@@ -125,11 +125,11 @@ impl Cursor {
             )?;
             let mut view = None;
             device.CreateShaderResourceView(
-                &texture.context("光标纹理未创建")?,
+                &texture.context("游標紋理未建立")?,
                 None,
                 Some(&mut view),
             )?;
-            self.view = Some(view.context("光标视图未创建")?);
+            self.view = Some(view.context("游標視圖未建立")?);
         }
         self.kind = info.Type;
         self.width = info.Width;

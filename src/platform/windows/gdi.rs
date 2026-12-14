@@ -57,7 +57,7 @@ impl Capture {
                 bitmap: HBITMAP::default(),
                 previous: HGDIOBJ::default(),
                 bits: std::ptr::null_mut(),
-                texture: texture.context("创建GDI上传纹理")?,
+                texture: texture.context("建立GDI上傳紋理")?,
                 converter,
             };
             let name: Vec<_> = result
@@ -67,9 +67,9 @@ impl Capture {
                 .chain(Some(0))
                 .collect();
             result.source = CreateDCW(w!("DISPLAY"), PCWSTR(name.as_ptr()), PCWSTR::null(), None);
-            ensure!(!result.source.0.is_null(), "无法取得所选屏幕GDI上下文");
+            ensure!(!result.source.0.is_null(), "無法取得所選螢幕GDI上下文");
             result.memory = CreateCompatibleDC(Some(result.source));
-            ensure!(!result.memory.0.is_null(), "无法创建GDI采集上下文");
+            ensure!(!result.memory.0.is_null(), "無法建立GDI擷取上下文");
             let info = BITMAPINFO {
                 bmiHeader: BITMAPINFOHEADER {
                     biSize: std::mem::size_of::<BITMAPINFOHEADER>() as u32,
@@ -90,11 +90,11 @@ impl Capture {
                 None,
                 0,
             )?;
-            ensure!(!result.bits.is_null(), "GDI没有返回图像内存");
+            ensure!(!result.bits.is_null(), "GDI沒有返回影像記憶體");
             result.previous = SelectObject(result.memory, result.bitmap.into());
             ensure!(
                 !result.previous.0.is_null() && result.previous.0 as isize != -1,
-                "GDI未绑定采集位图"
+                "GDI未設定擷取點陣圖"
             );
             Ok(result)
         }
@@ -114,14 +114,14 @@ impl Capture {
         if self.screen.identity.is_some() {
             ensure!(
                 super::capture::display_identity(&self.screen.device_name) == self.screen.identity,
-                "GDI所选屏幕身份变化，需要重建"
+                "GDI所選螢幕身分變化，需要重建"
             );
         } else {
             let current = super::capture::refresh(&self.screen)?;
             ensure!(
                 current.device_name == self.screen.device_name
                     && current.adapter == self.screen.adapter,
-                "GDI所选源变化，需要重建"
+                "GDI所選源變化，需要重建"
             );
         }
         let mut mode = DEVMODEW {
@@ -139,7 +139,7 @@ impl Capture {
                 .as_bool()
                     && mode.dmPelsWidth == self.screen.width
                     && mode.dmPelsHeight == self.screen.height,
-                "GDI所选源变化，需要重建"
+                "GDI所選源變化，需要重建"
             );
             BitBlt(
                 self.memory,

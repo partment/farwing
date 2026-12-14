@@ -49,7 +49,7 @@ pub(crate) fn start(
         view: Mutex::new(Snapshot {
             busy: true,
             progress: super::bundle::Progress {
-                stage: "正在连接设备…".into(),
+                stage: "正在連線裝置…".into(),
                 completed: 0,
                 total: 0,
             },
@@ -69,7 +69,7 @@ pub(crate) fn start(
                 view.cancelled = job.cancel.is_cancelled();
                 if view.cancelled {
                     view.error = None;
-                    view.progress.stage = "已取消获取".into();
+                    view.progress.stage = "已取消取得".into();
                 } else {
                     // Keep the error chain in diagnostics, not in the product label.
                     tracing::warn!(error = %format!("{error:#}"), "remote diagnostic request failed");
@@ -96,22 +96,22 @@ async fn run(
     options: ConnectionMediaOptions,
     job: &Job,
 ) -> Result<Snapshot> {
-    let list = tokio::select! {_=job.cancel.cancelled()=>anyhow::bail!("已取消获取远端诊断包"),list=client.list_devices()=>list.context("暂时无法读取设备状态，请重试")?};
+    let list = tokio::select! {_=job.cancel.cancelled()=>anyhow::bail!("已取消取得遠端診斷檔"),list=client.list_devices()=>list.context("暫時無法讀取裝置狀態，請再試一次")?};
     let target = list
         .my_binded_devices
         .iter()
         .find(|d| d.device_id == device.device_id)
-        .context("设备已不在当前账号中")?;
+        .context("裝置已不在目前帳號中")?;
     target
         .validated_device_id()
-        .context("设备信息无效，请刷新设备列表")?;
+        .context("裝置資訊無效，請重新整理裝置清單")?;
     ensure!(
         target.platform == 1
             && target.device_id != client.device_id()
             && target.is_connected()
             && target.controllable
             && target.controlled_support,
-        "设备当前不可获取诊断包"
+        "裝置目前不可取得診斷檔"
     );
     let policy = client
         .feature_catalog()
@@ -121,12 +121,12 @@ async fn run(
             .await
             .map_err(|error| {
                 if error.is::<crate::session::controller::takeover::Required>() {
-                    error.context("设备正在被其他设备使用，请先确认接管")
+                    error.context("裝置正在被其他裝置使用，請先確認接管")
                 } else {
-                    error.context("连接设备失败，请检查网络后重试")
+                    error.context("連線裝置失敗，請檢查網路後再試一次")
                 }
             })?;
-    lock(&job.view).progress.stage = "连接已建立，等待远端回应…".into();
+    lock(&job.view).progress.stage = "連線已建立，等待遠端回應…".into();
     let wire = connection.stream_control_handle().diagnostics().clone();
     let mut started = false;
     let result = collect(&wire, job, &mut started).await;
@@ -151,28 +151,28 @@ async fn run(
 }
 async fn collect(wire: &Controller, job: &Job, started: &mut bool) -> Result<Snapshot> {
     tokio::select! {
-        _=job.cancel.cancelled()=>anyhow::bail!("已取消获取远端诊断包"),
+        _=job.cancel.cancelled()=>anyhow::bail!("已取消取得遠端診斷檔"),
         ready=tokio::time::timeout(Duration::from_secs(15),async {
             loop {
-                ensure!(!wire.is_closed(), "诊断连接已关闭，请重试");
+                ensure!(!wire.is_closed(), "診斷連線已關閉，請再試一次");
                 let view=wire.snapshot();
-                if view.supported {ensure!(view.allowed,"远端未允许账号内文件访问");return Ok::<_,anyhow::Error>(());}
+                if view.supported {ensure!(view.allowed,"遠端未允許帳號內檔案存取");return Ok::<_,anyhow::Error>(());}
                 tokio::time::sleep(Duration::from_millis(50)).await;
             }
-        })=>ready.map_err(|_| anyhow::anyhow!("远端未响应诊断请求，请重试或确认对端支持此功能"))??,
+        })=>ready.map_err(|_| anyhow::anyhow!("遠端未回應診斷請求，請再試一次或確認遠端支援此功能"))??,
     }
-    wire.start().context("无法开始获取诊断包，请重试")?;
+    wire.start().context("無法開始取得診斷檔，請再試一次")?;
     *started = true;
     loop {
         let snapshot = wire.snapshot();
         if !snapshot.busy {
             if let Some(error) = &snapshot.error {
-                return Err(anyhow::anyhow!(error.clone()).context("诊断包获取未完成，请重试"));
+                return Err(anyhow::anyhow!(error.clone()).context("診斷檔取得未完成，請再試一次"));
             }
-            ensure!(snapshot.path.is_some(), "远端诊断包未完成");
+            ensure!(snapshot.path.is_some(), "遠端診斷檔未完成");
             return Ok(snapshot);
         }
         *lock(&job.view) = snapshot;
-        tokio::select! {_=job.cancel.cancelled()=>anyhow::bail!("已取消获取远端诊断包"),_=tokio::time::sleep(Duration::from_millis(100))=>{}}
+        tokio::select! {_=job.cancel.cancelled()=>anyhow::bail!("已取消取得遠端診斷檔"),_=tokio::time::sleep(Duration::from_millis(100))=>{}}
     }
 }

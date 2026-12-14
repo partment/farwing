@@ -5,7 +5,7 @@ pub(super) fn limits_title(
     mode: crate::media::selection::ProcessingMode,
     codec: Option<&str>,
 ) -> String {
-    let mut text = "高级限制".to_owned();
+    let mut text = "進階限制".to_owned();
     if mode != crate::media::selection::ProcessingMode::Automatic {
         text.push_str(" · ");
         text.push_str(mode.label());
@@ -65,7 +65,7 @@ impl Inventory {
                 }
                 Err(std::sync::mpsc::TryRecvError::Disconnected) => {
                     self.pending = None;
-                    self.error = Some("读取显卡列表失败".into());
+                    self.error = Some("讀取顯示卡清單失敗".into());
                 }
                 Err(_) => {
                     ui.ctx()
@@ -79,7 +79,7 @@ impl Inventory {
             && self.error.is_none()
             && !self.adapters.iter().any(|a| a.id.is_some())
         {
-            ui.label("自动（没有可指定的显卡）");
+            ui.label("自動（沒有可指定的顯示卡）");
             return;
         }
         let repeated: std::collections::HashSet<_> = self
@@ -94,7 +94,7 @@ impl Inventory {
                     0x10de => "NVENC",
                     0x1002 => "AMF",
                     0x8086 => "QSV",
-                    _ => "硬编",
+                    _ => "硬體編碼",
                 }
             } else {
                 "DXVA11"
@@ -113,12 +113,12 @@ impl Inventory {
             format!("{} · {backend}{location}", a.name)
         };
         let text = selected.map_or_else(
-            || "自动".to_owned(),
+            || "自動".to_owned(),
             |id| {
                 self.adapters
                     .iter()
                     .find(|a| a.id == Some(id))
-                    .map_or_else(|| "已选显卡不可用（自动回退）".to_owned(), label)
+                    .map_or_else(|| "已選顯示卡不可用（自動改用備用選項）".to_owned(), label)
             },
         );
         egui::ComboBox::from_id_salt(id)
@@ -126,14 +126,14 @@ impl Inventory {
             .truncate()
             .selected_text(text)
             .show_ui(ui, |ui| {
-                ui.selectable_value(selected, None, "自动");
+                ui.selectable_value(selected, None, "自動");
                 for adapter in &self.adapters {
                     if let Some(key) = adapter.id {
                         ui.selectable_value(selected, Some(key), label(adapter));
                     }
                 }
                 ui.separator();
-                if ui.selectable_label(false, "刷新显卡列表").clicked() {
+                if ui.selectable_label(false, "重新整理顯示卡清單").clicked() {
                     self.refresh();
                 }
             });

@@ -59,12 +59,12 @@ impl MediaIntent {
             60 => 2,
             90 => 3,
             144 => 4,
-            _ => anyhow::bail!("更新前的帧率档位无效"),
+            _ => anyhow::bail!("更新前的影格率等級無效"),
         };
-        ensure!((1..=1000).contains(&self.fps_limit), "更新前的帧率限制无效");
-        ensure!((1..=6).contains(&self.quality), "更新前的画质无效");
-        ensure!((2..=4).contains(&self.auto_quality), "更新前的自动画质无效");
-        ensure!(matches!(self.chroma, 1 | 3), "更新前的颜色格式无效");
+        ensure!((1..=1000).contains(&self.fps_limit), "更新前的影格率限制無效");
+        ensure!((1..=6).contains(&self.quality), "更新前的畫質無效");
+        ensure!((2..=4).contains(&self.auto_quality), "更新前的自動畫質無效");
+        ensure!(matches!(self.chroma, 1 | 3), "更新前的顏色格式無效");
         // fpsCount belongs to the saved request, not decoder capability. The
         // official reconnect builder emits its default 60 alongside fps=0,
         // even when the unchanged viewing window last applied 90/144.
@@ -142,7 +142,7 @@ impl Context {
         // Consume before use, including expired/mismatched records. Another
         // controller or an ordinary later connection must not inherit it.
         entry.delete_credential()?;
-        ensure!(bytes.len() <= 16384, "更新会话记录过大");
+        ensure!(bytes.len() <= 16384, "更新工作階段記錄過大");
         let record: Record = serde_json::from_slice(&bytes)?;
         let age = chrono::Utc::now()
             .timestamp()

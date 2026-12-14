@@ -21,7 +21,7 @@ pub(super) struct Surface {
 pub(super) fn descriptor(layout: Layout) -> Result<D3D11_TEXTURE2D_DESC> {
     ensure!(
         layout.width > 0 && layout.height > 0 && layout.width <= 16384 && layout.height <= 16384,
-        "共享采集尺寸无效"
+        "分享擷取尺寸無效"
     );
     let format = DXGI_FORMAT(layout.format);
     ensure!(
@@ -29,7 +29,7 @@ pub(super) fn descriptor(layout: Layout) -> Result<D3D11_TEXTURE2D_DESC> {
             format,
             DXGI_FORMAT_B8G8R8A8_UNORM | DXGI_FORMAT_R16G16B16A16_FLOAT
         ),
-        "共享采集格式无效"
+        "分享擷取格式無效"
     );
     Ok(D3D11_TEXTURE2D_DESC {
         Width: layout.width,
@@ -54,7 +54,7 @@ pub(super) fn texture(
     unsafe {
         device.CreateTexture2D(desc, None, Some(&mut value))?;
     }
-    value.context("未创建共享采集纹理")
+    value.context("未建立分享擷取紋理")
 }
 impl Surface {
     pub fn new(device: &ID3D11Device, layout: Layout) -> Result<Self> {
@@ -79,7 +79,7 @@ impl Surface {
     }
     pub fn open(device: &ID3D11Device, client: u32, value: u64, layout: Layout) -> Result<Self> {
         descriptor(layout)?;
-        ensure!(value != 0 && value <= isize::MAX as u64, "采集共享句柄无效");
+        ensure!(value != 0 && value <= isize::MAX as u64, "擷取分享控制代碼無效");
         let process = Handle(unsafe { OpenProcess(PROCESS_DUP_HANDLE, false, client)? });
         let mut duplicated = HANDLE::default();
         unsafe {
@@ -111,7 +111,7 @@ impl Surface {
                 && desc.MipLevels == 1
                 && desc.SampleDesc.Count == 1
                 && desc.MiscFlags & D3D11_RESOURCE_MISC_SHARED_KEYEDMUTEX.0 as u32 != 0,
-            "共享采集纹理不匹配"
+            "分享擷取紋理不相符"
         );
         Ok(Self {
             sync: texture.cast()?,
@@ -131,7 +131,7 @@ impl Surface {
         }
         ensure!(
             status == windows::core::HRESULT(0),
-            "共享采集同步失败：{status:?}"
+            "分享擷取同步失敗：{status:?}"
         );
         Ok(Some(Guard {
             sync: &self.sync,

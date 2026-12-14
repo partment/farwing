@@ -42,7 +42,7 @@ pub fn credentials(stream: &UnixStream) -> Result<Credentials> {
             &mut length,
         )
     };
-    ensure!(result == 0, "无法读取对端的身份");
+    ensure!(result == 0, "無法讀取遠端的身分");
     Ok(Credentials {
         pid: credentials.pid,
         uid: credentials.uid,
@@ -57,16 +57,16 @@ pub fn credentials(stream: &UnixStream) -> Result<Credentials> {
 pub fn authorize(credentials: &Credentials) -> Result<String> {
     ensure!(
         credentials.pid > 0,
-        "对端进程身份无效（pid {}）",
+        "遠端處理程序身分無效（pid {}）",
         credentials.pid
     );
     // root 不走这条路：它本来就能直接写 configfs，让它经过这里只会让审计日志里
     // 多一堆分不清来源的记录。
-    ensure!(credentials.uid != 0, "辅助程序不接受 root 自己的请求");
+    ensure!(credentials.uid != 0, "輔助程式不接受 root 自己的請求");
     match graphical_session(credentials.uid)? {
         Some(session) => Ok(session),
         None => bail!(
-            "用户 {} 没有正在使用中的图形会话，不允许添加虚拟显示器",
+            "使用者 {} 沒有正在使用中的圖形工作階段，不允許新增虛擬顯示器",
             credentials.uid
         ),
     }
@@ -82,7 +82,7 @@ fn bus() -> Result<&'static Connection> {
     if let Some(bus) = BUS.get() {
         return Ok(bus);
     }
-    let opened = Connection::system().context("连接系统总线失败")?;
+    let opened = Connection::system().context("連線系統總線失敗")?;
     // 并发首次调用时可能有两三条连接被建出来，只有一条会被留下，多出来的当场析构。
     Ok(BUS.get_or_init(|| opened))
 }
@@ -105,7 +105,7 @@ fn graphical_session(uid: u32) -> Result<Option<String>> {
     // ListSessions 给的是 (会话号, uid, 用户名, 座位, 对象路径)。空座位的是远程
     // 登录，本机屏幕上没有它的画面，也就没有虚拟屏可挂。
     let sessions: Vec<(String, u32, String, String, OwnedObjectPath)> =
-        manager.call("ListSessions", &()).context("列出会话失败")?;
+        manager.call("ListSessions", &()).context("列出工作階段失敗")?;
     let display = display_session(connection, &manager, uid);
     for (id, session_uid, _, seat, path) in sessions {
         if session_uid != uid || seat.is_empty() {
@@ -117,10 +117,10 @@ fn graphical_session(uid: u32) -> Result<Option<String>> {
             path.as_str(),
             "org.freedesktop.login1.Session",
         )
-        .context("读取会话失败")?;
+        .context("讀取工作階段失敗")?;
         let active = session
             .get_property::<bool>("Active")
-            .context("读取会话的 Active 属性失败")?;
+            .context("讀取工作階段的 Active 屬性失敗")?;
         if !active {
             continue;
         }
@@ -130,11 +130,11 @@ fn graphical_session(uid: u32) -> Result<Option<String>> {
         // 显式写了 Remote 的会话（ssh、串口……）不算：座位上没有它的画面。
         let remote = session
             .get_property::<bool>("Remote")
-            .context("读取会话的 Remote 属性失败")?;
+            .context("讀取工作階段的 Remote 屬性失敗")?;
         // 图形会话才有合成器接管新显示器；纯 tty 上建出来没人认领。
         let kind = session
             .get_property::<String>("Type")
-            .context("读取会话的 Type 属性失败")?;
+            .context("讀取工作階段的 Type 屬性失敗")?;
         if !remote && matches!(kind.as_str(), "wayland" | "x11") {
             return Ok(Some(id));
         }
@@ -169,11 +169,11 @@ mod tests {
     /// 只读查询，不动任何东西，但它要这台机器上有 systemd-logind，所以不放进默认
     /// 测试集：`cargo test --bin openuuyc-vkms -- --ignored --nocapture`
     #[test]
-    #[ignore = "需要本机的 systemd-logind"]
+    #[ignore = "需要本機的 systemd-logind"]
     fn the_current_user_is_matched_against_a_real_logind() {
         // SAFETY: getuid 只是读一个进程属性。
         let uid = unsafe { libc::getuid() };
-        let session = graphical_session(uid).expect("查询 logind 失败");
-        println!("uid {uid} 匹配到的会话：{session:?}");
+        let session = graphical_session(uid).expect("查詢 logind 失敗");
+        println!("uid {uid} 相符到的工作階段：{session:?}");
     }
 }

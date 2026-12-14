@@ -201,7 +201,7 @@ pub(in crate::application::viewer) fn player_title_bar(
         "—"
     };
     let parameters = stats.decoded_resolution.map_or_else(
-        || "等待画面".to_owned(),
+        || "等待畫面".to_owned(),
         |(width, height)| {
             format!(
                 "{width}×{height} · {:.0} FPS · {codec}",
@@ -240,14 +240,14 @@ pub(in crate::application::viewer) fn player_title_bar(
             TitleIcon::Fullscreen
         },
         fullscreen,
-        if fullscreen { "退出全屏" } else { "全屏" },
+        if fullscreen { "結束全螢幕" } else { "全螢幕" },
     )
     .clicked();
     let quality_button = title_icon_button(
         &mut actions,
         TitleIcon::Quality,
         bar.stream_control_ui.open,
-        "画质与串流设置",
+        "畫質與串流設定",
     );
     if quality_button.clicked() {
         bar.stream_control_ui.open = !bar.stream_control_ui.open;
@@ -259,7 +259,7 @@ pub(in crate::application::viewer) fn player_title_bar(
         &mut actions,
         TitleIcon::Plugins,
         *bar.plugin_menu_open,
-        "插件",
+        "外掛程式",
     )
     .clicked()
     {
@@ -276,10 +276,10 @@ pub(in crate::application::viewer) fn player_title_bar(
                     || annotation.supported
                     || bar.stream_control.snapshot().ready
                         && bar.stream_control.remote_upgrade().is_some()),
-            |ui| title_icon_button(ui, TitleIcon::Annotation, annotation.enabled, "批注"),
+            |ui| title_icon_button(ui, TitleIcon::Annotation, annotation.enabled, "標註"),
         )
         .inner
-        .on_disabled_hover_text("当前设备暂不支持批注，或仍在连接中")
+        .on_disabled_hover_text("目前裝置暫時不支援標註，或仍在連線中")
         .clicked();
     action.one_to_one = actions
         .add_enabled_ui(
@@ -289,25 +289,25 @@ pub(in crate::application::viewer) fn player_title_bar(
                     ui,
                     TitleIcon::OneToOne,
                     false,
-                    "1:1 实际像素（固定左上角，空间不足时等比缩小）",
+                    "1:1 實際像素（固定左上角，空間不足時等比縮小）",
                 )
             },
         )
         .inner
-        .on_disabled_hover_text("请先还原窗口")
+        .on_disabled_hover_text("請先還原視窗")
         .clicked();
     let control = bar.stream_control.snapshot();
     let mic = bar.stream_control.microphone().snapshot();
     let mic_hint = if mic.pending {
-        "麦克风：等待远端确认"
+        "麥克風：等待遠端確認"
     } else if let Some(error) = mic.error.as_deref() {
         error
     } else if mic.capturing {
-        "正在将麦克风发送到远端，点击关闭"
+        "正在將麥克風傳送到遠端，按一下關閉"
     } else if mic.enabled {
-        "麦克风已开启，等待远端应用使用，点击关闭"
+        "麥克風已開啟，等待遠端應用程式使用，按一下關閉"
     } else {
-        "将所选麦克风发送到远端（设备可在高级设置中切换）"
+        "將所選麥克風傳送到遠端（裝置可在進階設定中切換）"
     };
 
     // 动作区是从右往左排的，先加的落在右边，所以这里的代码顺序和屏幕上的左右
@@ -315,13 +315,13 @@ pub(in crate::application::viewer) fn player_title_bar(
     // 剪贴板按设备记住开没开，顶栏只是让你不用钻进串流设置的高级页。
     let clip = bar.stream_control.clipboard().snapshot();
     let clip_hint = if !clip.enabled {
-        "同步剪贴板：把本机剪贴板发送到远端，并把远端剪贴板取回本机".to_owned()
+        "同步剪貼簿：把本機剪貼簿傳送到遠端，並把遠端剪貼簿取回本機".to_owned()
     } else if let Some(error) = clip.error.as_deref() {
         error.to_owned()
     } else if clip.active {
-        "剪贴板同步中，点击关闭".to_owned()
+        "剪貼簿同步中，按一下關閉".to_owned()
     } else {
-        control.clipboard_wait.unwrap_or("正在启动剪贴板同步").to_owned()
+        control.clipboard_wait.unwrap_or("正在啟動剪貼簿同步").to_owned()
     };
     if actions
         .add_enabled_ui(
@@ -331,7 +331,7 @@ pub(in crate::application::viewer) fn player_title_bar(
             |ui| title_icon_button(ui, TitleIcon::Clipboard, clip.enabled, &clip_hint),
         )
         .inner
-        .on_disabled_hover_text("请先连接并开启键鼠控制")
+        .on_disabled_hover_text("請先連線並開啟鍵盤與滑鼠控制")
         .clicked()
     {
         crate::ui::controls::clear_notice(actions.ctx(), "clipboard-request-error");
@@ -340,7 +340,7 @@ pub(in crate::application::viewer) fn player_title_bar(
             Err(error) => crate::ui::controls::notice(
                 actions.ctx(),
                 "clipboard-request-error",
-                "剪贴板同步",
+                "剪貼簿同步",
                 crate::ui::controls::DialogIcon::Error,
                 error.to_string(),
             ),
@@ -356,7 +356,7 @@ pub(in crate::application::viewer) fn player_title_bar(
             |ui| title_icon_button(ui, TitleIcon::Microphone, mic.enabled, mic_hint),
         )
         .inner
-        .on_disabled_hover_text("请先连接支持麦克风的 Windows 设备并开启键鼠控制")
+        .on_disabled_hover_text("請先連線支援麥克風的 Windows 裝置並開啟鍵盤與滑鼠控制")
         .clicked()
     {
         crate::ui::controls::clear_notice(actions.ctx(), "microphone-request-error");
@@ -368,7 +368,7 @@ pub(in crate::application::viewer) fn player_title_bar(
             Err(error) => crate::ui::controls::notice(
                 actions.ctx(),
                 "microphone-request-error",
-                "麦克风",
+                "麥克風",
                 crate::ui::controls::DialogIcon::Error,
                 error.to_string(),
             ),
@@ -379,22 +379,22 @@ pub(in crate::application::viewer) fn player_title_bar(
     action.toggle_mouse = actions
         .add_enabled_ui(enabled || control.ready, |ui| {
             let hint = if bar.stream_control.mouse().transport_recovering() {
-                "键鼠控制正在自动恢复；点击取消".into()
+                "鍵盤與滑鼠控制正在自動恢復。按一下取消".into()
             } else if bar.stream_control.mouse().waiting_for_neutral() {
                 format!(
-                    "等待松开全部键鼠；退出控制快捷键：{}",
+                    "等待鬆開全部鍵盤與滑鼠。結束控制快速鍵：{}",
                     crate::application::viewer_shortcuts::label(ViewerShortcut::ReleaseMouse)
                 )
             } else if enabled {
                 format!(
-                    "退出控制（{}）",
+                    "結束控制（{}）",
                     crate::application::viewer_shortcuts::label(ViewerShortcut::ReleaseMouse)
                 )
             } else {
                 if bar.stream_control.mouse().keyboard_supported() {
-                    "开启键鼠控制".into()
+                    "開啟鍵盤與滑鼠控制".into()
                 } else {
-                    "开启鼠标控制（此平台暂未适配键盘）".into()
+                    "開啟滑鼠控制（此平台尚未適配鍵盤）".into()
                 }
             };
 
@@ -414,9 +414,9 @@ pub(in crate::application::viewer) fn player_title_bar(
             bar.window.set_minimized(true);
         }
         action.exit_fullscreen =
-            title_icon_button(&mut controls, TitleIcon::Restore, false, "退出全屏").clicked();
+            title_icon_button(&mut controls, TitleIcon::Restore, false, "結束全螢幕").clicked();
         action.close =
-            title_icon_button(&mut controls, TitleIcon::Close, false, "关闭当前串流窗口").clicked();
+            title_icon_button(&mut controls, TitleIcon::Close, false, "關閉目前串流視窗").clicked();
     } else {
         action.close = window_buttons(&mut controls, bar.window);
     }

@@ -100,7 +100,7 @@ impl Bridge {
             event,
             pcm: bytemuck::Zeroable::zeroed(),
         };
-        ensure!(bridge.state()?.abi == ABI, "虚拟音频驱动接口版本不匹配");
+        ensure!(bridge.state()?.abi == ABI, "虛擬音訊驅動程式介面版本不相符");
         Ok(bridge)
     }
     fn call(
@@ -158,8 +158,8 @@ impl Bridge {
             bytemuck::bytes_of_mut(&mut state),
             500,
         )?;
-        ensure!(bytes == Some(size_of::<State>()), "虚拟音频状态读取不完整");
-        ensure!(state.abi == ABI, "虚拟音频驱动接口版本不匹配");
+        ensure!(bytes == Some(size_of::<State>()), "虛擬音訊狀態讀取不完整");
+        ensure!(state.abi == ABI, "虛擬音訊驅動程式介面版本不相符");
         Ok(state)
     }
     pub fn enable(&mut self, speaker: bool, microphone: bool) -> Result<State> {
@@ -174,7 +174,7 @@ impl Bridge {
                 500
             )?
             .is_some(),
-            "虚拟音频设置超时"
+            "虛擬音訊設定逾時"
         );
         self.state()
     }
@@ -192,7 +192,7 @@ impl Bridge {
             Some(bytes) => {
                 ensure!(
                     bytes == size_of::<State>() && next.abi == ABI,
-                    "虚拟音频通知无效"
+                    "虛擬音訊通知無效"
                 );
                 Ok(Some(next))
             }
@@ -201,7 +201,7 @@ impl Bridge {
     pub fn write(&mut self, state: &State, samples: &[f32]) -> Result<()> {
         ensure!(
             !samples.is_empty() && samples.len() <= FRAMES * 2 && samples.len().is_multiple_of(2),
-            "虚拟麦克风PCM长度无效"
+            "虛擬麥克風PCM長度無效"
         );
         self.pcm.abi = ABI;
         self.pcm.frames = (samples.len() / 2) as u32;
@@ -214,7 +214,7 @@ impl Bridge {
         let input = &bytemuck::bytes_of(&self.pcm)[..16 + samples.len() * 2];
         ensure!(
             Self::call(self.handle.0, self.event.0, 3, input, &mut [], 500)?.is_some(),
-            "虚拟麦克风写入超时"
+            "虛擬麥克風寫入逾時"
         );
         Ok(())
     }

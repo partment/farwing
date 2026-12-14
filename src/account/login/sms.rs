@@ -30,13 +30,13 @@ impl PhoneNumber {
         let country = country.trim().strip_prefix('+').unwrap_or(country.trim());
         let mobile = mobile.trim();
         if country.is_empty() || !country.bytes().all(|b| b.is_ascii_digit()) {
-            bail!("请输入有效区号");
+            bail!("請輸入有效區號");
         }
         if mobile.is_empty() || !mobile.bytes().all(|b| b.is_ascii_digit()) {
-            bail!("请输入手机号，仅限数字");
+            bail!("請輸入手機號碼，僅限數字");
         }
         if country == "86" && mobile.len() != 11 {
-            bail!("请输入11位手机号");
+            bail!("請輸入11位手機號碼");
         }
         Ok(Self {
             country: country.into(),
@@ -47,7 +47,7 @@ impl PhoneNumber {
 
 pub(crate) fn validate_code(code: &str) -> Result<()> {
     if code.len() != 6 || !code.bytes().all(|b| b.is_ascii_digit()) {
-        bail!("请输入6位短信验证码");
+        bail!("請輸入6 位數簡訊驗證碼");
     }
     Ok(())
 }
@@ -62,10 +62,10 @@ pub(crate) struct SmsGate {
 impl SmsGate {
     pub(crate) fn begin_request(&mut self, now: Instant, agreed: bool) -> Result<Instant> {
         if !agreed {
-            bail!("请先阅读并同意用户协议和隐私政策");
+            bail!("請先閱讀並同意使用者條款和隱私權政策");
         }
         if self.resend_at.is_some_and(|at| at > now) {
-            bail!("请等待倒计时结束后重试");
+            bail!("請等待倒計時結束後再試一次");
         }
         self.bound = None;
         let deadline = now + RESEND_INTERVAL;
@@ -82,11 +82,11 @@ impl SmsGate {
         agreed: bool,
     ) -> Result<()> {
         if !agreed {
-            bail!("请先阅读并同意用户协议和隐私政策");
+            bail!("請先閱讀並同意使用者條款和隱私權政策");
         }
         validate_code(code)?;
         if self.bound.as_ref() != Some(phone) {
-            bail!("请先为当前手机号获取验证码");
+            bail!("請先為目前手機號碼取得驗證碼");
         }
         Ok(())
     }
@@ -172,7 +172,7 @@ pub(crate) fn error_message(
             .take(160)
             .collect();
         if message.is_empty() {
-            format!("请求被拒绝（{}）", failure.code)
+            format!("請求被拒絕（{}）", failure.code)
         } else {
             format!("{message}（{}）", failure.code)
         }
@@ -180,10 +180,10 @@ pub(crate) fn error_message(
         .chain()
         .any(|e| e.downcast_ref::<reqwest::Error>().is_some())
     {
-        "网络请求未完成，请稍后重试".into()
+        "網路請求未完成，請稍後再試一次".into()
     } else {
         // In particular, don't echo deserializer errors containing a response
         // token, nor an unexpected credential-store value.
-        "登录请求未完成，请重试或使用扫码登录".into()
+        "登入請求未完成，請再試一次或使用掃描 QR Code 登入".into()
     }
 }

@@ -42,7 +42,7 @@ impl Packet {
         prost::encoding::int64::encode(2, &timestamp, &mut wire);
         // Do not decode/re-encode large FileBlock payloads on the network task.
         wire.extend_from_slice(&self.data);
-        ensure!(wire.len() < WIRE, "文件消息过大");
+        ensure!(wire.len() < WIRE, "檔案訊息過大");
         Ok(wire)
     }
 }
@@ -269,7 +269,7 @@ impl Engine {
             }
         });
         if metrics::requested(bytes)? {
-            ensure!(self.work.len() < 32, "同时进行的文件操作过多");
+            ensure!(self.work.len() < 32, "同時進行的檔案操作過多");
             let bytes = bytes.to_vec();
             let output = self.output.clone();
             let stop = self.stop.child_token();
@@ -316,12 +316,12 @@ impl Engine {
         let initial = matches!(kind, Kind::Start(_));
         if let Some(id) = message.payload.task().map(|x| x.task_id) {
             if let Some(task) = self.tasks.get_mut(&id) {
-                ensure!(!initial, "文件任务编号重复");
+                ensure!(!initial, "檔案工作編號重複");
                 let request_header =
                     matches!(&message.payload, Payload::Request(_)).then_some(message.header);
                 if let Err(error) = task.sender.try_send(message) {
                     task.stop.cancel();
-                    return Err(anyhow::anyhow!("文件任务接收队列已满或关闭：{error}"));
+                    return Err(anyhow::anyhow!("檔案工作接收佇列已滿或關閉：{error}"));
                 }
                 if let Some(header) = request_header {
                     task.header = header;
@@ -352,13 +352,13 @@ impl Engine {
             }
             return Ok(());
         }
-        ensure!(self.work.len() < 32, "同时进行的文件操作过多");
+        ensure!(self.work.len() < 32, "同時進行的檔案操作過多");
         ensure!(
             self.seen_requests.len() < 65536 && self.retired_tasks.len() < 65536,
-            "本次文件会话请求过多，请重新连接"
+            "這次檔案工作階段請求過多，請重新連線"
         );
         if let Some(id) = message.header.assigned() {
-            ensure!(self.seen_requests.insert(id), "文件操作请求重复");
+            ensure!(self.seen_requests.insert(id), "檔案操作請求重複");
         }
         let store = self.store.clone();
         let output = self.output.clone();
@@ -366,14 +366,14 @@ impl Engine {
         let journal = self.journal.clone();
         let download_path = self.download_path.clone();
         if initial {
-            ensure!(self.tasks.len() < 8, "同时传输的文件任务过多");
-            let id = message.payload.task().context("文件任务缺少编号")?.task_id;
+            ensure!(self.tasks.len() < 8, "同時傳輸的檔案工作過多");
+            let id = message.payload.task().context("檔案工作缺少編號")?.task_id;
             // Only an explicit new initialization can reuse a retired peer ID.
             // Completion of the older worker must not remove this new owner.
             self.generation = self
                 .generation
                 .checked_add(1)
-                .context("文件任务代次已用尽")?;
+                .context("檔案工作代次已用盡")?;
             let generation = self.generation;
             self.retired_tasks.remove(&id);
             let (tx, rx) = mpsc::channel(32);
@@ -484,12 +484,12 @@ mod tests {
 
     #[test]
     fn remote_download_path_is_read_from_the_envelope() {
-        let bytes = download_path_message("/home/clansty/Downloads/报告.pdf");
+        let bytes = download_path_message("/home/clansty/Downloads/回報.pdf");
         // 与实机日志里的 `d2 01 <len> 0a <len> ...` 前缀一致。
         assert_eq!(&bytes[..2], &[0xd2, 0x01]);
         assert_eq!(
             download_path(&bytes).unwrap().as_deref(),
-            Some("/home/clansty/Downloads/报告.pdf")
+            Some("/home/clansty/Downloads/回報.pdf")
         );
         assert!(addressed(&bytes).unwrap());
     }

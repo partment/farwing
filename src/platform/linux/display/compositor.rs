@@ -35,7 +35,7 @@ pub(crate) fn ensure_available() -> Result<()> {
 /// [`ensure_available`] 里那句话，诊断页也用它。
 pub(crate) fn unavailable_reason() -> String {
     format!(
-        "当前桌面还不支持创建虚拟显示器（{}），现在只有 niri 能接管新输出",
+        "目前桌面還不支援建立虛擬顯示器（{}），現在只有 niri 能接管新輸出",
         session_kind()
     )
 }
@@ -46,7 +46,7 @@ fn session_kind() -> String {
     let kind = match std::env::var("XDG_SESSION_TYPE").as_deref() {
         Ok("wayland") => "Wayland",
         Ok("x11") => "X11",
-        _ => "图形会话",
+        _ => "圖形工作階段",
     };
     if desktop.is_empty() {
         kind.to_owned()
@@ -68,7 +68,7 @@ pub(crate) fn set_mode(
 ) -> Result<()> {
     ensure!(
         !connector.is_empty() && connector.len() <= 64,
-        "连接器名无效：{connector}"
+        "連接器名無效：{connector}"
     );
     ensure_available()?;
     match custom_hz {
@@ -80,20 +80,20 @@ pub(crate) fn set_mode(
         ]),
         None => niri_msg(&["output", connector, "mode", &format!("{width}x{height}")]),
     }
-    .with_context(|| format!("无法把 {connector} 切到 {width}x{height}"))
+    .with_context(|| format!("無法把 {connector} 切到 {width}x{height}"))
 }
 
 /// 让合成器以指定分辨率接管 `connector`。
 pub(crate) fn adopt(connector: &str, width: u32, height: u32, hz: u32) -> Result<()> {
     ensure!(
         !connector.is_empty() && connector.len() <= 64,
-        "连接器名无效：{connector}"
+        "連接器名無效：{connector}"
     );
     // 建屏之前已经确认过合成器能接管（见 [`ensure_available`]），走到这里还没有接口，
     // 只可能是它在接管之前退出了。
     ensure!(
         available(),
-        "合成器在接管虚拟屏之前退出了，这块屏只能用 VKMS 自己的默认模式"
+        "合成器在接管虛擬螢幕之前結束了，這個螢幕只能用 VKMS 自己的預設模式"
     );
     niri(connector, width, height, hz)
 }
@@ -106,20 +106,20 @@ fn niri(connector: &str, width: u32, height: u32, hz: u32) -> Result<()> {
         match niri_msg(&["output", connector, "custom-mode", &mode]) {
             Ok(()) => break,
             Err(error) if Instant::now() < deadline => {
-                tracing::debug!(%error, connector, "虚拟输出尚未被合成器接管，重试");
+                tracing::debug!(%error, connector, "虛擬輸出尚未被合成器接管，再試一次");
                 std::thread::sleep(Duration::from_millis(100));
             }
             Err(error) => {
-                return Err(error).with_context(|| format!("无法把 {connector} 设成 {mode}"));
+                return Err(error).with_context(|| format!("無法把 {connector} 設成 {mode}"));
             }
         }
     }
     // 缩放固定 1：主控按像素发绝对坐标，逻辑尺寸必须和物理尺寸一样，否则指针会偏。
     // 拿不到就算了，niri 对陌生输出本来就默认 1。
     if let Err(error) = niri_msg(&["output", connector, "scale", "1"]) {
-        tracing::warn!(%error, connector, "虚拟输出的缩放没能固定成 1");
+        tracing::warn!(%error, connector, "虛擬輸出的縮放沒能固定成 1");
     }
-    tracing::info!(connector, mode, "虚拟显示器已被合成器接管");
+    tracing::info!(connector, mode, "虛擬顯示器已被合成器接管");
     Ok(())
 }
 
@@ -132,7 +132,7 @@ fn niri_msg(args: &[&str]) -> Result<()> {
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()
-        .with_context(|| format!("无法运行 {program}"))?;
+        .with_context(|| format!("無法執行 {program}"))?;
     let deadline = Instant::now() + TIMEOUT;
     loop {
         match child.try_wait()? {
@@ -144,7 +144,7 @@ fn niri_msg(args: &[&str]) -> Result<()> {
                 }
                 ensure!(
                     status.success(),
-                    "{program} msg {} 失败：{}",
+                    "{program} msg {} 失敗：{}",
                     args.join(" "),
                     stderr.trim()
                 );
@@ -154,7 +154,7 @@ fn niri_msg(args: &[&str]) -> Result<()> {
             None => {
                 let _ = child.kill();
                 let _ = child.wait();
-                bail!("{program} msg {} 超时", args.join(" "));
+                bail!("{program} msg {} 逾時", args.join(" "));
             }
         }
     }

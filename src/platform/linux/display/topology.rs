@@ -23,7 +23,7 @@ use x11rb::rust_connection::RustConnection;
 pub(crate) struct ModeTestRejected;
 impl std::fmt::Display for ModeTestRejected {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str("显示器拒绝该模式")
+        f.write_str("顯示器拒絕該模式")
     }
 }
 impl std::error::Error for ModeTestRejected {}
@@ -163,15 +163,15 @@ pub(crate) struct Topology {
 }
 
 fn connect() -> Result<(RustConnection, Window)> {
-    let (connection, screen) = x11rb::connect(None).context("连接 X11 显示失败")?;
+    let (connection, screen) = x11rb::connect(None).context("連線 X11 顯示失敗")?;
     let root = connection.setup().roots[screen].root;
     let version = connection
         .randr_query_version(1, 5)?
         .reply()
-        .context("X 服务器不支持 RandR")?;
+        .context("X 伺服器不支援 RandR")?;
     ensure!(
         (version.major_version, version.minor_version) >= (1, 3),
-        "X 服务器的 RandR 版本过旧"
+        "X 伺服器的 RandR 版本過舊"
     );
     Ok((connection, root))
 }
@@ -222,7 +222,7 @@ impl Topology {
         let resources = connection
             .randr_get_screen_resources_current(root)?
             .reply()
-            .context("读取 RandR 资源失败")?;
+            .context("讀取 RandR 資源失敗")?;
         let primary = connection
             .randr_get_output_primary(root)?
             .reply()
@@ -232,7 +232,7 @@ impl Topology {
             let info = connection
                 .randr_get_output_info(id, resources.config_timestamp)?
                 .reply()
-                .context("读取显示输出失败")?;
+                .context("讀取顯示輸出失敗")?;
             let crtc = if info.crtc == 0 {
                 None
             } else {
@@ -240,7 +240,7 @@ impl Topology {
                     connection
                         .randr_get_crtc_info(info.crtc, resources.config_timestamp)?
                         .reply()
-                        .context("读取显示控制器失败")?,
+                        .context("讀取顯示控制器失敗")?,
                 )
             };
             outputs.push(Output {
@@ -275,7 +275,7 @@ impl Topology {
             let Some(crtc) = output.active() else {
                 continue;
             };
-            let mode = self.mode(crtc.mode).context("活动显示输出缺少模式")?;
+            let mode = self.mode(crtc.mode).context("活動顯示輸出缺少模式")?;
             let (refresh_numerator, refresh_denominator) = refresh(mode);
             result.targets.push(SavedTarget {
                 identity: output.identity(),
@@ -382,7 +382,7 @@ impl SavedTopology {
     pub(crate) fn apply(&self) -> Result<Vec<String>> {
         ensure!(
             !self.targets.is_empty() && self.targets.len() <= 64,
-            "无效的目标显示布局"
+            "無效的目標顯示設定"
         );
         let current = Topology::query(false)?;
         let mut missing = Vec::new();
@@ -396,7 +396,7 @@ impl SavedTopology {
                 missing.push(saved.identity.clone());
                 continue;
             };
-            let rotation = Rotation::from(u16::try_from(saved.rotation).context("无效旋转")?);
+            let rotation = Rotation::from(u16::try_from(saved.rotation).context("無效旋轉")?);
             let (width, height) = if sideways(rotation) {
                 (saved.height, saved.width)
             } else {
@@ -418,7 +418,7 @@ impl SavedTopology {
                     };
                     rate(a).total_cmp(&rate(b))
                 })
-                .with_context(|| format!("{} 不支持 {width}x{height}", output.name))?;
+                .with_context(|| format!("{} 不支援 {width}x{height}", output.name))?;
             let crtc = match output.info.crtc {
                 0 => current
                     .crtcs
@@ -429,25 +429,25 @@ impl SavedTopology {
                             && !current.outputs.iter().any(|o| o.info.crtc == *crtc)
                             && !plan.iter().any(|(used, _)| used == crtc)
                     })
-                    .with_context(|| format!("没有可驱动 {} 的显示控制器", output.name))?,
+                    .with_context(|| format!("沒有可驅動程式 {} 的顯示控制器", output.name))?,
                 crtc => crtc,
             };
             ensure!(
                 !plan.iter().any(|(used, _)| *used == crtc),
-                "两个显示输出共用同一显示控制器"
+                "兩個顯示輸出共用同一顯示控制器"
             );
             plan.push((
                 crtc,
                 Config {
-                    x: i16::try_from(saved.left).context("显示位置超出 X11 范围")?,
-                    y: i16::try_from(saved.top).context("显示位置超出 X11 范围")?,
+                    x: i16::try_from(saved.left).context("顯示位置超出 X11 範圍")?,
+                    y: i16::try_from(saved.top).context("顯示位置超出 X11 範圍")?,
                     mode: mode.id,
                     rotation,
                     outputs: vec![output.id],
                 },
             ));
         }
-        ensure!(!plan.is_empty(), "目标显示布局中的显示器都已断开");
+        ensure!(!plan.is_empty(), "目標顯示設定中的顯示器都已中斷連線");
         current.commit(&plan)?;
         Ok(missing)
     }
@@ -458,7 +458,7 @@ impl Topology {
     /// switched off. The root window is resized around the result.
     fn commit(&self, plan: &[(randr::Crtc, Config)]) -> Result<()> {
         let size = |config: &Config| -> Result<(i32, i32)> {
-            let mode = self.mode(config.mode).context("显示模式已失效")?;
+            let mode = self.mode(config.mode).context("顯示模式已失效")?;
             let (width, height) = (i32::from(mode.width), i32::from(mode.height));
             Ok(if sideways(config.rotation) {
                 (height, width)
@@ -480,7 +480,7 @@ impl Topology {
         ensure!(
             (i32::from(range.min_width)..=i32::from(range.max_width)).contains(&right)
                 && (i32::from(range.min_height)..=i32::from(range.max_height)).contains(&bottom),
-            "显示布局超出 X 服务器支持的桌面尺寸"
+            "顯示設定超出 X 伺服器支援的桌面尺寸"
         );
         let geometry = self.connection.get_geometry(self.root)?.reply()?;
         let screen = self
@@ -489,7 +489,7 @@ impl Topology {
             .roots
             .iter()
             .find(|screen| screen.root == self.root)
-            .context("X 屏幕已失效")?;
+            .context("X 螢幕已失效")?;
         // Keep the reported physical DPI where the new size puts it.
         let millimetres = |pixels: i32, old_pixels: u16, old_mm: u16| -> u32 {
             if old_pixels == 0 || old_mm == 0 {
@@ -528,9 +528,9 @@ impl Topology {
                 )?,
             }
             .reply()
-            .context("设置显示控制器失败")?;
+            .context("設定顯示控制器失敗")?;
             if reply.status != randr::SetConfig::SUCCESS {
-                bail!("X 服务器拒绝显示配置：{:?}", reply.status);
+                bail!("X 伺服器拒絕顯示設定：{:?}", reply.status);
             }
             Ok(())
         };
@@ -566,7 +566,7 @@ impl Topology {
                     millimetres(bottom, geometry.height, screen.height_in_millimeters),
                 )?
                 .check()
-                .context("调整桌面尺寸失败")?;
+                .context("調整桌面尺寸失敗")?;
             for (crtc, config) in plan {
                 let unchanged = current(*crtc).is_some_and(|active| {
                     (config.x, config.y, config.mode, config.rotation)
@@ -591,10 +591,10 @@ impl Target {
             .targets()?
             .into_iter()
             .find(|t| t.identity == self.identity && t.available)
-            .context("目标显示器已断开")
+            .context("目標顯示器已中斷連線")
     }
     pub(crate) fn set_dpi(&self, _requested: u32, _active: impl Fn() -> bool) -> Result<()> {
-        bail!("X11 不支持按显示器调整缩放")
+        bail!("X11 不支援按顯示器調整縮放")
     }
     pub(crate) fn set_resolution(
         &self,
@@ -603,7 +603,7 @@ impl Target {
         active: impl Fn() -> bool,
     ) -> Result<()> {
         let target = self.revalidate()?;
-        ensure!(target.active, "目标显示器未启用");
+        ensure!(target.active, "目標顯示器未啟用");
         // Xwayland presents RandR as a shim over the Wayland compositor, which
         // owns the real modes; switching one there always fails with BadMatch
         // and can leave CRTCs switched off. Treat the mode as refused so the
@@ -617,14 +617,14 @@ impl Target {
                 .modes
                 .iter()
                 .any(|m| m.width == width && m.height == height),
-            "不支持的物理分辨率"
+            "不支援的實體解析度"
         );
         let mut layout = Topology::query(true)?.snapshot()?;
         let index = layout
             .targets
             .iter()
             .position(|t| t.identity == self.identity)
-            .context("目标显示器未启用")?;
+            .context("目標顯示器未啟用")?;
         let old = layout.targets[index].clone();
         if (old.width, old.height) == (width, height) {
             return Ok(());
@@ -649,9 +649,9 @@ impl Target {
         layout.targets[index].width = width;
         layout.targets[index].height = height;
         // Apply once; an ambiguous failure is never automatically replayed.
-        ensure!(active(), "显示操作已取消");
+        ensure!(active(), "顯示操作已取消");
         let missing = layout.apply()?;
-        ensure!(missing.is_empty(), "显示器在切换分辨率时断开");
+        ensure!(missing.is_empty(), "顯示器在切換解析度時中斷連線");
         Ok(())
     }
 }

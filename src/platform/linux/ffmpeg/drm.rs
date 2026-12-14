@@ -22,7 +22,7 @@ const EAGAIN: i32 = -ff::EAGAIN;
 const EOF: i32 = -0x2046_4f45;
 
 fn check(code: i32, what: &str) -> Result<()> {
-    ensure!(code >= 0, "{what}失败（libavcodec {code}）");
+    ensure!(code >= 0, "{what}失敗（libavcodec {code}）");
     Ok(())
 }
 
@@ -79,23 +79,23 @@ impl Scaler {
                     ptr::null_mut(),
                     0,
                 ),
-                "打开 DRM 设备",
+                "開啟 DRM 裝置",
             )?;
             let drm_frames = ff::av_hwframe_ctx_alloc(device);
-            ensure!(!drm_frames.is_null(), "分配 DRM 帧上下文失败");
+            ensure!(!drm_frames.is_null(), "設定 DRM 影格上下文失敗");
             {
                 let context = (*drm_frames).data as *mut ff::AVHWFramesContext;
                 (*context).format = ff::AVPixelFormat::AV_PIX_FMT_DRM_PRIME;
                 (*context).sw_format =
-                    software_format(format).context("合成器报的这个像素格式没有对应的软件格式")?;
+                    software_format(format).context("合成器報的這個像素格式沒有對應的軟體格式")?;
                 (*context).width = source_size.0 as i32;
                 (*context).height = source_size.1 as i32;
                 (*context).initial_pool_size = 0;
             }
-            check(ff::av_hwframe_ctx_init(drm_frames), "初始化 DRM 帧上下文")?;
+            check(ff::av_hwframe_ctx_init(drm_frames), "初始化 DRM 影格上下文")?;
 
             let graph = ff::avfilter_graph_alloc();
-            ensure!(!graph.is_null(), "分配滤镜图失败");
+            ensure!(!graph.is_null(), "設定濾鏡圖失敗");
             // 输入必须「先设参数、后初始化」：buffer 的 init 会检查硬件格式有没有
             // 配套的 hw_frames_ctx，而 avfilter_graph_create_filter 是边建边 init 的，
             // 那样这个检查永远过不去。
@@ -104,9 +104,9 @@ impl Scaler {
                 ff::avfilter_get_by_name(c"buffer".as_ptr()),
                 c"in".as_ptr(),
             );
-            ensure!(!source.is_null(), "建立输入失败");
+            ensure!(!source.is_null(), "建立輸入失敗");
             let parameters = ff::av_buffersrc_parameters_alloc();
-            ensure!(!parameters.is_null(), "分配输入参数失败");
+            ensure!(!parameters.is_null(), "設定輸入參數失敗");
             (*parameters).format = ff::AVPixelFormat::AV_PIX_FMT_DRM_PRIME as i32;
             (*parameters).width = source_size.0 as i32;
             (*parameters).height = source_size.1 as i32;
@@ -116,12 +116,12 @@ impl Scaler {
             (*parameters).hw_frames_ctx = ff::av_buffer_ref(drm_frames);
             check(
                 ff::av_buffersrc_parameters_set(source, parameters),
-                "设置输入参数",
+                "設定輸入參數",
             )?;
             ff::av_free(parameters.cast());
             check(
                 ff::avfilter_init_str(source, ptr::null()),
-                "初始化输入",
+                "初始化輸入",
             )?;
 
             let mut map = ptr::null_mut();
@@ -135,7 +135,7 @@ impl Scaler {
                     ptr::null_mut(),
                     graph,
                 ),
-                "建立硬件映射",
+                "建立硬體對應",
             )?;
             // VPP 上先摆正再缩放：转的是原始画布，缩放的输入已经是这块屏看到的
             // 那张画面，于是 `target_size` 可以直接按显示尺寸来算。
@@ -159,7 +159,7 @@ impl Scaler {
                         ptr::null_mut(),
                         graph,
                     ),
-                    "建立旋转",
+                    "建立旋轉",
                 )?;
             }
             let mut scale = ptr::null_mut();
@@ -176,7 +176,7 @@ impl Scaler {
                     ptr::null_mut(),
                     graph,
                 ),
-                "建立缩放",
+                "建立縮放",
             )?;
             let mut sink = ptr::null_mut();
             check(
@@ -188,19 +188,19 @@ impl Scaler {
                     ptr::null_mut(),
                     graph,
                 ),
-                "建立输出",
+                "建立輸出",
             )?;
-            check(ff::avfilter_link(source, 0, map, 0), "连接输入与映射")?;
+            check(ff::avfilter_link(source, 0, map, 0), "連線輸入與對應")?;
             if rotated {
-                check(ff::avfilter_link(map, 0, rotate, 0), "连接映射与旋转")?;
-                check(ff::avfilter_link(rotate, 0, scale, 0), "连接旋转与缩放")?;
+                check(ff::avfilter_link(map, 0, rotate, 0), "連線對應與旋轉")?;
+                check(ff::avfilter_link(rotate, 0, scale, 0), "連線旋轉與縮放")?;
             } else {
-                check(ff::avfilter_link(map, 0, scale, 0), "连接映射与缩放")?;
+                check(ff::avfilter_link(map, 0, scale, 0), "連線對應與縮放")?;
             }
-            check(ff::avfilter_link(scale, 0, sink, 0), "连接缩放与输出")?;
-            check(ff::avfilter_graph_config(graph, ptr::null_mut()), "配置滤镜图")?;
+            check(ff::avfilter_link(scale, 0, sink, 0), "連線縮放與輸出")?;
+            check(ff::avfilter_graph_config(graph, ptr::null_mut()), "設定濾鏡圖")?;
             let frames = ff::av_buffersink_get_hw_frames_ctx(sink);
-            ensure!(!frames.is_null(), "buffersink 没有给出硬件帧上下文");
+            ensure!(!frames.is_null(), "buffersink 沒有給出硬體影格上下文");
 
             let frame_buffer = ff::av_frame_alloc();
             (*frame_buffer).format = ff::AVPixelFormat::AV_PIX_FMT_DRM_PRIME as i32;
@@ -240,7 +240,7 @@ impl Scaler {
                     frame.stride,
                     self.format
                 ),
-            "换上来的是另一块形状不同的缓冲"
+            "換上來的是另一塊形狀不同的緩衝"
         );
         // Safe because every pointer below belongs to this scaler and stays
         // valid until it is dropped.
@@ -250,7 +250,7 @@ impl Scaler {
             ff::av_buffer_unref(&mut (*self.frame).buf[0]);
             let descriptor = ff::av_mallocz(size_of::<ff::AVDRMFrameDescriptor>())
                 as *mut ff::AVDRMFrameDescriptor;
-            ensure!(!descriptor.is_null(), "分配帧描述符失败");
+            ensure!(!descriptor.is_null(), "設定影格描述元失敗");
             (*descriptor).nb_objects = 1;
             (*descriptor).objects[0].fd = frame.fd.as_raw_fd();
             (*descriptor).objects[0].size = frame.stride as usize * frame.height as usize;
@@ -291,13 +291,13 @@ impl Scaler {
             ff::av_frame_unref(self.output);
             let result = ff::av_buffersink_get_frame(self.sink, self.output);
             if result == EAGAIN || result == EOF {
-                bail!("滤镜图没有给出画面（{result}）");
+                bail!("濾鏡圖沒有給出畫面（{result}）");
             }
-            check(result, "取出缩放结果")?;
+            check(result, "取出縮放結果")?;
             ensure!(
                 (*self.output).width == self.target_size.0 as i32
                     && (*self.output).height == self.target_size.1 as i32,
-                "缩放结果的尺寸不对"
+                "縮放結果的尺寸不對"
             );
             Ok(self.output)
         }
@@ -369,8 +369,8 @@ mod tests {
         let source = (5120u32, 2160u32);
         let target = (3840u32, 1620u32);
         let buffer =
-            Buffer::allocate_format(source.0, source.1, 0x3432_5258).expect("分配显存缓冲失败");
-        buffer.write_pattern(&pattern(source)).expect("写入图案失败");
+            Buffer::allocate_format(source.0, source.1, 0x3432_5258).expect("設定顯示記憶體緩衝失敗");
+        buffer.write_pattern(&pattern(source)).expect("寫入圖案失敗");
         let node = card_path().unwrap();
         let frame = Frame {
             fd: buffer.prime.as_fd(),
@@ -379,7 +379,7 @@ mod tests {
             stride: buffer.stride,
             format: buffer.format,
         };
-        let mut scaler = Scaler::new(&node, &frame, Rotation::None, target).expect("建立零拷贝链路失败");
+        let mut scaler = Scaler::new(&node, &frame, Rotation::None, target).expect("建立零複製連線失敗");
         let format = Format {
             codec: Codec::H264,
             chroma: 1,
@@ -397,15 +397,15 @@ mod tests {
         };
         let mut encoder =
             super::super::Encoder::with_frames(scaler.frames(), target, format, rate)
-                .expect("用滤镜图的帧上下文建编码器失败");
+                .expect("用濾鏡圖的影格上下文建編碼器失敗");
         let started = std::time::Instant::now();
         let mut stream = Vec::new();
         let mut sizes = Vec::new();
         for index in 0..90i64 {
-            let scaled = scaler.scale(&frame, index * 333_333).expect("缩放失败");
+            let scaled = scaler.scale(&frame, index * 333_333).expect("縮放失敗");
             let encoded = encoder
                 .encode_hardware(scaled, index * 333_333, index == 0)
-                .expect("编码失败");
+                .expect("編碼失敗");
             for output in &encoded {
                 stream.extend_from_slice(&output.data);
                 sizes.push((output.data.len(), output.keyframe));
@@ -413,11 +413,11 @@ mod tests {
         }
         let elapsed = started.elapsed();
         println!(
-            "90 帧（采集之外的一切：导入 + 缩放 + 转 NV12 + 编码）耗时 {elapsed:?} = {:.2} ms/帧",
+            "90 影格（擷取之外的一切：匯入 + 縮放 + 轉 NV12 + 編碼）耗時 {elapsed:?} = {:.2} ms/影格",
             elapsed.as_secs_f64() * 1000.0 / 90.0
         );
-        println!("前 6 帧 {:?}", &sizes[..sizes.len().min(6)]);
-        println!("码流 {} 字节", stream.len());
+        println!("前 6 影格 {:?}", &sizes[..sizes.len().min(6)]);
+        println!("位元流 {} 位元組", stream.len());
         std::fs::write("/tmp/openuuyc-zerocopy.h264", &stream).unwrap();
     }
 
@@ -467,10 +467,10 @@ mod tests {
                 (*software).format = ff::AVPixelFormat::AV_PIX_FMT_NV12 as i32;
                 (*software).width = target.0 as i32;
                 (*software).height = target.1 as i32;
-                check(ff::av_frame_get_buffer(software, 0), "分配对照帧").unwrap();
+                check(ff::av_frame_get_buffer(software, 0), "設定對照影格").unwrap();
                 check(
                     ff::av_hwframe_transfer_data(software, scaled, 0),
-                    "下载缩放结果",
+                    "下載縮放結果",
                 )
                 .unwrap();
                 let stride = (*software).linesize[0] as usize;
@@ -489,14 +489,14 @@ mod tests {
                 }
                 ff::av_frame_free(&mut { software });
             }
-            println!("{rotation:?} 四个象限（左上/右上/左下/右下）的亮度 {sampled:?}");
+            println!("{rotation:?} 四個象限（左上/右上/左下/右下）的亮度 {sampled:?}");
             let mut ranked: Vec<usize> = (0..4).collect();
             ranked.sort_by_key(|index| sampled[*index]);
             let mut expected: Vec<usize> = (0..4).collect();
             expected.sort_by_key(|index| values[order[*index]][0]);
             assert_eq!(
                 ranked, expected,
-                "{rotation:?} 的象限位置不对：画面转错了方向"
+                "{rotation:?} 的象限位置不對：畫面轉錯了方向"
             );
         }
     }
@@ -510,7 +510,7 @@ mod tests {
         let source = (5120u32, 2160u32);
         let target = (3840u32, 1620u32);
         let buffer = Buffer::allocate_format(source.0, source.1, 0x3432_5258)
-            .expect("分配显存缓冲失败");
+            .expect("設定顯示記憶體緩衝失敗");
         // 确定图案：平坦底子 + 移动的方块 + 渐变，与别处的探针一致。
         let mut pattern = vec![0u8; source.0 as usize * source.1 as usize * 4];
         for (index, pixel) in pattern.chunks_exact_mut(4).enumerate() {
@@ -522,7 +522,7 @@ mod tests {
             };
             pixel.copy_from_slice(&[value, value.wrapping_add(20), value.wrapping_add(40), 255]);
         }
-        buffer.write_pattern(&pattern).expect("写入图案失败");
+        buffer.write_pattern(&pattern).expect("寫入圖案失敗");
 
         let node = card_path().unwrap();
         let frame = Frame {
@@ -532,8 +532,8 @@ mod tests {
             stride: buffer.stride,
             format: buffer.format,
         };
-        let mut scaler = Scaler::new(&node, &frame, Rotation::None, target).expect("建立零拷贝链路失败");
-        println!("滤镜图建立成功，输出帧上下文 {:?}", scaler.frames());
+        let mut scaler = Scaler::new(&node, &frame, Rotation::None, target).expect("建立零複製連線失敗");
+        println!("濾鏡圖建立成功，輸出影格上下文 {:?}", scaler.frames());
 
         let started = std::time::Instant::now();
         let mut luma = Vec::new();
@@ -551,7 +551,7 @@ mod tests {
                 (*software).format = ff::AVPixelFormat::AV_PIX_FMT_NV12 as i32;
                 (*software).width = target.0 as i32;
                 (*software).height = target.1 as i32;
-                check(ff::av_frame_get_buffer(software, 0), "分配对照帧").unwrap();
+                check(ff::av_frame_get_buffer(software, 0), "設定對照影格").unwrap();
                 match ff::av_hwframe_transfer_data(software, scaled, 0) {
                     0 => {
                         let stride = (*software).linesize[0] as usize;
@@ -563,18 +563,18 @@ mod tests {
                             }
                         }
                     }
-                    code => println!("下载失败 {code}"),
+                    code => println!("下載失敗 {code}"),
                 }
                 ff::av_frame_free(&mut { software });
             }
             frames += 1;
         }
-        println!("{frames} 帧（含每帧下载），耗时 {:?}", started.elapsed());
+        println!("{frames} 影格（含每影格下載），耗時 {:?}", started.elapsed());
 
         // CPU 那条路：同一份图案，先缩放再转 NV12。
         let started = std::time::Instant::now();
         let scaled_cpu = crate::platform::linux::capture::scale_for_probe(&pattern, source, target);
-        println!("CPU 缩放一次 {:?}", started.elapsed());
+        println!("CPU 縮放一次 {:?}", started.elapsed());
         let (width, height) = (target.0 as usize, target.1 as usize);
         let mut plane = vec![0u8; width * height * 3 / 2];
         let (y, uv) = plane.split_at_mut(width * height);
@@ -610,7 +610,7 @@ mod tests {
             .map(|(a, b)| f64::from(a.abs_diff(*b)).powi(2))
             .sum();
         println!(
-            "与 CPU 那条路（同内容、不同缩放核）的 Y 平面 RMSE：{:.2}",
+            "與 CPU 那條路（同內容、不同縮放核）的 Y 平面 RMSE：{:.2}",
             (squared / count as f64).sqrt()
         );
         std::fs::write("/tmp/openuuyc-zerocopy-luma.raw", &luma).unwrap();
@@ -634,7 +634,7 @@ mod tests {
         let source = (5120u32, 2160u32);
         let target = (3840u32, 1620u32);
         let buffer =
-            Buffer::allocate_format(source.0, source.1, 0x3432_5258).expect("分配显存缓冲失败");
+            Buffer::allocate_format(source.0, source.1, 0x3432_5258).expect("設定顯示記憶體緩衝失敗");
         // 有点内容的图案：编码器真出码流，不是一屏纯色。
         let mut pattern = vec![0u8; source.0 as usize * source.1 as usize * 4];
         for (index, pixel) in pattern.chunks_exact_mut(4).enumerate() {
@@ -642,7 +642,7 @@ mod tests {
             let value = ((x / 7) ^ (y / 5)) as u8;
             pixel.copy_from_slice(&[value, value.wrapping_add(37), value.wrapping_add(91), 255]);
         }
-        buffer.write_pattern(&pattern).expect("写入图案失败");
+        buffer.write_pattern(&pattern).expect("寫入圖案失敗");
 
         let frame = Frame {
             fd: buffer.prime.as_fd(),
@@ -653,7 +653,7 @@ mod tests {
         };
         let node = card_path().unwrap();
         let mut scaler =
-            Scaler::new(&node, &frame, Rotation::None, target).expect("建立零拷贝链路失败");
+            Scaler::new(&node, &frame, Rotation::None, target).expect("建立零複製連線失敗");
         let rate = Rate {
             target: 24_000_000,
             peak: 24_000_000,
@@ -688,7 +688,7 @@ mod tests {
                     .unwrap();
             }
             // 真的漏起来是每秒几百 MB，别等它把机器拖垮。
-            assert!(vram_mb() < start + 600, "显存涨过头了，停下来");
+            assert!(vram_mb() < start + 600, "顯示記憶體漲過頭了，停下來");
         };
         for round in 0..10 {
             run(round, &mut scaler, &mut encoder);
@@ -699,14 +699,14 @@ mod tests {
         }
         let after = vram_mb();
         println!(
-            "{}：跑 10 帧安定到 {settled} MB，再跑 50 帧到 {after} MB（共涨 {} MB）",
-            if encoding { "缩放+编码" } else { "只缩放  " },
+            "{}：跑 10 影格安定到 {settled} MB，再跑 50 影格到 {after} MB（共漲 {} MB）",
+            if encoding { "縮放+編碼" } else { "只縮放  " },
             after as i64 - settled as i64,
         );
         // 60 帧里漏 20 MB/帧就是 1 GB，阈值 32 MB 足够灵敏也不会误报。
         assert!(
             after < settled + 32,
-            "50 帧里显存涨了 {} MB，又在漏",
+            "50 影格裡顯示記憶體漲了 {} MB，又在漏",
             after - settled
         );
     }

@@ -50,7 +50,7 @@ impl Sampler {
                     self.image = Some(image);
                     self.handle = pointer.handle;
                 }
-                Err(error) => tracing::debug!(%error, "读取光标形状失败"),
+                Err(error) => tracing::debug!(%error, "讀取游標形狀失敗"),
             }
         }
         Ok(Snapshot {
@@ -76,7 +76,7 @@ impl Sampler {
             shape.height,
             image::ExtendedColorType::Rgba8,
         )?;
-        ensure!(png.len() <= 4 * 1024 * 1024, "光标图片过大");
+        ensure!(png.len() <= 4 * 1024 * 1024, "游標圖片過大");
         Ok(Image {
             width: shape.width,
             height: shape.height,
@@ -148,7 +148,7 @@ impl Drop for Dib {
 impl Dib {
     fn draw(icon: HICON, width: u32, height: u32, background: u8) -> Result<Vec<u8>> {
         let dc = unsafe { CreateCompatibleDC(None) };
-        ensure!(!dc.0.is_null(), "无法创建光标绘图上下文");
+        ensure!(!dc.0.is_null(), "無法建立游標繪圖上下文");
         let mut dib = Self {
             dc,
             bitmap: HBITMAP::default(),
@@ -172,11 +172,11 @@ impl Dib {
             let mut bits = std::ptr::null_mut();
             dib.bitmap = CreateDIBSection(Some(dc), &info, DIB_RGB_COLORS, &mut bits, None, 0)?;
             dib.bits = bits.cast();
-            ensure!(!dib.bits.is_null(), "光标位图内存不可用");
+            ensure!(!dib.bits.is_null(), "游標點陣圖記憶體不可用");
             dib.old = SelectObject(dc, dib.bitmap.into());
             ensure!(
                 !dib.old.0.is_null() && dib.old.0 as isize != -1,
-                "无法选择光标位图"
+                "無法選擇游標點陣圖"
             );
             let pixels = std::slice::from_raw_parts_mut(dib.bits, dib.len);
             for pixel in pixels.chunks_exact_mut(4) {
@@ -193,7 +193,7 @@ impl Dib {
                 None,
                 DI_NORMAL,
             )?;
-            ensure!(GdiFlush().as_bool(), "光标绘制未完成");
+            ensure!(GdiFlush().as_bool(), "游標繪製未完成");
             Ok(std::slice::from_raw_parts(dib.bits, dib.len).to_vec())
         }
     }
@@ -217,7 +217,7 @@ pub(crate) fn shape(handle: usize) -> Result<Shape> {
                 Some((&mut size as *mut BITMAP).cast()),
             )
         } > 0,
-        "无法读取光标尺寸"
+        "無法讀取游標尺寸"
     );
     let height = if info.0.hbmColor.0.is_null() {
         size.bmHeight / 2
@@ -226,12 +226,12 @@ pub(crate) fn shape(handle: usize) -> Result<Shape> {
     };
     ensure!(
         (1..=2048).contains(&size.bmWidth) && (1..=2048).contains(&height),
-        "无效光标尺寸"
+        "無效游標尺寸"
     );
     let (width, height) = (size.bmWidth as u32, height as u32);
     ensure!(
         info.0.xHotspot < width && info.0.yHotspot < height,
-        "无效光标热点"
+        "無效游標熱點"
     );
     let black = Dib::draw(icon.0, width, height, 0)?;
     let white = Dib::draw(icon.0, width, height, 255)?;

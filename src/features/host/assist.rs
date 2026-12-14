@@ -27,9 +27,9 @@ impl Mode {
     ];
     pub fn label(self) -> &'static str {
         match self {
-            Self::Password => "密码验证",
-            Self::Confirmation => "本机确认",
-            Self::PasswordConfirmation => "密码验证并经本机确认",
+            Self::Password => "密碼驗證",
+            Self::Confirmation => "本機確認",
+            Self::PasswordConfirmation => "密碼驗證並經本機確認",
         }
     }
     pub fn wire(self) -> &'static str {
@@ -59,9 +59,9 @@ impl Passwords {
     pub const ALL: [Self; 3] = [Self::Random, Self::Custom, Self::Both];
     pub fn label(self) -> &'static str {
         match self {
-            Self::Random => "随机验证码",
-            Self::Custom => "自定义密码",
-            Self::Both => "两者均可",
+            Self::Random => "隨機驗證碼",
+            Self::Custom => "自訂密碼",
+            Self::Both => "兩者均可",
         }
     }
     pub fn random(self) -> bool {
@@ -94,20 +94,20 @@ impl Settings {
             self.code.is_empty()
                 || ((6..=32).contains(&self.code.len())
                     && self.code.bytes().all(|b| b.is_ascii_alphanumeric())),
-            "验证码须为6至32位字母或数字"
+            "驗證碼須為6至32位字母或數字"
         );
         ensure!(
             self.custom_code.is_empty() || Self::valid_custom_code(&self.custom_code),
-            "自定义密码须为8至16位字母和数字，且同时包含两者"
+            "自訂密碼須為8至16位字母和數字，且同時包含兩者"
         );
         if self.enabled && self.mode.needs_password() {
             ensure!(
                 !self.passwords.random() || !self.code.is_empty(),
-                "请先生成验证码"
+                "請先產生驗證碼"
             );
             ensure!(
                 !self.passwords.custom() || !self.custom_code.is_empty(),
-                "请先设置自定义密码"
+                "請先設定自訂密碼"
             );
         }
         Ok(())
@@ -232,17 +232,17 @@ impl State {
     fn enqueue(&self, event: Push, room: Option<CancellationToken>) -> Result<()> {
         ensure!(
             room.as_ref().is_none_or(|room| !room.is_cancelled()),
-            "协助请求已结束"
+            "協助請求已結束"
         );
         self.requests
             .as_ref()
-            .context("协助后台未就绪")?
+            .context("協助背景尚未準備好")?
             .try_send(Queued {
                 event,
                 revision: self.revision,
                 room,
             })
-            .map_err(|_| anyhow::anyhow!("协助后台忙，请稍后重试"))
+            .map_err(|_| anyhow::anyhow!("協助背景忙，請稍後再試一次"))
     }
 }
 #[derive(Clone, Default)]
@@ -303,7 +303,7 @@ impl Handle {
         let state = self.lock();
         ensure!(
             state.snapshot.settings.enabled && state.snapshot.ready,
-            "本机未允许远程协助"
+            "本機未允許遠端協助"
         );
         Ok(state.admission.clone())
     }
@@ -329,7 +329,7 @@ impl Handle {
                 .pending
                 .as_ref()
                 .is_some_and(|p| p.id == id && p.token == token && !p.responding),
-            "协助请求已结束"
+            "協助請求已結束"
         );
         state.enqueue(
             Push::Answer { id, token, allow },
@@ -374,7 +374,7 @@ impl Handle {
             }
             "remote_control_by_confirmation" => Push::Confirm {
                 id,
-                name: field("name").unwrap_or("远端设备").into(),
+                name: field("name").unwrap_or("遠端裝置").into(),
             },
             _ => Push::Cancel(id),
         };
@@ -441,8 +441,8 @@ fn report_failure(state: &mut State, error: &anyhow::Error) {
         .map(|e| e.code);
     tracing::warn!(code, "host assistance request failed");
     state.snapshot.error = Some(match code {
-        Some(code) => format!("协助请求失败（{code}），请重试"),
-        None => "协助请求未完成，请检查网络后重试".into(),
+        Some(code) => format!("協助請求失敗（{code}），請再試一次"),
+        None => "協助請求未完成，請檢查網路後再試一次".into(),
     });
 }
 
@@ -497,7 +497,7 @@ async fn run(client: HostClient, mut rx: mpsc::Receiver<Queued>, stop: Cancellat
                     Err(error) if error.is_cancelled() => (),
                     Err(_) => {
                         handle.unavailable();
-                        handle.lock().snapshot.error = Some("协助后台已停止，请重新打开程序".into());
+                        handle.lock().snapshot.error = Some("遠端協助服務已停止，請重新開啟程式".into());
                         break;
                     }
                 }
@@ -793,7 +793,7 @@ async fn run(client: HostClient, mut rx: mpsc::Receiver<Queued>, stop: Cancellat
                         biased;
                         _=guard.cancelled()=>return Completion::Cancelled,
                         _=room.cancelled()=>return Completion::Cancelled,
-                        _=tokio::time::sleep_until(deadline.into())=>Err(anyhow::anyhow!("协助请求已过期")),
+                        _=tokio::time::sleep_until(deadline.into())=>Err(anyhow::anyhow!("協助請求已過期")),
                         result=reply.send(&current)=>result,
                     };
                     Completion::Reply {

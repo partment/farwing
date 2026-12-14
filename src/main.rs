@@ -20,7 +20,7 @@ use openuuyc::session::controller;
 #[command(
     name = "OpenUUYC",
     version,
-    about = "OpenUUYC — 第三方 UU 远程协议兼容客户端"
+    about = "OpenUUYC — 第三方 UU 遠端通訊協定相容用戶端"
 )]
 struct Cli {
     /// 系统按 `uuremote://` 协议注册拉起的协助链接
@@ -297,12 +297,12 @@ fn main() -> Result<()> {
                 0
             }
             Ok(true) => {
-                println!("更新完成，需要重启 Windows；未自动重启");
+                println!("更新完成，需要重新啟動 Windows。未自動重新啟動");
                 3010
             }
             Err(error) => {
                 tracing::error!(error=%format!("{error:#}"), "application update failed");
-                eprintln!("更新失败：{error:#}");
+                eprintln!("更新失敗：{error:#}");
                 openuuyc::application::update_error_code(&error)
             }
         };
@@ -406,7 +406,7 @@ fn main() -> Result<()> {
                 Ok(options) => (options, None),
                 Err(error) => (
                     Default::default(),
-                    Some(format!("读取编解码设置失败，暂用默认设置：{error:#}")),
+                    Some(format!("讀取編解碼設定失敗，暫用預設值：{error:#}")),
                 ),
             };
             if let Some(fps) = fps {
@@ -524,7 +524,7 @@ fn parse_cli() -> std::result::Result<Cli, clap::Error> {
     if has_link && args.len() != 2 {
         return Err(clap::Error::raw(
             clap::error::ErrorKind::InvalidValue,
-            "协助链接启动参数无效",
+            "協助連結啟動參數無效",
         ));
     }
     let matches = Cli::command()
@@ -532,7 +532,7 @@ fn parse_cli() -> std::result::Result<Cli, clap::Error> {
         .try_get_matches_from(args)
         .map_err(|error| {
             if has_link {
-                clap::Error::raw(clap::error::ErrorKind::InvalidValue, "协助链接启动参数无效")
+                clap::Error::raw(clap::error::ErrorKind::InvalidValue, "協助連結啟動參數無效")
             } else {
                 error
             }
@@ -591,14 +591,14 @@ async fn print_devices() -> Result<()> {
     client.close().await;
     let devices = devices?;
 
-    println!("当前虚拟设备：");
+    println!("目前虛擬裝置：");
     print_device(None, &devices.current_device);
-    println!("\n我的设备：");
+    println!("\n我的裝置：");
     for (index, device) in devices.my_binded_devices.iter().enumerate() {
         print_device(Some(index + 1), device);
     }
     if devices.my_binded_devices.is_empty() {
-        println!("  （无）");
+        println!("  （無）");
     }
     Ok(())
 }
@@ -606,7 +606,7 @@ async fn print_devices() -> Result<()> {
 fn print_device(index: Option<usize>, device: &api::DeviceInfo) {
     let prefix = index.map_or_else(|| "  ".to_owned(), |value| format!("  [{value}] "));
     println!(
-        "{prefix}{} [{}] — {}，{}，可控 {}，会话参与者 {}",
+        "{prefix}{} [{}] — {}，{}，可控 {}，工作階段參與者 {}",
         device.alias,
         device.device_id,
         device.status_label(),

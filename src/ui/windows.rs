@@ -62,7 +62,7 @@ pub(super) fn run(config: WindowConfig, factory: AppFactory) -> Result<()> {
         .ok();
     #[cfg(target_os = "linux")]
     if let Err(error) = super::shutdown::install() {
-        tracing::warn!(error = %format!("{error:#}"), "退出信号处理不可用");
+        tracing::warn!(error = %format!("{error:#}"), "結束信號處理不可用");
     }
     event_loop
         .run_app(&mut runner)
@@ -124,12 +124,12 @@ fn retry_tray(tray: &mut Option<super::tray::Tray>, wanted: bool, next: &mut Ins
     *next = Instant::now() + TRAY_RETRY;
     match super::tray::Tray::new() {
         Ok(new) => {
-            tracing::info!("通知区域可用了，窗口关闭改为收进托盘");
+            tracing::info!("通知區域可用了，視窗關閉改為收進系統匣");
             *tray = Some(new);
             true
         }
         Err(error) => {
-            tracing::debug!(error = %format!("{error:#}"), "通知区域仍不可用");
+            tracing::debug!(error = %format!("{error:#}"), "通知區域仍不可用");
             false
         }
     }
@@ -216,12 +216,12 @@ impl Hidden {
         if self.tray_deadline.is_some_and(|deadline| now >= deadline) {
             if graphical_session_ready() {
                 self.tray_deadline = None;
-                tracing::warn!("等不到通知区域，改为把主窗口显示出来");
+                tracing::warn!("等不到通知區域，改為把主視窗顯示出來");
                 return HiddenPass::Show;
             }
             // 图形会话不在了：窗口这会儿建不出来，等下一次再看。
             self.tray_deadline = Some(now + TRAY_GRACE);
-            tracing::info!("图形会话不在了，先不建窗口");
+            tracing::info!("圖形工作階段不在了，先不建視窗");
         }
         let mut input = egui::RawInput {
             screen_rect: self.screen,
@@ -397,7 +397,7 @@ impl Runner {
         drop(window);
         viewport.events.clear();
         viewport.focused = Some(false);
-        tracing::info!(?size, "主窗口已收进托盘");
+        tracing::info!(?size, "主視窗已收進系統匣");
         self.hidden = Some(Hidden {
             app,
             context,
@@ -447,7 +447,7 @@ impl Runner {
         retry_tray(&mut tray, wants_tray, &mut next_tray_attempt);
         tracing::info!(
             tray = tray.is_some(),
-            "以不显示主窗口的方式启动（--background）"
+            "以不顯示主視窗的方式啟動（--background）"
         );
         sync_tray(tray.as_ref(), app.0.controlled());
         // 通知区域这会儿不在，多半是面板还没起来：等它一会儿，而不是立刻把窗口
@@ -648,7 +648,7 @@ impl Runner {
                 Ok(new) => tray = Some(new),
                 Err(error) => tracing::warn!(
                     error = %format!("{error:#}"),
-                    "通知区域不可用，先按没有托盘运行"
+                    "通知區域不可用，先按沒有系統匣執行"
                 ),
             }
         }
@@ -731,7 +731,7 @@ impl DesktopWindow {
         self.window.set_minimized(false);
         #[cfg(target_os = "linux")]
         if let Err(error) = crate::platform::linux::startup_notify::focus(&self.window) {
-            tracing::debug!(error = %format!("{error:#}"), "无法主动聚焦控制中心");
+            tracing::debug!(error = %format!("{error:#}"), "無法主動聚焦控制中心");
         }
         #[cfg(not(target_os = "linux"))]
         self.window.focus_window();
@@ -751,7 +751,7 @@ impl DesktopWindow {
                 window.set_minimized(false);
             })
             .inspect_err(|error| {
-                tracing::warn!(error = %format!("{error:#}"), "无法用启动通知令牌激活控制中心")
+                tracing::warn!(error = %format!("{error:#}"), "無法用啟動通知權杖激活控制中心")
             })
             .is_ok()
         });

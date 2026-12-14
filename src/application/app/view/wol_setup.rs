@@ -4,13 +4,13 @@ use crate::features::host::wol::setup::{Action, AdapterKey};
 fn issue_label(error: &str) -> String {
     match error {
         "Power-management properties could not be read" | "Power-management readback failed" => {
-            "未能读取网卡电源管理，请尝试配置或在设备管理器中检查".into()
+            "未能讀取網路卡電源管理，請嘗試設定或在裝置管理員中檢查".into()
         }
         "Advanced properties could not be read" | "Advanced-property readback failed" => {
-            "未能读取网卡高级属性".into()
+            "未能讀取網路卡進階屬性".into()
         }
-        "Could not enable device wake" => "未能启用网卡唤醒权限".into(),
-        "Could not restrict wake to magic packets" => "未能设置仅允许魔术包唤醒".into(),
+        "Could not enable device wake" => "未能啟用網路卡喚醒權限".into(),
+        "Could not restrict wake to magic packets" => "未能設定僅允許喚醒封包喚醒".into(),
         _ => {
             for prefix in [
                 "Could not enable ",
@@ -22,7 +22,7 @@ fn issue_label(error: &str) -> String {
                         key: key.into(),
                         ..Default::default()
                     };
-                    return format!("{}：未确认配置生效，请在设备管理器中检查", p.title());
+                    return format!("{}：未確認設定生效，請在裝置管理員中檢查", p.title());
                 }
             }
             error.into()
@@ -61,15 +61,15 @@ impl DeviceCenterApp {
         };
         let status = host.status().wol_setup;
         let text = match status.enabled {
-            Some(true) => "已开启",
-            Some(false) => "未开启",
-            None => "尚未检查",
+            Some(true) => "已開啟",
+            Some(false) => "未開啟",
+            None => "尚未檢查",
         };
         let mut open = false;
-        form_row(ui, "远程开机", "设置本机的网络唤醒", |ui| {
+        form_row(ui, "遠端開機", "設定本機的網路喚醒", |ui| {
             ui.horizontal(|ui| {
                 ui.label(text);
-                open = ui.button("设置…").clicked();
+                open = ui.button("設定…").clicked();
             });
         });
         if open {
@@ -103,7 +103,7 @@ impl DeviceCenterApp {
                     state.pending = None;
                 }
                 Err(std::sync::mpsc::TryRecvError::Disconnected) => {
-                    state.error = Some("设置请求中断，请重新检查".into());
+                    state.error = Some("設定請求中斷，請重新檢查".into());
                     state.pending = None;
                 }
                 Err(_) => {}
@@ -128,59 +128,59 @@ impl DeviceCenterApp {
         let mut close = false;
         let modal=egui::Modal::new(egui::Id::new("wol-setup")).frame(crate::ui::controls::dialog_frame()).show(ctx,|ui|{
             ui.set_width(540.);
-            ui.label(RichText::new("远程开机设置").size(20.).strong());
+            ui.label(RichText::new("遠端開機設定").size(20.).strong());
             ui.add_space(8.);
             ui.horizontal(|ui|{
-                ui.label(match status.enabled{Some(true)=>"本设备：已允许远程开机",Some(false)=>"本设备：未允许远程开机",None=>"本设备：云端状态尚未确认"});
-                if ui.add_enabled(!busy,egui::Button::new("重新检查")).clicked(){action=Some(Action::Check);state.confirmed=false;}
+                ui.label(match status.enabled{Some(true)=>"這台裝置：已允許遠端開機",Some(false)=>"這台裝置：未允許遠端開機",None=>"這台裝置：雲端狀態尚未確認"});
+                if ui.add_enabled(!busy,egui::Button::new("重新檢查")).clicked(){action=Some(Action::Check);state.confirmed=false;}
             });
             egui::ScrollArea::vertical().max_height(460.).show(ui,|ui|{
-                ui.add_space(12.);ui.label(RichText::new("1 · 检查与配置有线网卡").strong());
-                if status.checked && status.adapters.is_empty(){ui.colored_label(AMBER,"未找到物理有线网卡。请接入网线后重新检查。");}
+                ui.add_space(12.);ui.label(RichText::new("1 · 檢查與設定有線網路卡").strong());
+                if status.checked && status.adapters.is_empty(){ui.colored_label(AMBER,"找不到實體有線網路卡。請接上網路線再試一次。");}
                 let before=state.selected.clone();
                 ui.add_enabled_ui(!busy,|ui|{
-                    egui::ComboBox::from_id_salt("wol-adapter").width(510.).selected_text(status.adapters.iter().find(|a|Some(&a.key)==state.selected.as_ref()).map(|a|format!("{} · {}",a.name,a.description)).unwrap_or_else(||"请选择网卡".into())).show_ui(ui,|ui|{
+                    egui::ComboBox::from_id_salt("wol-adapter").width(510.).selected_text(status.adapters.iter().find(|a|Some(&a.key)==state.selected.as_ref()).map(|a|format!("{} · {}",a.name,a.description)).unwrap_or_else(||"請選擇網路卡".into())).show_ui(ui,|ui|{
                         for adapter in &status.adapters {ui.selectable_value(&mut state.selected,Some(adapter.key.clone()),format!("{} · {}",adapter.name,adapter.description));}
                     });
                 });
                 if before!=state.selected{state.confirmed=false;state.configure_confirmation=false;}
                 if let Some(adapter)=status.adapters.iter().find(|a|Some(&a.key)==state.selected.as_ref()) {
-                    ui.label(if adapter.connected{"网线已连接"}else{"网线未连接"});
+                    ui.label(if adapter.connected{"網路線已連線"}else{"網路線未連線"});
                     egui::Grid::new("wol-properties").num_columns(2).min_row_height(20.).spacing(vec2(20.,5.)).show(ui,|ui|{
                         for p in &adapter.items {
-                            ui.label(p.title());ui.colored_label(match p.enabled(){Some(true)=>GREEN,Some(false)=>AMBER,None=>MUTED},match p.enabled(){Some(true)=>"已开启",Some(false)=>"未开启",None=>"不可读取或驱动不支持"});ui.end_row();
+                            ui.label(p.title());ui.colored_label(match p.enabled(){Some(true)=>GREEN,Some(false)=>AMBER,None=>MUTED},match p.enabled(){Some(true)=>"已開啟",Some(false)=>"未開啟",None=>"不可讀取或驅動程式不支援"});ui.end_row();
                         }
                     });
                     for error in &adapter.errors{ui.colored_label(AMBER,issue_label(error));}
-                    if ui.add_enabled(!busy,egui::Button::new("配置所选网卡…")).clicked(){state.configure_confirmation=true;}
+                    if ui.add_enabled(!busy,egui::Button::new("設定所選網路卡…")).clicked(){state.configure_confirmation=true;}
                     if state.configure_confirmation {
-                        ui.label("将启用此网卡支持的魔术包、电源管理和关机唤醒设置；不会重启网卡。部分设置需下次重启才生效。");
+                        ui.label("將啟用此網路卡支援的喚醒封包、電源管理和關機喚醒設定。不會重新啟動網路卡。部分設定需下次重新啟動才生效。");
                         ui.horizontal(|ui|{
-                            if ui.add_enabled(!busy,egui::Button::new("确认配置")).clicked(){action=Some(Action::Configure(adapter.key.clone()));state.configure_confirmation=false;state.confirmed=false;}
+                            if ui.add_enabled(!busy,egui::Button::new("確認設定")).clicked(){action=Some(Action::Configure(adapter.key.clone()));state.configure_confirmation=false;state.confirmed=false;}
                             if ui.button("取消").clicked(){state.configure_confirmation=false;}
                         });
                     }
                 }
-                ui.add_space(12.);ui.label(RichText::new("2 · 确认开机条件").strong());
-                ui.label("在主板 BIOS 中开启 Wake on LAN / PCI-E 唤醒；若 ErP 会切断网卡待机供电，需按主板说明调整。程序无法代替 BIOS 检查。");
-                ui.label("目标关机后仍需接通电源与网线，并有同网在线协助设备或已配置的 UU 路由器代发唤醒包。");
+                ui.add_space(12.);ui.label(RichText::new("2 · 確認開機條件").strong());
+                ui.label("在主機板 BIOS 中開啟 Wake on LAN / PCI-E 喚醒。若 ErP 會切斷網路卡待機供電，需按主機板說明調整。程式無法代替 BIOS 檢查。");
+                ui.label("目標電腦關機後仍須接上電源和網路線，並由同一個區域網路內的其他裝置或已設定的 UU 路由器代為傳送喚醒封包。");
                 #[cfg(windows)]
-                if status.unattended {ui.label("常驻服务已就绪，Windows 启动后可自动上线。");}
-                else {ui.colored_label(AMBER,"未安装常驻服务：开启时会设置登录自启动，登录 Windows 后才能自动上线。需要登录前被控时请安装常驻服务。");}
+                if status.unattended {ui.label("常駐服務已準備好，Windows 啟動後可自動上線。");}
+                else {ui.colored_label(AMBER,"未安裝常駐服務：開啟時會設定登入自動啟動，登入 Windows 後才能自動上線。需要登入前被控時請安裝常駐服務。");}
                 #[cfg(not(windows))]
-                ui.colored_label(AMBER,"开启时会启用登录自启动（接入 systemd 图形会话的桌面用 systemd 用户服务，其余桌面写入 XDG 自启动条目），登录桌面后才能自动上线。被控要有图形会话，Linux 无法在登录前被控。");
-                ui.add_enabled_ui(!busy,|ui|{ui.checkbox(&mut state.confirmed,"我已了解上述条件，允许本设备被远程开机");});
-                if !allowed{ui.colored_label(AMBER,"请先在连接设置中允许被控。");}
+                ui.colored_label(AMBER,"開啟時會啟用登入自動啟動（連入 systemd 圖形工作階段的桌面用 systemd 使用者服務，其餘桌面寫入 XDG 自動啟動項目），登入桌面後才能自動上線。被控要有圖形工作階段，Linux 無法在登入前被控。");
+                ui.add_enabled_ui(!busy,|ui|{ui.checkbox(&mut state.confirmed,"我已瞭解上述條件，允許這台裝置被遠端開機");});
+                if !allowed{ui.colored_label(AMBER,"請先在連線設定中允許遠端控制。");}
             });
             ui.add_space(10.);
-            if busy{ui.horizontal(|ui|{ui.spinner();ui.label("正在处理，请稍候…");});ctx.request_repaint_after(std::time::Duration::from_millis(100));}
+            if busy{ui.horizontal(|ui|{ui.spinner();ui.label("正在處理，請稍候…");});ctx.request_repaint_after(std::time::Duration::from_millis(100));}
             else if !status.message.is_empty(){ui.label(&status.message);}
             if let Some(e)=state.error.as_ref().or(status.error.as_ref()){ui.colored_label(AMBER,e);}
             ui.add_space(8.);
             ui.horizontal(|ui|{
-                if ui.add_enabled(!busy && state.confirmed && allowed && state.selected.is_some(),crate::ui::controls::primary("完成并开启")).clicked(){action=Some(Action::Enable{adapter:state.selected.clone().unwrap(),confirmed:true});state.confirmed=false;}
-                if ui.add_enabled(!busy && status.enabled==Some(true),egui::Button::new("关闭远程开机")).clicked(){action=Some(Action::Disable);}
-                if ui.button("关闭").clicked(){close=true;}
+                if ui.add_enabled(!busy && state.confirmed && allowed && state.selected.is_some(),crate::ui::controls::primary("完成並開啟")).clicked(){action=Some(Action::Enable{adapter:state.selected.clone().unwrap(),confirmed:true});state.confirmed=false;}
+                if ui.add_enabled(!busy && status.enabled==Some(true),egui::Button::new("關閉遠端開機")).clicked(){action=Some(Action::Disable);}
+                if ui.button("關閉").clicked(){close=true;}
             });
         });
         if close || modal.should_close() {

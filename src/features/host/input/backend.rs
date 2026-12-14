@@ -47,7 +47,7 @@ impl Native {
         false
     }
     fn check(&self) -> Result<()> {
-        anyhow::ensure!(self.current(), "输入所属Windows会话已结束");
+        anyhow::ensure!(self.current(), "輸入所屬Windows工作階段已結束");
         Ok(())
     }
 }
@@ -72,7 +72,7 @@ impl Backend {
                     };
                 anyhow::ensure!(
                     permitted() && session == process::active_session(),
-                    "输入会话已结束"
+                    "輸入工作階段已結束"
                 );
                 return Ok(Self::Local(Native {
                     engine: Engine::new(hardware, policy, std::process::id(), true)?,
@@ -88,7 +88,7 @@ impl Backend {
         }
         #[cfg(not(windows))]
         let _ = permitted;
-        anyhow::ensure!(!require_service, "系统被控服务尚未恢复");
+        anyhow::ensure!(!require_service, "系統被控服務尚未恢復");
         Ok(Self::Local(Native {
             engine: Engine::new(false, policy, std::process::id(), false)?,
             #[cfg(windows)]
@@ -138,7 +138,7 @@ impl Backend {
                         {
                             anyhow::ensure!(
                                 session.is_some(),
-                                "Ctrl+Alt+Del需要安装并启用被控服务"
+                                "Ctrl+Alt+Del需要安裝並啟用被控服務"
                             );
                             super::broker::secure_attention(&allowed)?;
                         }

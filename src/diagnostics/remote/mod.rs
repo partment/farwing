@@ -48,7 +48,7 @@ enum Packet {
 fn decode(data: &[u8]) -> Result<Packet> {
     ensure!(
         data.len() >= 25 && data.len() <= CHUNK + 1024 && &data[..8] == MAGIC,
-        "无效诊断消息"
+        "無效診斷訊息"
     );
     let id = data[8..24].try_into().unwrap();
     match data[24] {
@@ -56,7 +56,7 @@ fn decode(data: &[u8]) -> Result<Packet> {
         1 => {
             ensure!(
                 data.len() > 33 && data.len() <= CHUNK + 33,
-                "无效诊断数据块"
+                "無效診斷資料塊"
             );
             Ok(Packet::Data(
                 id,
@@ -64,7 +64,7 @@ fn decode(data: &[u8]) -> Result<Packet> {
                 data[33..].to_vec(),
             ))
         }
-        _ => anyhow::bail!("未知诊断消息"),
+        _ => anyhow::bail!("未知診斷訊息"),
     }
 }
 fn lock<T>(value: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -94,7 +94,7 @@ async fn next(
     cancel: &CancellationToken,
 ) -> Result<Packet> {
     tokio::select! {
-        _=cancel.cancelled()=>anyhow::bail!("诊断连接已关闭"),
-        packet=tokio::time::timeout(TIMEOUT, rx.recv())=>packet?.ok_or_else(||anyhow::anyhow!("诊断通道已关闭")),
+        _=cancel.cancelled()=>anyhow::bail!("診斷連線已關閉"),
+        packet=tokio::time::timeout(TIMEOUT, rx.recv())=>packet?.ok_or_else(||anyhow::anyhow!("診斷通道已關閉")),
     }
 }

@@ -32,7 +32,7 @@ pub(crate) enum MemberTier {
 impl MemberTier {
     pub fn label(self) -> &'static str {
         match self {
-            Self::Free => "免费版",
+            Self::Free => "免費版",
             Self::Vip => "VIP",
             Self::GlobalVip => "全球 VIP",
         }
@@ -198,7 +198,7 @@ impl RoomExpiration {
                 .await
                 .is_ok()
         {
-            return anyhow::anyhow!("全球 VIP 已到期，跨境远控连接已结束");
+            return anyhow::anyhow!("全球 VIP 已到期，跨境遠端控制連線已結束");
         }
         // Local rooms and account shutdown use the ordinary session lifecycle.
         std::future::pending().await

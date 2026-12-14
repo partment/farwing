@@ -74,7 +74,7 @@ pub(super) fn root() -> Result<PathBuf> {
 }
 fn portable_root() -> Result<PathBuf> {
     Ok(crate::platform::paths::local_app_data()
-        .context("本地显示配置目录不可用")?
+        .context("本機顯示設定資料夾不可用")?
         .join("OpenUUYC/displays"))
 }
 pub(super) fn transfer_preferences(to_service: bool) -> Result<()> {
@@ -133,13 +133,13 @@ pub(super) fn read<T: DeserializeOwned>(path: &Path) -> Result<Option<T>> {
     };
     let mut bytes = Vec::new();
     file.take(1024 * 1024 + 1).read_to_end(&mut bytes)?;
-    ensure!(bytes.len() <= 1024 * 1024, "显示配置文件过大");
+    ensure!(bytes.len() <= 1024 * 1024, "顯示設定檔過大");
     Ok(Some(
-        serde_json::from_slice(&bytes).context("显示配置文件损坏")?,
+        serde_json::from_slice(&bytes).context("顯示設定檔損壞")?,
     ))
 }
 pub(super) fn write<T: Serialize>(path: &Path, value: &T) -> Result<()> {
-    fs::create_dir_all(path.parent().context("显示配置路径无效")?)?;
+    fs::create_dir_all(path.parent().context("顯示設定路徑無效")?)?;
     let temp = path.with_extension(format!("{}.tmp", uuid::Uuid::new_v4().simple()));
     let result = (|| {
         let mut file = fs::OpenOptions::new()
@@ -189,7 +189,7 @@ fn replace(temp: &Path, path: &Path) -> Result<()> {
 #[cfg(not(windows))]
 fn replace(temp: &Path, path: &Path) -> Result<()> {
     fs::rename(temp, path)?;
-    fs::File::open(path.parent().context("显示配置路径无效")?)?.sync_all()?;
+    fs::File::open(path.parent().context("顯示設定路徑無效")?)?.sync_all()?;
     Ok(())
 }
 

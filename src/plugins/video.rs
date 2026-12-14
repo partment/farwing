@@ -92,40 +92,40 @@ impl ChainShared {
     }
 }
 pub(crate) fn validate_programs(nodes: &[VideoNode]) -> Result<()> {
-    ensure!(nodes.len() <= 8, "视频节点最多8个");
+    ensure!(nodes.len() <= 8, "視訊節點最多8個");
     let mut count = 0;
     let mut rates = std::collections::BTreeMap::from([(0, 1usize)]);
     let mut delays = std::collections::BTreeMap::from([(0, 0u32)]);
     for node in nodes {
         ensure!(
             node.id != 0 && !rates.contains_key(&node.id),
-            "重复视频节点ID"
+            "重複視訊節點ID"
         );
         let mut rate = *rates
             .get(&node.input)
-            .context("视频输入节点不存在或顺序无效")?;
+            .context("視訊輸入節點不存在或順序無效")?;
         let delay = delays[&node.input] + node.program.delay_frames;
         let program = &node.program;
         ensure!(
             program.backend == "d3d11-rgba16f"
                 && !program.passes.is_empty()
                 && program.delay_frames <= 2,
-            "视频插件后端或延迟不兼容"
+            "視訊外掛程式後端或延遲不相容"
         );
-        ensure!(delay <= 2, "视频路径延迟预算超限");
+        ensure!(delay <= 2, "視訊路徑延遲預算超限");
         for pass in &program.passes {
             count += 1;
             ensure!(
                 pass.shader.len() >= 4
                     && pass.shader.len() <= 1024 * 1024
                     && pass.shader.starts_with(b"DXBC"),
-                "无效的视频Shader"
+                "無效的視訊Shader"
             );
             ensure!(
                 (1..=400).contains(&pass.scale_numerator)
                     && (1..=400).contains(&pass.scale_denominator)
                     && pass.params.iter().all(|v| v.is_finite()),
-                "无效的视频尺寸或参数"
+                "無效的視訊尺寸或參數"
             );
             ensure!(
                 !pass.phases.is_empty()
@@ -136,19 +136,19 @@ pub(crate) fn validate_programs(nodes: &[VideoNode]) -> Result<()> {
                         .iter()
                         .all(|p| p.is_finite() && *p > 0.0 && *p <= 1.0)
                     && pass.phases.windows(2).all(|p| p[0] < p[1]),
-                "无效的输出时间分数"
+                "無效的輸出時間分數"
             );
             ensure!(
                 pass.phases.len() == 1 || program.delay_frames > 0,
-                "多输出节点必须声明呈现延迟"
+                "多輸出節點必須聲明呈現延遲"
             );
             rate *= pass.phases.len();
-            ensure!(rate <= 4, "链的补帧倍率不能超过4倍");
+            ensure!(rate <= 4, "鏈的補影格倍率不能超過4倍");
         }
         rates.insert(node.id, rate);
         delays.insert(node.id, delay);
     }
-    ensure!(count <= 16, "视频图pass预算超限");
+    ensure!(count <= 16, "視訊圖pass預算超限");
     Ok(())
 }
 
@@ -163,11 +163,11 @@ pub fn host() -> Result<()> {
     ensure!(requests.len() <= 8, "too many video nodes");
     let mut nodes = Vec::new();
     for request in requests {
-        let type_id = request.type_id.as_deref().context("缺少视频节点类型")?;
+        let type_id = request.type_id.as_deref().context("缺少視訊節點類型")?;
         let manifest = read_manifest(&request.path)?.for_node(type_id)?;
         ensure!(
             manifest.capability == "video" && manifest.dependencies.is_empty(),
-            "视频Shader节点不能声明原生服务依赖"
+            "視訊Shader節點不能聲明原生服務依賴"
         );
         let dir = manifest.path.parent().context("plugin directory")?;
         let path = manifest.path.clone();
@@ -186,7 +186,7 @@ pub fn host() -> Result<()> {
             ensure!(
                 manifest.nodes.iter().any(|n| &n.type_id == type_id
                     && n.implementation == sdk::NodeImplementation::VideoShader),
-                "视频节点类型不匹配"
+                "視訊節點類型不相符"
             );
         }
         let mut config = request.config.unwrap_or(manifest.config);
@@ -207,7 +207,7 @@ pub fn host() -> Result<()> {
                 )
             } == 0
                 && len <= data.len(),
-            "{} 配置失败",
+            "{} 設定失敗",
             manifest.name
         );
         nodes.push(VideoNode {
@@ -307,7 +307,7 @@ impl Loader {
         match self.receiver.try_recv() {
             Ok(result) => Some(result),
             Err(mpsc::TryRecvError::Empty) => None,
-            Err(_) => Some(Err(anyhow::anyhow!("视频插件加载线程退出"))),
+            Err(_) => Some(Err(anyhow::anyhow!("視訊外掛程式載入執行緒結束"))),
         }
     }
 }

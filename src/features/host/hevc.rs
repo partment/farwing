@@ -2,15 +2,15 @@
 use anyhow::{Result, ensure};
 use bytes::Bytes;
 pub(crate) fn payloads(mtu: usize, data: &[u8]) -> Result<Vec<Bytes>> {
-    ensure!(mtu > 3, "HEVC RTP负载预算不足");
+    ensure!(mtu > 3, "HEVC RTP負載預算不足");
     let mut packets = Vec::new();
     for nal in crate::media::video_format::annex_b_units(data) {
         ensure!(
             nal.len() >= 2 && nal[0] & 0x80 == 0 && nal[1] & 7 != 0,
-            "HEVC NAL头无效"
+            "HEVC NAL頭無效"
         );
         let kind = (nal[0] >> 1) & 63;
-        ensure!(kind < 48, "输入HEVC码流包含RTP封包类型");
+        ensure!(kind < 48, "輸入HEVC位元流包含RTP封包類型");
         if nal.len() <= mtu {
             packets.push(Bytes::copy_from_slice(nal));
             continue;
@@ -28,6 +28,6 @@ pub(crate) fn payloads(mtu: usize, data: &[u8]) -> Result<Vec<Bytes>> {
             packets.push(Bytes::from(packet));
         }
     }
-    ensure!(!packets.is_empty(), "HEVC码流缺少Annex B NAL");
+    ensure!(!packets.is_empty(), "HEVC位元流缺少Annex B NAL");
     Ok(packets)
 }

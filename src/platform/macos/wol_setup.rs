@@ -8,10 +8,10 @@ pub(crate) struct AdapterKey {
 }
 impl AdapterKey {
     pub fn validate(&self) -> Result<()> {
-        uuid::Uuid::parse_str(&self.guid).context("网卡标识无效")?;
+        uuid::Uuid::parse_str(&self.guid).context("網路卡識別碼無效")?;
         ensure!(
             self.mac.len() == 12 && self.mac.bytes().all(|b| b.is_ascii_hexdigit()),
-            "网卡MAC无效"
+            "網路卡MAC無效"
         );
         Ok(())
     }
@@ -25,13 +25,13 @@ pub(crate) struct Property {
 impl Property {
     pub fn title(&self) -> &str {
         match self.key.as_str() {
-            "WakeOnMagicPacket" => "魔术包唤醒（系统）",
-            "*WakeOnMagicPacket" => "魔术包唤醒（驱动）",
-            "AllowComputerToTurnOffDevice" => "网卡电源管理",
-            "S5WakeOnLan" => "关机后唤醒",
-            "EnablePME" => "电源管理事件（PME）",
-            "DeviceWake" => "允许网卡唤醒电脑",
-            "MagicPacketOnly" => "仅允许魔术包唤醒",
+            "WakeOnMagicPacket" => "喚醒封包喚醒（系統）",
+            "*WakeOnMagicPacket" => "喚醒封包喚醒（驅動程式）",
+            "AllowComputerToTurnOffDevice" => "網路卡電源管理",
+            "S5WakeOnLan" => "關機後喚醒",
+            "EnablePME" => "電源管理事件（PME）",
+            "DeviceWake" => "允許網路卡喚醒電腦",
+            "MagicPacketOnly" => "僅允許喚醒封包喚醒",
             _ => &self.key,
         }
     }

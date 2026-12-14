@@ -22,7 +22,7 @@ impl Blackout {
     pub(crate) fn new() -> Result<Self> {
         ensure!(
             unsafe { fw_privacy_begin() },
-            "無法在所有本機螢幕啟用黑屏防護"
+            "無法在所有本機螢幕啟用螢幕隱私保護"
         );
         Ok(Self(()))
     }

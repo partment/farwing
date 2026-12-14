@@ -74,7 +74,7 @@ fn main() {
     let device = match configfs::Instance::open() {
         Ok(instance) => {
             note(&format!(
-                "已就绪，监听 {socket}，可用 {} 块虚拟显示器",
+                "已準備好，監聽 {socket}，可用 {} 塊虛擬顯示器",
                 instance.capacity().unwrap_or(0)
             ));
             Device::Ready(instance)
@@ -82,7 +82,7 @@ fn main() {
         Err(error) => {
             let reason = format!("{error:#}");
             note(&format!(
-                "已就绪，监听 {socket}，但用不了虚拟显示器：{reason}"
+                "已準備好，監聽 {socket}，但用不了虛擬顯示器：{reason}"
             ));
             Device::Unavailable {
                 unsupported: error
@@ -118,7 +118,7 @@ fn main() {
         if !incoming {
             // 「不常驻」得名副其实：拉起一次就一直跑到关机的话，单元里写的就是假话。
             if slots.live() == 0 && lingering.is_empty() && idle_since.elapsed() >= IDLE_EXIT {
-                note("空闲超时，退出");
+                note("閒置逾時，結束");
                 break;
             }
             continue;
@@ -131,7 +131,7 @@ fn main() {
                 let credentials = match peer::credentials(&stream) {
                     Ok(credentials) => credentials,
                     Err(error) => {
-                        note(&format!("新连接无法识别：{error:#}"));
+                        note(&format!("新連線無法辨識：{error:#}"));
                         continue;
                     }
                 };
@@ -140,12 +140,12 @@ fn main() {
                     Err(full) => {
                         if let Some(skipped) = turned_away.ready() {
                             note(&format!(
-                                "拒绝 uid {} 的新连接：{}{}",
+                                "拒絕 uid {} 的新連線：{}{}",
                                 credentials.uid,
                                 full.log(),
                                 match skipped {
                                     0 => String::new(),
-                                    n => format!("（此前另有 {n} 条同样被拒）"),
+                                    n => format!("（此前另有 {n} 條同樣被拒）"),
                                 }
                             ));
                         }
@@ -168,21 +168,21 @@ fn main() {
                         serve(&shared, id, stream, credentials);
                     });
                 if let Err(error) = spawned {
-                    note(&format!("无法处理新连接：{error}"));
+                    note(&format!("無法處理新連線：{error}"));
                 }
             }
             Err(error) => {
                 if stopping() {
                     break;
                 }
-                note(&format!("接受连接失败：{error}"));
+                note(&format!("接受連線失敗：{error}"));
                 std::thread::sleep(STOP_POLL);
             }
         }
     }
     // 退出前把所有路断开：我们这个进程没了以后，屏幕上不该还留着一块没人管的屏。
     shared.release_all();
-    note("已退出");
+    note("已結束");
 }
 
 /// 设备这一侧的状态。用不了的时候进程照样活着，只是把原因如实报给请求方。
@@ -255,7 +255,7 @@ impl Shared {
         if let Device::Ready(instance) = &self.device
             && let Err(error) = instance.release_all()
         {
-            note(&format!("退出时断开连接器失败：{error:#}"));
+            note(&format!("結束時中斷連接器失敗：{error:#}"));
         }
     }
 
@@ -266,7 +266,7 @@ impl Shared {
         let slots = taken.keys().copied().collect::<BTreeSet<_>>();
         let lease = instance.attach(&slots)?;
         note(&format!(
-            "连接 {id} 拿到 {}（{width}x{height}@{hz}）",
+            "連線 {id} 拿到 {}（{width}x{height}@{hz}）",
             lease.connector()
         ));
         let connector = lease.connector().to_owned();
@@ -282,12 +282,12 @@ impl Shared {
             .iter()
             .find(|(_, (lease, owner))| lease.connector() == connector && *owner == id)
         else {
-            bail!("{connector} 不是这条连接创建的虚拟显示器");
+            bail!("{connector} 不是這條連線建立的虛擬顯示器");
         };
         let slot = *slot;
         instance.detach(&taken[&slot].0)?;
         taken.remove(&slot);
-        note(&format!("连接 {id} 归还 {connector}"));
+        note(&format!("連線 {id} 歸還 {connector}"));
         Ok(())
     }
 
@@ -301,7 +301,7 @@ impl Shared {
         for (slot, lease) in mine {
             if let Err(error) = self.device.instance().and_then(|i| i.detach(&lease)) {
                 note(&format!(
-                    "连接 {id} 断开 {} 失败：{error:#}",
+                    "連線 {id} 中斷連線 {} 失敗：{error:#}",
                     lease.connector()
                 ));
                 // 断开失败也要把它从占用表里拿掉：留着的话这一路在重启之前都用不了，
@@ -347,7 +347,7 @@ fn serve(shared: &Shared, id: u64, stream: UnixStream, credentials: peer::Creden
     let writer = match stream.try_clone() {
         Ok(writer) => writer,
         Err(error) => {
-            note(&format!("连接 {id} 无法复制套接字：{error}"));
+            note(&format!("連線 {id} 無法複製套接字：{error}"));
             return;
         }
     };
@@ -366,13 +366,13 @@ fn serve(shared: &Shared, id: u64, stream: UnixStream, credentials: peer::Creden
             Ok(Incoming::Closed) => break,
             Ok(Incoming::Idle) => {
                 note(&format!(
-                    "连接 {id} 空闲超过 {} 秒，断开",
+                    "連線 {id} 閒置超過 {} 秒，中斷連線",
                     IDLE_TIMEOUT.as_secs()
                 ));
                 break;
             }
             Err(error) => {
-                note(&format!("连接 {id} 读取失败：{error:#}"));
+                note(&format!("連線 {id} 讀取失敗：{error:#}"));
                 break;
             }
         }
@@ -387,7 +387,7 @@ fn serve(shared: &Shared, id: u64, stream: UnixStream, credentials: peer::Creden
                     {
                         logged = true;
                         note(&format!(
-                            "放行 pid={} uid={} gid={} 会话={session}",
+                            "放行 pid={} uid={} gid={} 工作階段={session}",
                             credentials.pid, credentials.uid, credentials.gid
                         ));
                     }
@@ -409,18 +409,18 @@ fn serve(shared: &Shared, id: u64, stream: UnixStream, credentials: peer::Creden
                     }
                 }
             },
-            Err(error) => Reply::failed(format!("请求无法解析：{error}")),
+            Err(error) => Reply::failed(format!("請求無法解析：{error}")),
         };
         let mut text = match serde_json::to_string(&reply) {
             Ok(text) => text,
             Err(error) => {
-                note(&format!("连接 {id} 应答无法序列化：{error}"));
+                note(&format!("連線 {id} 應答無法序列化：{error}"));
                 break;
             }
         };
         text.push('\n');
         if let Err(error) = writer.write_all(text.as_bytes()) {
-            note(&format!("连接 {id} 应答失败：{error}"));
+            note(&format!("連線 {id} 應答失敗：{error}"));
             break;
         }
     }
@@ -478,16 +478,16 @@ impl Full {
     /// 回给对端的那句话，会原样显示给用户。
     fn reply(self) -> String {
         match self {
-            Self::Busy => "虚拟显示器辅助程序忙：同时连接数已达上限，请稍后再试".into(),
+            Self::Busy => "虛擬顯示器輔助程式忙：同時連線數已達上限，請稍後再試".into(),
             Self::User => {
-                format!("虚拟显示器辅助程序忙：这个用户已经开着 {MAX_PER_UID} 条连接，请稍后再试")
+                format!("虛擬顯示器輔助程式忙：這個使用者已經開著 {MAX_PER_UID} 條連線，請稍後再試")
             }
         }
     }
     fn log(self) -> String {
         match self {
-            Self::Busy => format!("同时连接数已达上限（{MAX_CONNECTIONS}）"),
-            Self::User => format!("该用户的连接数已达上限（{MAX_PER_UID}）"),
+            Self::Busy => format!("同時連線數已達上限（{MAX_CONNECTIONS}）"),
+            Self::User => format!("該使用者的連線數已達上限（{MAX_PER_UID}）"),
         }
     }
 }
@@ -682,7 +682,7 @@ fn read_request<R: Timed>(
             return Ok(Incoming::Line);
         }
         if bytes.len() >= MAX_LINE {
-            bail!("请求超过 {MAX_LINE} 字节");
+            bail!("請求超過 {MAX_LINE} 位元組");
         }
     }
 }
@@ -691,9 +691,9 @@ fn validate(width: u32, height: u32, hz: u32) -> Result<()> {
     let size = MIN_DIMENSION..=MAX_DIMENSION;
     ensure!(
         size.contains(&width) && size.contains(&height),
-        "无效的虚拟显示器尺寸"
+        "無效的虛擬顯示器尺寸"
     );
-    ensure!((1..=MAX_HZ).contains(&hz), "无效的虚拟显示器刷新率");
+    ensure!((1..=MAX_HZ).contains(&hz), "無效的虛擬顯示器更新率");
     Ok(())
 }
 
@@ -732,33 +732,33 @@ fn socket_path() -> Result<String> {
     let mut args = std::env::args().skip(1);
     match args.next() {
         None => Ok(DEFAULT_SOCKET.to_owned()),
-        Some(arg) if arg == "--socket" => args.next().context("--socket 后面要跟路径"),
-        Some(other) => anyhow::bail!("无法识别的参数：{other}"),
+        Some(arg) if arg == "--socket" => args.next().context("--socket 後面要跟路徑"),
+        Some(other) => anyhow::bail!("無法辨識的參數：{other}"),
     }
 }
 
 fn listen(path: &str) -> Result<UnixListener> {
     if activated() {
-        note("由 systemd 套接字激活启动");
+        note("由 systemd 套接字激活啟動");
         // SAFETY: LISTEN_FDS/LISTEN_PID 表明父进程把监听套接字放在 fd 3 上了。
         return Ok(unsafe { UnixListener::from_raw_fd(3) });
     }
     let path = std::path::Path::new(path);
     if let Some(directory) = path.parent() {
         std::fs::create_dir_all(directory)
-            .with_context(|| format!("无法创建 {}", directory.display()))?;
+            .with_context(|| format!("無法建立 {}", directory.display()))?;
     }
     // 上一次没清干净的套接字文件会让 bind 失败，而它一定是没人监听的。
     match std::fs::remove_file(path) {
         Err(error) if error.kind() != std::io::ErrorKind::NotFound => {
-            return Err(error).context("无法清理旧的套接字");
+            return Err(error).context("無法清理舊的套接字");
         }
         _ => {}
     }
     let listener =
-        UnixListener::bind(path).with_context(|| format!("无法监听 {}", path.display()))?;
+        UnixListener::bind(path).with_context(|| format!("無法監聽 {}", path.display()))?;
     std::fs::set_permissions(path, std::fs::Permissions::from_mode(SOCKET_MODE))
-        .context("无法设置套接字权限")?;
+        .context("無法設定套接字權限")?;
     Ok(listener)
 }
 
@@ -895,13 +895,13 @@ mod tests {
         let (ours, theirs) = UnixStream::pair().unwrap();
         let started = Instant::now();
         let refusing = std::thread::spawn(move || {
-            refuse(ours, &Reply::failed("不允许"), Duration::from_millis(300));
+            refuse(ours, &Reply::failed("不允許"), Duration::from_millis(300));
         });
         let mut reader = BufReader::new(theirs.try_clone().unwrap());
         let mut answer = String::new();
         reader.read_line(&mut answer).unwrap();
         let reply: Reply = serde_json::from_str(&answer).unwrap();
-        assert_eq!(reply.error.as_deref(), Some("不允许"));
+        assert_eq!(reply.error.as_deref(), Some("不允許"));
         // 对端继续慢慢写，不能把对面拖住。
         for _ in 0..20 {
             if (&theirs).write_all(b" ").is_err() {
@@ -967,12 +967,12 @@ mod tests {
     #[test]
     fn an_unusable_device_reports_its_reason() {
         let device = Device::Unavailable {
-            reason: "本机内核 6.8 的 VKMS 不支持 configfs".into(),
+            reason: "本機核心 6.8 的 VKMS 不支援 configfs".into(),
             unsupported: true,
         };
         assert_eq!(
             device.unavailable(),
-            Some(Reply::unsupported("本机内核 6.8 的 VKMS 不支持 configfs"))
+            Some(Reply::unsupported("本機核心 6.8 的 VKMS 不支援 configfs"))
         );
         assert!(device.instance().is_err());
     }
@@ -981,12 +981,12 @@ mod tests {
     #[test]
     fn only_an_old_kernel_is_reported_as_unsupported() {
         let old: anyhow::Error =
-            configfs::KernelTooOld("本机内核 6.8 的 VKMS 不支持 configfs".into()).into();
+            configfs::KernelTooOld("本機核心 6.8 的 VKMS 不支援 configfs".into()).into();
         assert!(
             old.chain()
                 .any(|cause| cause.is::<configfs::KernelTooOld>())
         );
-        let other = anyhow::anyhow!("加载 vkms 模块失败").context("打开设备失败");
+        let other = anyhow::anyhow!("載入 vkms 模組失敗").context("開啟裝置失敗");
         assert!(
             !other
                 .chain()

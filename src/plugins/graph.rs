@@ -140,22 +140,22 @@ impl Catalog {
         for (id, name, inputs, outputs) in [
             (
                 RAW,
-                "原始画面",
+                "原始畫面",
                 vec![],
-                vec![port("frames", "画面", sdk::PortType::Frame, false)],
+                vec![port("frames", "畫面", sdk::PortType::Frame, false)],
             ),
             (
                 VIDEO,
-                "视频输出",
-                vec![port("video", "画面", sdk::PortType::Frame, false)],
+                "視訊輸出",
+                vec![port("video", "畫面", sdk::PortType::Frame, false)],
                 vec![],
             ),
             (
                 INPUT,
-                "远端输入",
+                "遠端輸入",
                 vec![port(
                     "commands",
-                    "输入指令",
+                    "輸入指令",
                     sdk::PortType::InputCommands,
                     true,
                 )],
@@ -163,8 +163,8 @@ impl Catalog {
             ),
             (
                 OVERLAY,
-                "叠加输出",
-                vec![port("layers", "图层", sdk::PortType::Layer, true)],
+                "疊加輸出",
+                vec![port("layers", "圖層", sdk::PortType::Layer, true)],
                 vec![],
             ),
         ] {
@@ -176,13 +176,13 @@ impl Catalog {
                         schema_version: 1,
                         name: name.into(),
                         description: match id {
-                            RAW => "提供远端解码后的原始画面。",
-                            VIDEO => "将连接的画面呈现在观看窗口。",
-                            INPUT => "将插件指令发送到远端；需单独开启控制。",
-                            _ => "将绘制图层叠加到观看画面。",
+                            RAW => "提供遠端解碼後的原始畫面。",
+                            VIDEO => "將連線的畫面呈現在觀看視窗。",
+                            INPUT => "將外掛程式指令傳送到遠端。需單獨開啟控制。",
+                            _ => "將繪製圖層疊加到觀看畫面。",
                         }
                         .into(),
-                        category: if id == RAW { "输入源" } else { "输出端" }.into(),
+                        category: if id == RAW { "輸入源" } else { "輸出端" }.into(),
                         layer_renderer: None,
                         dependencies: Vec::new(),
                         config: serde_json::json!({}),
@@ -202,16 +202,16 @@ impl Catalog {
                 let mut definition = definition.clone();
                 let (category, description) = match definition.implementation {
                     sdk::NodeImplementation::VideoShader => {
-                        ("图像处理", "处理输入画面并输出处理后的画面。")
+                        ("影像處理", "處理輸入畫面並輸出處理後的畫面。")
                     }
                     sdk::NodeImplementation::FrameAnalysis => {
-                        ("画面分析", "分析输入画面并输出分析结果。")
+                        ("畫面分析", "分析輸入畫面並輸出分析結果。")
                     }
                     sdk::NodeImplementation::Overlay | sdk::NodeImplementation::SceneSource => {
-                        ("绘制", "将绘制指令转换为叠加图层。")
+                        ("繪製", "將繪製指令轉換為疊加圖層。")
                     }
                     sdk::NodeImplementation::DetectionControl => {
-                        ("输入控制", "将检测结果转换为远端输入指令。")
+                        ("輸入控制", "將檢測結果轉換為遠端輸入指令。")
                     }
                 };
                 if definition.description.is_empty() {
@@ -226,13 +226,13 @@ impl Catalog {
                         && definition.name.len() <= 128
                         && definition.description.len() <= 1024
                         && definition.category.len() <= 128,
-                    "节点命名空间或版本无效"
+                    "節點命名空間或版本無效"
                 );
                 ensure!(
                     definition.config.is_object()
                         && definition.dependencies.len() <= 8
                         && definition.dependencies.iter().all(|id| valid_id(id)),
-                    "节点配置或依赖无效"
+                    "節點設定或依賴無效"
                 );
                 let selected = manifest.for_node(&definition.type_id)?;
                 let fields = super::parameters::Fields::new(&selected);
@@ -272,7 +272,7 @@ impl Catalog {
                                 && definition.outputs.len() == 2
                                 && definition.outputs[1].data_type == sdk::PortType::Detections))
                         && definition.outputs[0].data_type == expected.2,
-                    "节点执行契约不受支持"
+                    "節點執行契約不受支援"
                 );
                 ensure!(
                     definition
@@ -289,7 +289,7 @@ impl Catalog {
                             .collect::<BTreeSet<_>>()
                             .len()
                             == definition.outputs.len(),
-                    "节点端口ID重复"
+                    "節點連接埠ID重複"
                 );
                 ensure!(
                     definition
@@ -297,11 +297,11 @@ impl Catalog {
                         .iter()
                         .chain(&definition.outputs)
                         .all(|p| valid_id(&p.id) && p.name.len() <= 128),
-                    "无效端口"
+                    "無效連接埠"
                 );
                 ensure!(
                     !result.types.contains_key(&definition.type_id),
-                    "节点类型重复"
+                    "節點類型重複"
                 );
                 result.types.insert(
                     definition.type_id.clone(),
@@ -316,7 +316,7 @@ impl Catalog {
         Ok(result)
     }
     pub fn instantiate(&self, type_id: &str, position: [f32; 2]) -> Result<Node> {
-        let ty = self.types.get(type_id).context("节点类型不存在")?;
+        let ty = self.types.get(type_id).context("節點類型不存在")?;
         Ok(Node {
             id: uuid::Uuid::new_v4().to_string(),
             type_id: type_id.into(),
@@ -369,40 +369,40 @@ impl Document {
         Ok(Self {
             graph_format_version: 1,
             graph_id: uuid::Uuid::new_v4().to_string(),
-            name: "新节点图".into(),
+            name: "新節點圖".into(),
             nodes: vec![source, output, overlay],
             edges: vec![edge],
         })
     }
     pub fn connect(&mut self, catalog: &Catalog, from: Endpoint, to: Endpoint) -> Result<()> {
-        ensure!(from.node != to.node, "不能连接到自身");
+        ensure!(from.node != to.node, "不能連線到自身");
         let source = self
             .nodes
             .iter()
             .find(|n| n.id == from.node)
-            .context("输出节点不存在")?;
+            .context("輸出節點不存在")?;
         let destination = self
             .nodes
             .iter()
             .find(|n| n.id == to.node)
-            .context("输入节点不存在")?;
+            .context("輸入節點不存在")?;
         let a = catalog
             .ports(source, true)
             .iter()
             .find(|p| p.id == from.port)
-            .context("输出端口不存在")?;
+            .context("輸出連接埠不存在")?;
         let b = catalog
             .ports(destination, false)
             .iter()
             .find(|p| p.id == to.port)
-            .context("输入端口不存在")?;
-        ensure!(a.data_type == b.data_type, "端口类型不匹配");
+            .context("輸入連接埠不存在")?;
+        ensure!(a.data_type == b.data_type, "連接埠類型不相符");
         let many = b.many;
         // Reject a cycle before replacing any existing input connection.
         let mut pending = vec![to.node.clone()];
         let mut seen = BTreeSet::new();
         while let Some(id) = pending.pop() {
-            ensure!(id != from.node, "连线会形成环路");
+            ensure!(id != from.node, "連線會形成環路");
             if seen.insert(id.clone()) {
                 pending.extend(
                     self.edges
@@ -418,7 +418,7 @@ impl Document {
         if !many {
             self.edges.retain(|e| e.to != to);
         }
-        ensure!(self.edges.len() < 256, "连线数量超限");
+        ensure!(self.edges.len() < 256, "連線數量超限");
         let order = self
             .edges
             .iter()
@@ -444,23 +444,23 @@ pub(crate) fn compile(
     let run = || -> Result<Compiled> {
         ensure!(
             document.graph_format_version == 1 && uuid::Uuid::parse_str(&document.graph_id).is_ok(),
-            "节点图版本或ID无效"
+            "節點圖版本或ID無效"
         );
         ensure!(
             document.nodes.len() <= 64 && document.edges.len() <= 256 && document.name.len() <= 128,
-            "节点图规模超限"
+            "節點圖規模超限"
         );
         let mut nodes = BTreeMap::new();
         for node in &document.nodes {
             ensure!(
                 uuid::Uuid::parse_str(&node.id).is_ok()
                     && nodes.insert(node.id.clone(), node).is_none(),
-                "重复或无效节点ID"
+                "重複或無效節點ID"
             );
             ensure!(
                 node.position.iter().all(|p| p.is_finite())
                     && serde_json::to_vec(&node.parameters)?.len() <= 65536,
-                "节点参数或布局无效"
+                "節點參數或設定無效"
             );
         }
         let mut edge_ids = BTreeSet::new();
@@ -469,9 +469,9 @@ pub(crate) fn compile(
         for edge in &document.edges {
             ensure!(
                 edge.reroutes.len() <= 32 && edge.reroutes.iter().flatten().all(|p| p.is_finite()),
-                "中继点数量或坐标无效"
+                "中繼點數量或座標無效"
             );
-            ensure!(edge_ids.insert(&edge.id), "重复连线ID");
+            ensure!(edge_ids.insert(&edge.id), "重複連線ID");
             ensure!(
                 connections.insert((
                     &edge.from.node,
@@ -479,33 +479,33 @@ pub(crate) fn compile(
                     &edge.to.node,
                     &edge.to.port
                 )),
-                "重复连线"
+                "重複連線"
             );
-            let source = nodes.get(&edge.from.node).context("连线来源节点不存在")?;
-            let target = nodes.get(&edge.to.node).context("连线目标节点不存在")?;
+            let source = nodes.get(&edge.from.node).context("連線來源節點不存在")?;
+            let target = nodes.get(&edge.to.node).context("連線目標節點不存在")?;
             let a = catalog
                 .ports(source, true)
                 .iter()
                 .find(|p| p.id == edge.from.port)
-                .context("连线输出端口不存在")?;
+                .context("連線輸出連接埠不存在")?;
             let b = catalog
                 .ports(target, false)
                 .iter()
                 .find(|p| p.id == edge.to.port)
-                .context("连线输入端口不存在")?;
-            ensure!(a.data_type == b.data_type, "端口类型不兼容");
+                .context("連線輸入連接埠不存在")?;
+            ensure!(a.data_type == b.data_type, "連接埠類型不相容");
             let list = incoming
                 .entry((edge.to.node.clone(), edge.to.port.clone()))
                 .or_default();
             list.push(edge);
-            ensure!(b.many || list.len() == 1, "单输入端口连接了多个来源");
+            ensure!(b.many || list.len() == 1, "單輸入連接埠連線了多個來源");
         }
         let video_sinks = document
             .nodes
             .iter()
             .filter(|n| n.enabled && n.type_id == VIDEO)
             .collect::<Vec<_>>();
-        ensure!(video_sinks.len() <= 1, "每个观看窗口只允许一个视频输出");
+        ensure!(video_sinks.len() <= 1, "每個觀看視窗只允許一個視訊輸出");
         let mut roots = video_sinks.clone();
         roots.extend(
             document
@@ -528,15 +528,15 @@ pub(crate) fn compile(
             if visited.contains(id) {
                 return Ok(());
             }
-            ensure!(visiting.insert(id.into()), "节点图存在环路");
-            let node = nodes.get(id).context("节点不存在")?;
+            ensure!(visiting.insert(id.into()), "節點圖存在環路");
+            let node = nodes.get(id).context("節點不存在")?;
             let ty = catalog
                 .types
                 .get(&node.type_id)
-                .with_context(|| format!("缺少节点类型：{}", node.type_id))?;
+                .with_context(|| format!("缺少節點類型：{}", node.type_id))?;
             ensure!(
                 node.type_version == ty.definition.schema_version,
-                "节点版本不兼容"
+                "節點版本不相容"
             );
             if node.enabled
                 && let Some(manifest) = &ty.manifest
@@ -546,7 +546,7 @@ pub(crate) fn compile(
                         .dependencies
                         .iter()
                         .all(|id| catalog.providers.contains(id)),
-                    "{} 缺少推理依赖",
+                    "{} 缺少推理依賴",
                     ty.definition.name
                 );
             }
@@ -558,7 +558,7 @@ pub(crate) fn compile(
                     if ![VIDEO, OVERLAY, INPUT].contains(&node.type_id.as_str()) && !port.optional {
                         ensure!(
                             edges.is_some_and(|e| !e.is_empty()),
-                            "{} 的 {} 尚未连接",
+                            "{} 的 {} 尚未連線",
                             node.name,
                             port.name
                         );
@@ -634,7 +634,7 @@ pub(crate) fn compile(
                     let source = upstream(node)
                         .and_then(|id| frames.get(id))
                         .copied()
-                        .context("视频输入没有可用帧")?;
+                        .context("視訊輸入沒有可用影格")?;
                     if node.enabled {
                         let spec = instance(node, manifest);
                         videos.push(super::video::VideoRequest {
@@ -657,7 +657,7 @@ pub(crate) fn compile(
                             upstream(node)
                                 .and_then(|id| frames.get(id))
                                 .copied()
-                                .context("分析输入没有可用帧")?
+                                .context("分析輸入沒有可用影格")?
                         } else {
                             0
                         };
@@ -709,7 +709,7 @@ pub(crate) fn compile(
             .iter()
             .filter(|e| nodes[&e.to.node].enabled && nodes[&e.to.node].type_id == INPUT)
             .collect::<Vec<_>>();
-        ensure!(input_edges.len() <= 4, "每个窗口最多允许四个输入来源");
+        ensure!(input_edges.len() <= 4, "每個視窗最多允許四個輸入來源");
         let control_gates = |node_id: &str| -> Result<Vec<ActivationSpec>> {
             let node = nodes[node_id];
             catalog.types[&node.type_id]
@@ -722,7 +722,7 @@ pub(crate) fn compile(
             if send_input || drawn {
                 analyses
                     .get_mut(analysis)
-                    .context("控制来源不存在")?
+                    .context("控制來源不存在")?
                     .controls
                     .push(ControlSpec {
                         instance: instance.clone(),
@@ -735,7 +735,7 @@ pub(crate) fn compile(
             if let Some((analysis, renderer)) = layer_sources.get(&edge.from.node) {
                 analyses
                     .get_mut(analysis)
-                    .context("分析来源不存在")?
+                    .context("分析來源不存在")?
                     .renderers
                     .push(RenderSpec {
                         instance: renderer.clone(),
@@ -747,26 +747,26 @@ pub(crate) fn compile(
                 let renderer_type = definition
                     .layer_renderer
                     .as_ref()
-                    .context("图层输出缺少外置绘制节点")?;
+                    .context("圖層輸出缺少外置繪製節點")?;
                 let renderer = catalog
                     .types
                     .get(renderer_type)
-                    .context("未安装所需绘制节点")?;
+                    .context("未安裝所需繪製節點")?;
                 ensure!(
                     renderer.definition.implementation == sdk::NodeImplementation::Overlay,
-                    "图层绘制依赖类型错误"
+                    "圖層繪製依賴類型錯誤"
                 );
-                let manifest = renderer.manifest.as_ref().context("图层绘制依赖必须外置")?;
+                let manifest = renderer.manifest.as_ref().context("圖層繪製依賴必須外置")?;
                 ensure!(
                     manifest
                         .dependencies
                         .iter()
                         .all(|id| catalog.providers.contains(id)),
-                    "绘制节点缺少推理依赖"
+                    "繪製節點缺少推理依賴"
                 );
                 analyses
                     .get_mut(analysis)
-                    .context("分析来源不存在")?
+                    .context("分析來源不存在")?
                     .renderers
                     .push(RenderSpec {
                         instance: InstanceSpec {
@@ -782,7 +782,7 @@ pub(crate) fn compile(
         }
         ensure!(
             analyses.values().all(|a| a.renderers.len() <= 4),
-            "每个分析支路最多4个绘制节点"
+            "每個分析支路最多4個繪製節點"
         );
         let analyses = analyses
             .into_values()
@@ -790,13 +790,13 @@ pub(crate) fn compile(
             .collect::<Vec<_>>();
         ensure!(
             analyses.len() <= 4 && videos.len() <= 8,
-            "当前后端最多4个分析实例、8个GPU节点"
+            "目前後端最多4個分析執行個體、8個GPU節點"
         );
         let warnings = document
             .nodes
             .iter()
             .filter(|n| !visited.contains(&n.id))
-            .map(|n| format!("{} 未连接到输出，不会执行", n.name))
+            .map(|n| format!("{} 未連線到輸出，不會執行", n.name))
             .collect();
         Ok(Compiled {
             document: document.clone(),
@@ -850,16 +850,16 @@ pub fn list() -> Result<Vec<Document>> {
 pub fn load(path: &Path) -> Result<Document> {
     ensure!(
         std::fs::metadata(path)?.len() <= MAX_FILE as u64,
-        "图文件过大"
+        "圖檔案過大"
     );
     let bytes = std::fs::read(path)?;
-    ensure!(bytes.len() <= MAX_FILE, "图文件过大");
+    ensure!(bytes.len() <= MAX_FILE, "圖檔案過大");
     let document: Document = serde_json::from_slice(&bytes)?;
     ensure!(
         document.graph_format_version == 1
             && document.nodes.len() <= 64
             && document.edges.len() <= 256,
-        "图文件版本或规模不受支持"
+        "圖檔案版本或規模不受支援"
     );
     ensure!(
         document.nodes.iter().all(|n| n.inputs.len() <= 16
@@ -868,12 +868,12 @@ pub fn load(path: &Path) -> Result<Document> {
                 .iter()
                 .all(|x| x.is_finite() && x.abs() <= 1_000_000.0)
             && n.name.len() <= 128),
-        "节点布局或端口规模无效"
+        "節點設定或連接埠規模無效"
     );
     Ok(document)
 }
 fn atomic_write(path: &Path, bytes: &[u8]) -> Result<()> {
-    ensure!(bytes.len() <= MAX_FILE, "图文件过大");
+    ensure!(bytes.len() <= MAX_FILE, "圖檔案過大");
     std::fs::create_dir_all(path.parent().context("graph directory")?)?;
     let temp = path.with_extension(format!("{}.tmp", uuid::Uuid::new_v4()));
     let result = (|| -> Result<()> {

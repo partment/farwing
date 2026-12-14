@@ -80,7 +80,7 @@ pub(super) fn show(ui: &mut Ui, rgb: &mut [u8; 3], opacity: &mut u8) {
     ui.spacing_mut().interact_size.y = theme::COMPACT_HEIGHT;
     ui.horizontal(|ui| {
         ui.label(
-            egui::RichText::new("画笔颜色")
+            egui::RichText::new("畫筆顏色")
                 .size(theme::COMPACT_TEXT)
                 .strong(),
         );
@@ -139,7 +139,7 @@ pub(super) fn show(ui: &mut Ui, rgb: &mut [u8; 3], opacity: &mut u8) {
         ),
         4.,
     );
-    response.on_hover_text("选择饱和度与明度");
+    response.on_hover_text("選擇飽和度與明度");
 
     let (r, response) = ui.allocate_exact_size(
         vec2(width, theme::ANNOTATION_COLOR_BAR_HEIGHT),
@@ -257,9 +257,9 @@ pub(super) fn show(ui: &mut Ui, rgb: &mut [u8; 3], opacity: &mut u8) {
     crate::ui::controls::observe_notice(
         ui.ctx(),
         "annotation-color-error",
-        "颜色格式无效",
+        "顏色格式無效",
         crate::ui::controls::DialogIcon::Error,
-        editor.invalid_hex.then_some("请输入六位十六进制颜色"),
+        editor.invalid_hex.then_some("請輸入六位十六進位顏色"),
     );
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = 10.;

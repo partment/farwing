@@ -50,10 +50,10 @@ pub(crate) fn unavailable() -> Option<&'static str> {
     static REFUSAL: std::sync::OnceLock<Option<&'static str>> = std::sync::OnceLock::new();
     *REFUSAL.get_or_init(|| match super::host_service::vault::sid(std::process::id()) {
         Ok(sid) if sid == LOCAL_SYSTEM => {
-            Some("以 SYSTEM 身份运行（无人值守模式）时不提供终端")
+            Some("以 SYSTEM 身分執行（無人操作模式）時不提供終端機")
         }
         Ok(_) => None,
-        Err(_) => Some("无法确认运行身份，不提供终端"),
+        Err(_) => Some("無法確認執行身分，不提供終端機"),
     })
 }
 
@@ -102,7 +102,7 @@ struct Job(HANDLE);
 impl Job {
     fn create() -> Result<Self> {
         // SAFETY: both arguments are optional and the out-parameter is owned.
-        let handle = unsafe { CreateJobObjectW(None, None) }.context("创建作业对象失败")?;
+        let handle = unsafe { CreateJobObjectW(None, None) }.context("建立作業物件失敗")?;
         let job = Self(handle);
         let mut limits = JOBOBJECT_EXTENDED_LIMIT_INFORMATION::default();
         limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
@@ -116,14 +116,14 @@ impl Job {
                 std::mem::size_of::<JOBOBJECT_EXTENDED_LIMIT_INFORMATION>() as u32,
             )
         }
-        .context("设置作业对象失败")?;
+        .context("設定作業物件失敗")?;
         Ok(job)
     }
 
     fn assign(&self, process: HANDLE) -> Result<()> {
         // SAFETY: both handles are live; the process is ours to put in a job
         // as long as it has not already joined one.
-        unsafe { AssignProcessToJobObject(self.0, process) }.context("把 shell 放进作业对象失败")
+        unsafe { AssignProcessToJobObject(self.0, process) }.context("把 shell 放進作業物件失敗")
     }
 
     fn terminate(&self) {
@@ -193,7 +193,7 @@ impl Session {
         // SAFETY: both pairs are live handles from `CreatePipe`; the console
         // takes its own reference to the two ends it is given.
         let console = unsafe {
-            CreatePseudoConsole(size, input_read, output_write, 0).context("创建伪控制台失败")?
+            CreatePseudoConsole(size, input_read, output_write, 0).context("建立偽控制台失敗")?
         };
         // The console holds these; ours would only keep them open.
         // SAFETY: the handles are ours to close and are not used again.
@@ -290,7 +290,7 @@ impl Session {
     pub(crate) fn write(&self, data: &[u8]) -> Result<usize> {
         let channel = self.input.lock().unwrap_or_else(|e| e.into_inner());
         let Some(sender) = channel.as_ref() else {
-            bail!("伪控制台已关闭");
+            bail!("偽控制台已關閉");
         };
         let room = INPUT_QUEUE.saturating_sub(self.queued.load(Ordering::Acquire));
         let take = data.len().min(room);
@@ -307,7 +307,7 @@ impl Session {
             }
             Err(TrySendError::Disconnected(_)) => {
                 self.queued.fetch_sub(take, Ordering::AcqRel);
-                bail!("伪控制台已关闭")
+                bail!("偽控制台已關閉")
             }
         }
     }
@@ -319,7 +319,7 @@ impl Session {
             Y: rows.max(1) as i16,
         };
         // SAFETY: the console is live for the life of `self`.
-        unsafe { ResizePseudoConsole(self.console, size) }.context("调整伪控制台尺寸失败")
+        unsafe { ResizePseudoConsole(self.console, size) }.context("調整偽控制台尺寸失敗")
     }
 
     /// Whether the shell has exited.
@@ -392,7 +392,7 @@ fn pipe() -> Result<(HANDLE, HANDLE)> {
     // SAFETY: both out-parameters are live, and no security attributes means
     // the handles are not inherited, which is what `spawn` needs to set up
     // explicitly for the console.
-    unsafe { CreatePipe(&mut read, &mut write, None, 0) }.context("创建管道失败")?;
+    unsafe { CreatePipe(&mut read, &mut write, None, 0) }.context("建立管道失敗")?;
     Ok((read, write))
 }
 
@@ -411,7 +411,7 @@ fn spawn(shell: &str, console: HPCON) -> Result<(HANDLE, Job)> {
     let list = LPPROC_THREAD_ATTRIBUTE_LIST(storage.as_mut_ptr().cast());
     // SAFETY: `storage` is at least `size` bytes, as the call above reported.
     unsafe { InitializeProcThreadAttributeList(Some(list), 1, None, &mut size) }
-        .context("初始化进程属性失败")?;
+        .context("初始化處理程序屬性失敗")?;
     let attribute = unsafe {
         UpdateProcThreadAttribute(
             list,
@@ -429,7 +429,7 @@ fn spawn(shell: &str, console: HPCON) -> Result<(HANDLE, Job)> {
     if let Err(error) = attribute {
         // SAFETY: the list was initialized above and is not used again.
         unsafe { DeleteProcThreadAttributeList(list) };
-        return Err(error).context("设置伪控制台属性失败");
+        return Err(error).context("設定偽控制台屬性失敗");
     }
 
     // Quoted, so a shell under a path with spaces (a `ComSpec` in
@@ -474,7 +474,7 @@ fn spawn(shell: &str, console: HPCON) -> Result<(HANDLE, Job)> {
     // SAFETY: the attribute list was initialized and is no longer needed once
     // the process exists.
     unsafe { DeleteProcThreadAttributeList(list) };
-    created.context("启动 shell 失败")?;
+    created.context("啟動 shell 失敗")?;
 
     // The shell is still suspended: put it in the job, then let it run. A
     // shell that cannot be contained is not started at all.
@@ -483,7 +483,7 @@ fn spawn(shell: &str, console: HPCON) -> Result<(HANDLE, Job)> {
         // live; `u32::MAX` is the documented failure value.
         (unsafe { ResumeThread(process.hThread) } != u32::MAX)
             .then_some(())
-            .context("启动 shell 失败")
+            .context("啟動 shell 失敗")
     });
     // SAFETY: the thread handle is ours and not used again; on failure the
     // process handle is too.

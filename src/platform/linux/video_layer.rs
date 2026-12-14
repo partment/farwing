@@ -139,7 +139,7 @@ impl VideoLayer {
     ) -> Result<()> {
         anyhow::ensure!(
             width > 0 && height > 0 && pixels.len() >= (width as usize * height as usize * 4),
-            "视频帧尺寸与数据不匹配"
+            "視訊影格尺寸與資料不相符"
         );
         let reuse = matches!(
             &self.frame,
@@ -182,7 +182,7 @@ impl VideoLayer {
             ..
         }) = self.frame.as_ref()
         else {
-            anyhow::bail!("视频纹理不可用");
+            anyhow::bail!("視訊紋理不可用");
         };
         write_plane(queue, texture, width, height, 4, pixels);
         Ok(())
@@ -205,7 +205,7 @@ impl VideoLayer {
             width > 0
                 && height > 0
                 && data.len() >= luma_bytes + chroma_width as usize * chroma_height as usize * 2,
-            "视频帧尺寸与数据不匹配"
+            "視訊影格尺寸與資料不相符"
         );
         // 导入进来的帧只读，不能当上传目标复用。
         let reuse = matches!(
@@ -264,7 +264,7 @@ impl VideoLayer {
             ..
         }) = self.frame.as_ref()
         else {
-            anyhow::bail!("视频纹理不可用");
+            anyhow::bail!("視訊紋理不可用");
         };
         write_plane(queue, luma, width, height, 1, &data[..luma_bytes]);
         write_plane(
@@ -294,10 +294,10 @@ impl VideoLayer {
     ) -> Result<()> {
         anyhow::ensure!(
             frame.width > 0 && frame.height > 0 && frame.origin.0 % 2 == 0 && frame.origin.1 % 2 == 0,
-            "零拷贝帧的尺寸或裁剪原点不合法"
+            "零複製影格的尺寸或裁剪原點不合法"
         );
         let coded = (frame.planes[0].width, frame.planes[0].height);
-        anyhow::ensure!(coded.0 > 0 && coded.1 > 0, "零拷贝帧的 coded 尺寸不合法");
+        anyhow::ensure!(coded.0 > 0 && coded.1 > 0, "零複製影格的 coded 尺寸不合法");
         let plane = |index: usize, format: wgpu::TextureFormat| -> Result<wgpu::Texture> {
             let plane = &frame.planes[index];
             let size = wgpu::Extent3d {
@@ -317,17 +317,17 @@ impl VideoLayer {
                 view_formats: Vec::new(),
             };
             let handle = unsafe { device.as_hal::<wgpu::hal::api::Vulkan>() }
-                .context("导入 dma-buf 需要 Vulkan 设备")?;
+                .context("匯入 dma-buf 需要 Vulkan 裝置")?;
             let imported = unsafe {
                 handle.texture_from_dmabuf_fd(
-                    plane.fd.try_clone().context("复制 dma-buf 描述符失败")?,
+                    plane.fd.try_clone().context("複製 dma-buf 描述元失敗")?,
                     &descriptor,
                     plane.modifier,
                     plane.pitch,
                     plane.offset,
                 )
             }
-            .map_err(|error| anyhow::anyhow!("导入 dma-buf 失败：{error:?}"))?;
+            .map_err(|error| anyhow::anyhow!("匯入 dma-buf 失敗：{error:?}"))?;
             Ok(unsafe {
                 device.create_texture_from_hal::<wgpu::hal::api::Vulkan>(
                     imported,
@@ -618,7 +618,7 @@ fn vs_main(@builtin(vertex_index) index: u32) -> VertexOutput {
     );
     let rotated = matrix * (corner - vec2<f32>(0.5, 0.5));
     let unit = rotated + vec2<f32>(0.5, 0.5);
-    // coded 纹理上只取可见的那一块（见 Rust 侧 `Uniform::source`）。
+    // coded 紋理上只取可見的那一塊（見 Rust 側 `Uniform::source`）。
     out.uv = settings.source.xy + unit * settings.source.zw;
     return out;
 }

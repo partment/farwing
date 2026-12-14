@@ -16,10 +16,10 @@ impl EncoderCodec {
     pub const ALL: [Self; 4] = [Self::Automatic, Self::Av1, Self::H265, Self::H264];
     pub fn label(self) -> &'static str {
         match self {
-            Self::Automatic => "自动协商 AV1 / H.265 / H.264",
-            Self::H264 => "仅 H.264",
-            Self::H265 => "仅 H.265",
-            Self::Av1 => "仅 AV1",
+            Self::Automatic => "自動協商 AV1 / H.265 / H.264",
+            Self::H264 => "僅 H.264",
+            Self::H265 => "僅 H.265",
+            Self::Av1 => "僅 AV1",
         }
     }
 }
@@ -58,17 +58,17 @@ impl EncodingSettings {
             let max = crate::features::stream_control::MAX_CUSTOM_BITRATE_MBPS;
             anyhow::ensure!(
                 (1..=max).contains(&mbps),
-                "视频码率上限应为 1 到 {max} Mbps"
+                "視訊位元率上限應為 1 到 {max} Mbps"
             );
         }
         anyhow::ensure!(
             !self.preferred_codec.restricted(),
-            "格式首选不能包含强制限制"
+            "格式首選不能包含強制限制"
         );
         anyhow::ensure!(
             self.mode != EncoderMode::Software
                 || matches!(self.codec, EncoderCodec::Automatic | EncoderCodec::H264),
-            "软件编码仅支持 H.264，请选择自动或 H.264"
+            "軟體編碼僅支援 H.264，請選擇自動或 H.264"
         );
         Ok(())
     }
@@ -81,7 +81,7 @@ impl EncodingSettings {
             .collect();
         anyhow::ensure!(
             !selected.is_empty(),
-            "当前屏幕没有符合本机编码设置的可用编码器"
+            "目前螢幕沒有符合本機編碼設定的可用編碼器"
         );
         Ok(selected)
     }

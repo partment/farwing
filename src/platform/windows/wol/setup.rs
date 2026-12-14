@@ -16,18 +16,18 @@ pub(crate) struct AdapterKey {
 }
 impl AdapterKey {
     pub fn validate(&self) -> Result<()> {
-        uuid::Uuid::parse_str(&self.guid).context("网卡标识无效")?;
+        uuid::Uuid::parse_str(&self.guid).context("網路卡識別碼無效")?;
         ensure!(
             self.guid.len() == 36
                 && self
                     .guid
                     .bytes()
                     .all(|b| b.is_ascii_hexdigit() || b == b'-'),
-            "网卡标识无效"
+            "網路卡識別碼無效"
         );
         ensure!(
             self.mac.len() == 12 && self.mac.bytes().all(|b| b.is_ascii_hexdigit()),
-            "网卡MAC无效"
+            "網路卡MAC無效"
         );
         Ok(())
     }
@@ -41,13 +41,13 @@ pub(crate) struct Property {
 impl Property {
     pub fn title(&self) -> &str {
         match self.key.as_str() {
-            "WakeOnMagicPacket" => "魔术包唤醒（系统）",
-            "*WakeOnMagicPacket" => "魔术包唤醒（驱动）",
-            "AllowComputerToTurnOffDevice" => "网卡电源管理",
-            "S5WakeOnLan" => "关机后唤醒",
-            "EnablePME" => "电源管理事件（PME）",
-            "DeviceWake" => "允许网卡唤醒电脑",
-            "MagicPacketOnly" => "仅允许魔术包唤醒",
+            "WakeOnMagicPacket" => "喚醒封包喚醒（系統）",
+            "*WakeOnMagicPacket" => "喚醒封包喚醒（驅動程式）",
+            "AllowComputerToTurnOffDevice" => "網路卡電源管理",
+            "S5WakeOnLan" => "關機後喚醒",
+            "EnablePME" => "電源管理事件（PME）",
+            "DeviceWake" => "允許網路卡喚醒電腦",
+            "MagicPacketOnly" => "僅允許喚醒封包喚醒",
             _ => &self.key,
         }
     }
@@ -80,7 +80,7 @@ pub(crate) fn inspect(
     }
     ensure!(
         !apply || (target.is_some() && crate::platform::windows::components::elevated()?),
-        "配置网卡需要管理员权限"
+        "設定網路卡需要管理員權限"
     );
     ensure!(!cancel.is_cancelled(), "操作已取消");
     let init = match target {
@@ -106,7 +106,7 @@ pub(crate) fn inspect(
     } as usize;
     ensure!(
         length > 0 && length < directory.len(),
-        "Windows系统目录不可用"
+        "Windows系統資料夾不可用"
     );
     let exe = std::path::PathBuf::from(String::from_utf16_lossy(&directory[..length]))
         .join("WindowsPowerShell/v1.0/powershell.exe");
@@ -123,7 +123,7 @@ pub(crate) fn inspect(
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()
-        .context("无法启动网卡配置检查")?;
+        .context("無法啟動網路卡設定檢查")?;
     let stdout = child.stdout.take().unwrap();
     let stderr = child.stderr.take().unwrap();
     let output = std::thread::spawn(move || {
@@ -143,7 +143,7 @@ pub(crate) fn inspect(
             let _ = child.kill();
             let _ = child.wait();
             break Err(anyhow::anyhow!(
-                "网卡检查或配置已取消/超时；请重新检查实际状态"
+                "網路卡檢查或設定已取消/逾時。請重新檢查實際狀態"
             ));
         }
         match child.try_wait() {
@@ -158,14 +158,14 @@ pub(crate) fn inspect(
     };
     let data = output
         .join()
-        .map_err(|_| anyhow::anyhow!("网卡结果读取中断"))??;
+        .map_err(|_| anyhow::anyhow!("網路卡結果讀取中斷"))??;
     let _ = errors.join();
     ensure!(
         outcome?.success(),
-        "网卡检查或配置失败；请确认目标仍存在且有读取/配置权限"
+        "網路卡檢查或設定失敗。請確認目標仍存在且有讀取/設定權限"
     );
-    ensure!(data.len() <= 1024 * 1024, "网卡结果过大");
-    serde_json::from_slice(&data).context("网卡检查结果格式错误")
+    ensure!(data.len() <= 1024 * 1024, "網路卡結果過大");
+    serde_json::from_slice(&data).context("網路卡檢查結果格式錯誤")
 }
 
 /// CLI is only a narrowly scoped local elevation helper; cloud authorization
@@ -175,7 +175,7 @@ pub(crate) fn configure_elevated(guid: String, mac: String) -> Result<()> {
     let result = inspect(Some(&key), true, &CancellationToken::new())?;
     ensure!(
         result.len() == 1 && result[0].errors.is_empty(),
-        "部分网卡设置失败，请重新检查；已成功的设置保留"
+        "部分網路卡設定失敗，請重新檢查。已成功的設定保留"
     );
     Ok(())
 }
@@ -212,13 +212,13 @@ pub(crate) fn configure(key: &AdapterKey, cancel: &CancellationToken) -> Result<
         ..Default::default()
     };
     ensure!(!cancel.is_cancelled(), "操作已取消");
-    unsafe { ShellExecuteExW(&mut info) }.context("网卡配置未启动（可能取消了管理员授权）")?;
+    unsafe { ShellExecuteExW(&mut info) }.context("網路卡設定未啟動（可能取消了管理員授權）")?;
     let handle = crate::platform::windows::host_service::pipe::Handle(info.hProcess);
-    ensure!(!handle.0.is_invalid(), "网卡配置进程不可用");
+    ensure!(!handle.0.is_invalid(), "網路卡設定處理程序不可用");
     // Once elevated configuration starts, wait for its bounded operation. Do not
     // interrupt an arbitrary successful subset by killing the privileged helper.
     let result = unsafe { WaitForSingleObject(handle.0, 60_000) };
-    ensure!(result == WAIT_OBJECT_0, "网卡配置尚未结束；请稍后重新检查");
+    ensure!(result == WAIT_OBJECT_0, "網路卡設定尚未結束。請稍後重新檢查");
     let mut code = 0;
     unsafe {
         GetExitCodeProcess(handle.0, &mut code)?;
@@ -226,7 +226,7 @@ pub(crate) fn configure(key: &AdapterKey, cancel: &CancellationToken) -> Result<
     let mut rows = inspect(Some(key), false, cancel)?;
     if code != 0 {
         for row in &mut rows {
-            row.errors.push("部分设置未完成，请检查当前状态".into());
+            row.errors.push("部分設定未完成，請檢查目前狀態".into());
         }
     }
     Ok(rows)

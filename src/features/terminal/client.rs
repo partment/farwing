@@ -79,10 +79,10 @@ impl Transport {
                 return Ok(channel);
             }
             if cancel.is_cancelled() {
-                bail!("终端连接已取消");
+                bail!("終端機連線已取消");
             }
             if tokio::time::Instant::now() >= deadline {
-                bail!("终端数据通道未建立");
+                bail!("終端機資料通道未建立");
             }
             tokio::time::sleep(Duration::from_millis(20)).await;
         }
@@ -118,7 +118,7 @@ impl Connection {
         let transport = inner.terminal_transport();
         let frames = transport
             .take_frames()
-            .context("终端通道已经绑定过另一条连接")?;
+            .context("終端機通道已經綁定過另一條連線")?;
         transport.wait_open(cancel).await?;
         Ok(Self {
             inner,
@@ -128,15 +128,15 @@ impl Connection {
     }
 
     pub(crate) async fn send(&self, kind: FrameType, session: u32, payload: &[u8]) -> Result<()> {
-        let channel = self.transport.channel().context("终端连接已断开")?;
+        let channel = self.transport.channel().context("終端機連線已中斷")?;
         ensure!(
             channel.ready_state() == RTCDataChannelState::Open,
-            "终端数据通道已关闭"
+            "終端機資料通道已關閉"
         );
         let bytes = Bytes::from(Frame::encode(kind, session, payload));
         tokio::time::timeout(Duration::from_secs(10), channel.send(&bytes))
             .await
-            .context("发送终端消息超时")??;
+            .context("傳送終端機訊息逾時")??;
         Ok(())
     }
 
@@ -162,21 +162,21 @@ pub(crate) async fn resolve_device(
 ) -> Result<DeviceInfo> {
     ensure!(
         device.is_some() != device_id.is_some(),
-        "请用设备名称或 --device-id 指定一台设备"
+        "請用裝置名稱或 --device-id 指定一台裝置"
     );
     let list = client.list_devices().await?;
     if let Some(id) = device_id {
-        ensure!(list.current_device.device_id != id, "不能连接本机虚拟设备");
+        ensure!(list.current_device.device_id != id, "不能連線本機虛擬裝置");
     }
     let mut matches = list.my_binded_devices.iter().filter(|candidate| {
         device_id.map_or(candidate.alias == device.unwrap_or_default(), |id| {
             candidate.device_id == id
         })
     });
-    let first = matches.next().context("账号里没有这台设备")?;
+    let first = matches.next().context("帳號裡沒有這台裝置")?;
     ensure!(
         matches.next().is_none(),
-        "设备名称不唯一，请改用 --device-id"
+        "裝置名稱不唯一，請改用 --device-id"
     );
     first.validated_device_id()?;
     ensure!(
@@ -184,7 +184,7 @@ pub(crate) async fn resolve_device(
             && first.is_connected()
             && first.controllable
             && first.controlled_support,
-        "设备当前不可连接"
+        "裝置目前不可連線"
     );
     Ok(first.clone())
 }
@@ -195,7 +195,7 @@ async fn validate_target(client: &AuthenticatedClient, device: &DeviceInfo) -> R
         .my_binded_devices
         .iter()
         .find(|candidate| candidate.device_id == device.device_id)
-        .context("设备已不在当前账号中")?;
+        .context("裝置已不在目前帳號中")?;
     current.validated_device_id()?;
     ensure!(
         matches!(current.platform, 1 | 4)
@@ -203,7 +203,7 @@ async fn validate_target(client: &AuthenticatedClient, device: &DeviceInfo) -> R
             && current.is_connected()
             && current.controllable
             && current.controlled_support,
-        "设备当前不可连接"
+        "裝置目前不可連線"
     );
     Ok(current.clone())
 }

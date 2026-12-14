@@ -16,7 +16,7 @@ use windows::{
 const SERVICE: &str = "OpenUUYCInputService";
 use deployment::RECEIPT;
 #[derive(Debug, thiserror::Error)]
-#[error("需要更新被控服务")]
+#[error("需要更新被控服務")]
 pub(crate) struct NeedsUpdate;
 fn wide(s: &str) -> Vec<u16> {
     s.encode_utf16().chain(Some(0)).collect()
@@ -52,14 +52,14 @@ fn images() -> Result<Images> {
     let path = directory()?.join("images.json");
     ensure!(
         std::fs::metadata(&path)?.len() < 4096,
-        "被控服务登记信息无效"
+        "被控服務登記資訊無效"
     );
     Ok(serde_json::from_slice(&std::fs::read(path)?)?)
 }
 pub(crate) fn verify_client(pid: u32) -> Result<()> {
     ensure!(
         super::process::image_hash(&super::process::image(pid)?)? == images()?.client,
-        "控制中心与已安装被控服务不匹配，请更新组件"
+        "控制中心與已安裝被控服務不相符，請更新元件"
     );
     Ok(())
 }
@@ -91,7 +91,7 @@ fn verify_service(service: &Sc) -> Result<bool> {
             crate::platform::windows::components::migration::legacy_service_command(&path)?;
         ensure!(
             config.dwServiceType == SERVICE_WIN32_OWN_PROCESS && (current || previous),
-            "现有同名服务不属于本程序，已保留"
+            "現有同名服務不屬於本程式，已保留"
         );
         Ok(current)
     }
@@ -104,11 +104,11 @@ pub(crate) fn status() -> Result<Status> {
         if owned {
             ensure!(
                 std::fs::read_to_string(dir.join("owner.txt"))? == RECEIPT,
-                "被控服务目录归属不匹配"
+                "被控服務資料夾歸屬不相符"
             );
         }
         return Ok(Status {
-            label: "未安装".into(),
+            label: "未安裝".into(),
             installed: false,
             removable: owned,
             ready: false,
@@ -131,9 +131,9 @@ pub(crate) fn status() -> Result<Status> {
         label: if !current || !compatible {
             "需要更新"
         } else if state.dwCurrentState == SERVICE_RUNNING {
-            "已运行"
+            "已執行"
         } else {
-            "已安装，未运行"
+            "已安裝，未執行"
         }
         .into(),
         installed: true,
@@ -150,7 +150,7 @@ pub(crate) fn verify_resident(pid: u32) -> Result<()> {
 fn verify_endpoint(pid: u32, check_client: bool) -> Result<()> {
     let manager = manager(SC_MANAGER_CONNECT)?;
     let service = service(&manager, SERVICE_QUERY_CONFIG | SERVICE_QUERY_STATUS)?
-        .context("被控服务未安装")?;
+        .context("被控服務未安裝")?;
     if !verify_service(&service)? {
         return Err(NeedsUpdate.into());
     }
@@ -167,7 +167,7 @@ fn verify_endpoint(pid: u32, check_client: bool) -> Result<()> {
     }
     ensure!(
         pid != 0 && state.dwCurrentState == SERVICE_RUNNING && state.dwProcessId == pid,
-        "被控服务身份无效"
+        "被控服務身分無效"
     );
     // Ordinary users cannot open the SYSTEM process. SCM owns both the verified
     // executable path and running PID; the pipe supplies its server PID.
@@ -180,7 +180,7 @@ fn verify_endpoint(pid: u32, check_client: bool) -> Result<()> {
     }
     ensure!(
         super::process::image_hash(&deployment::image()?)? == registered.host,
-        "被控服务文件与登记信息不匹配"
+        "被控服務檔案與登記資訊不相符"
     );
     Ok(())
 }
@@ -205,14 +205,14 @@ fn stop(service: &Sc) -> Result<()> {
         }
         ensure!(
             start.elapsed() < Duration::from_secs(10),
-            "被控服务仍在退出，请稍后重试"
+            "被控服務仍在結束，請稍後再試一次"
         );
         std::thread::sleep(Duration::from_millis(50));
     }
 }
 
 #[derive(Debug, thiserror::Error)]
-#[error("被控服务仍有活动的输入或画面会话，请断开连接后重试")]
+#[error("被控服務仍有活動的輸入或畫面工作階段，請中斷連線後再試一次")]
 pub(crate) struct ActiveSession;
 
 // A repair/uninstall cannot invalidate a live input or capture agent.
@@ -245,7 +245,7 @@ fn ensure_idle(service: &Sc) -> Result<()> {
                 super::resident::call(super::resident::Request::Quiescent)?.checked()?,
                 super::resident::Reply::Done
             ),
-            "后台会话尚未排空"
+            "背景工作階段尚未排空"
         );
     }
     let snapshot = super::pipe::Handle(unsafe { CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0)? });
@@ -266,9 +266,9 @@ fn ensure_idle(service: &Sc) -> Result<()> {
             || !String::from_utf16_lossy(&entry.szExeFile[..len]).eq_ignore_ascii_case(
                 deployment::image()?
                     .file_name()
-                    .context("安装文件名无效")?
+                    .context("安裝檔名無效")?
                     .to_str()
-                    .context("安装文件名无效")?,
+                    .context("安裝檔名無效")?,
             ))
         {
             // A service-launched ordinary control center is not a privileged
@@ -285,7 +285,7 @@ fn ensure_idle(service: &Sc) -> Result<()> {
     if let Err(e) = result {
         ensure!(
             e.code() == ERROR_NO_MORE_FILES.to_hresult(),
-            "无法检查被控服务使用状态：{e}"
+            "無法檢查被控服務使用狀態：{e}"
         );
     }
     Ok(())
@@ -328,7 +328,7 @@ pub(crate) fn start_installed() -> Result<()> {
         &manager,
         SERVICE_QUERY_CONFIG | SERVICE_QUERY_STATUS | SERVICE_START,
     )?
-    .context("服务尚未安装")?;
+    .context("服務尚未安裝")?;
     verify_service(&service)?;
     let mut state = SERVICE_STATUS::default();
     unsafe {
@@ -434,7 +434,7 @@ pub(crate) fn install(allow_sas: bool) -> Result<bool> {
         let service = service
             .as_ref()
             .or(existing.as_ref())
-            .context("服务句柄缺失")?;
+            .context("服務控制代碼遺失")?;
         let mut actions = [
             SC_ACTION {
                 Type: SC_ACTION_RESTART,
@@ -520,11 +520,11 @@ pub(crate) fn uninstall() -> Result<bool> {
             std::fs::symlink_metadata(&directory)?.file_attributes()
                 & FILE_ATTRIBUTE_REPARSE_POINT.0
                 == 0,
-            "被控服务目录不可为重解析点"
+            "被控服務資料夾不可為重解析點"
         );
         ensure!(
             std::fs::read_to_string(directory.join("owner.txt"))? == RECEIPT,
-            "被控服务目录归属不匹配，已保留"
+            "被控服務資料夾歸屬不相符，已保留"
         );
     }
 

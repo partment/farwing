@@ -110,7 +110,7 @@ impl Tray {
                 None,
             )?;
             let tray = Self { window };
-            ensure!(add(window), "无法创建托盘图标");
+            ensure!(add(window), "無法建立系統匣圖示");
             Ok(tray)
         }
     }
@@ -123,7 +123,7 @@ impl Tray {
             match badge_icon() {
                 Ok(icon) => icon,
                 Err(error) => {
-                    tracing::warn!(error = %format!("{error:#}"), "托盘角标合成失败");
+                    tracing::warn!(error = %format!("{error:#}"), "系統匣角標合成失敗");
                     return;
                 }
             }
@@ -173,9 +173,9 @@ unsafe extern "system" fn procedure(
             }
             WM_RBUTTONUP | WM_CONTEXTMENU => unsafe {
                 if let Ok(menu) = CreatePopupMenu() {
-                    let _ = AppendMenuW(menu, MF_STRING, 1, w!("打开 OpenUUYC"));
+                    let _ = AppendMenuW(menu, MF_STRING, 1, w!("開啟 OpenUUYC"));
                     let _ = AppendMenuW(menu, MF_SEPARATOR, 0, None);
-                    let _ = AppendMenuW(menu, MF_STRING, 2, w!("退出"));
+                    let _ = AppendMenuW(menu, MF_STRING, 2, w!("結束"));
                     let mut point = POINT::default();
                     let _ = GetCursorPos(&mut point);
                     let _ = SetForegroundWindow(window);

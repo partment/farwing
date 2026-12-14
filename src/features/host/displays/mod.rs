@@ -143,9 +143,9 @@ impl Session {
     pub(crate) fn new(lease: Lease, remote: &str) -> Result<Arc<Self>> {
         ensure!(
             !lease.display_scope().is_empty() && lease.requested(),
-            "被控显示许可不可用"
+            "被控顯示授權不可用"
         );
-        ensure!(remote.len() <= 256, "控制端标识无效");
+        ensure!(remote.len() <= 256, "控制端識別碼無效");
         let root = store::root()?;
         let token = uuid::Uuid::new_v4().to_string();
         let preference_path = (!lease.is_assistance() && !remote.is_empty()).then(|| {
@@ -205,7 +205,7 @@ impl Session {
     ) -> Result<T> {
         ensure!(
             !self.closed.load(Ordering::Acquire) && self.lease.requested(),
-            "显示操作已取消"
+            "顯示操作已取消"
         );
         let state = self.state.clone();
         let lease = self.lease.clone();
@@ -217,7 +217,7 @@ impl Session {
             let mut state = lock(&state);
             ensure!(
                 lease.requested() && !closed.load(Ordering::Acquire),
-                "显示操作已取消"
+                "顯示操作已取消"
             );
             let result = action(&mut state, &lease);
             if !lease.requested() || closed.load(Ordering::Acquire) {
@@ -228,7 +228,7 @@ impl Session {
             result
         })
         .await
-        .context("显示工作线程中断")?
+        .context("顯示工作執行緒中斷")?
     }
     pub(crate) fn annotate(
         &self,
@@ -317,7 +317,7 @@ impl Session {
     pub(crate) async fn create(&self, resolutions: Vec<(u32, u32)>) -> Result<capture::Screen> {
         ensure!(
             self.lease.display_expansion_allowed(),
-            "本次会话不允许添加虚拟屏"
+            "這次工作階段不允許新增虛擬螢幕"
         );
         self.run(move |state, lease| {
             // 零输出时枚举会报错，而加虚拟屏正是为了这种机器，按空清单继续；但只
@@ -366,12 +366,12 @@ impl Session {
     pub(crate) async fn create(&self, resolutions: Vec<(u32, u32)>) -> Result<capture::Screen> {
         ensure!(
             self.lease.display_expansion_allowed(),
-            "本次会话不允许添加虚拟屏"
+            "這次工作階段不允許新增虛擬螢幕"
         );
         self.run(move |state, lease| {
             ensure!(
                 state.journal.super_baseline.is_none(),
-                "超级屏内不能添加扩展屏"
+                "超級螢幕內不能新增延伸螢幕"
             );
             let screens = capture::screens()?;
             ensure!(
@@ -383,7 +383,7 @@ impl Session {
                         .filter(|o| matches!(o.kind, 1 | 3))
                         .count()
                         < 3,
-                "显示器数量已达上限"
+                "顯示器數量已達上限"
             );
             let primary = screens.iter().find(|s| s.primary).or(screens.first());
             let size = primary.map_or((1920, 1080), |s| (s.width, s.height));
@@ -416,14 +416,14 @@ impl Session {
             let index = state.owned_index(&identity)?;
             ensure!(
                 matches!(state.journal.owned[index].kind, 1 | 3),
-                "不能用删除扩展屏操作退出超级屏"
+                "不能用刪除延伸螢幕操作結束超級螢幕"
             );
-            ensure!(lease.requested(), "显示操作已取消");
+            ensure!(lease.requested(), "顯示操作已取消");
             // 辅助程序认的是连接器名，identity 只是我们这边的说法。
             state
                 .virtual_display
                 .as_mut()
-                .context("虚拟显示器辅助程序不可用")?
+                .context("虛擬顯示器輔助程式不可用")?
                 .remove(topology::output_name(&identity))?;
             // 和 Windows 一样：删掉自动建的那块屏就等于关掉「连接时自动建屏」，
             // 否则用户删完下次连接它又回来了。
@@ -442,9 +442,9 @@ impl Session {
             let index = state.owned_index(&identity)?;
             ensure!(
                 matches!(state.journal.owned[index].kind, 1 | 3),
-                "不能用删除扩展屏操作退出超级屏"
+                "不能用刪除延伸螢幕操作結束超級螢幕"
             );
-            ensure!(lease.requested(), "显示操作已取消");
+            ensure!(lease.requested(), "顯示操作已取消");
             state.save()?;
             let current = Topology::query(true)?.snapshot()?;
             if current.targets.len() == 1
@@ -477,7 +477,7 @@ impl Session {
             if state.journal.super_baseline.is_some() || !state.journal.owned.is_empty() {
                 return Ok(None);
             }
-            ensure!(lease.requested(), "显示操作已取消");
+            ensure!(lease.requested(), "顯示操作已取消");
             fallback::ensure(
                 state.fallback_driver()?,
                 previous.width,
@@ -499,7 +499,7 @@ impl Session {
             if state.journal.super_baseline.is_some() || !state.journal.owned.is_empty() {
                 return Ok(None);
             }
-            ensure!(lease.requested(), "显示操作已取消");
+            ensure!(lease.requested(), "顯示操作已取消");
             fallback::ensure(&state.journal.token, previous.width, previous.height, true)
         })
         .await
@@ -616,7 +616,7 @@ impl Session {
         #[cfg(target_os = "macos")]
         anyhow::bail!("Mac 不支援超級螢幕，請從解析度清單選擇可用模式");
         #[cfg(not(target_os = "macos"))]
-        anyhow::bail!("Linux 被控端暂不支持超级屏，请用扩展模式添加虚拟屏")
+        anyhow::bail!("Linux 被控端暫時不支援超級螢幕，請用擴展模式新增虛擬螢幕")
     }
 
     #[cfg(not(windows))]
@@ -624,7 +624,7 @@ impl Session {
         #[cfg(target_os = "macos")]
         anyhow::bail!("Mac 不支援超級螢幕，請從解析度清單選擇可用模式");
         #[cfg(not(target_os = "macos"))]
-        anyhow::bail!("Linux 被控端暂不支持超级屏，请用扩展模式添加虚拟屏")
+        anyhow::bail!("Linux 被控端暫時不支援超級螢幕，請用擴展模式新增虛擬螢幕")
     }
 
     #[cfg(windows)]
@@ -644,7 +644,7 @@ impl Session {
         self.run(|state, _| state.quit_super(true)).await
     }
     pub(crate) async fn resolution_choice(&self, identity: String, kind: i32) -> Result<()> {
-        ensure!((2..=4).contains(&kind), "无效分辨率选择");
+        ensure!((2..=4).contains(&kind), "無效解析度選擇");
         self.run(move |state, _| {
             if let Some(owned) = state
                 .journal
@@ -679,7 +679,7 @@ impl Session {
             {
                 return Ok(current);
             }
-            ensure!(lease.requested(), "显示操作已取消");
+            ensure!(lease.requested(), "顯示操作已取消");
             validate_modes(&[(width, height)])?;
             if state
                 .journal
@@ -691,7 +691,7 @@ impl Session {
             }
             // 兜底屏同样不在 VKMS 的模式表里，改尺寸要走合成器。
             if fallback::identity().as_deref() == Some(target.identity.as_str()) {
-                ensure!(lease.requested(), "显示操作已取消");
+                ensure!(lease.requested(), "顯示操作已取消");
                 return fallback::resize(&target.identity, width, height);
             }
             #[cfg(target_os = "macos")]
@@ -779,7 +779,7 @@ impl Session {
         #[cfg(target_os = "macos")]
         anyhow::bail!("請在 Mac 顯示器設定調整縮放比例");
         #[cfg(not(target_os = "macos"))]
-        anyhow::bail!("Linux 被控端不能改显示器的 DPI")
+        anyhow::bail!("Linux 被控端不能改顯示器的 DPI")
     }
 
     #[cfg(windows)]
@@ -887,7 +887,7 @@ fn wait_for_screen(connector: &str, before: &[String], lease: &Lease) -> Result<
     let identity = topology::identity(connector);
     let deadline = std::time::Instant::now() + Duration::from_secs(5);
     loop {
-        ensure!(lease.requested(), "显示操作已取消");
+        ensure!(lease.requested(), "顯示操作已取消");
         // 合成器刚接上新输出时枚举本身也可能短暂失败，所以失败不算数，只看期限。
         if let Ok(screens) = capture::screens()
             && let Some(screen) = virtual_screen(&screens, &identity, before)
@@ -896,7 +896,7 @@ fn wait_for_screen(connector: &str, before: &[String], lease: &Lease) -> Result<
         }
         ensure!(
             std::time::Instant::now() < deadline,
-            "虚拟显示器创建后没有出现在桌面里"
+            "虛擬顯示器建立後沒有出現在桌面裡"
         );
         std::thread::sleep(Duration::from_millis(50));
     }
@@ -909,7 +909,7 @@ fn validate_modes(modes: &[(u32, u32)]) -> Result<()> {
             && modes
                 .iter()
                 .all(|(w, h)| (2..=16384).contains(w) && (2..=16384).contains(h)),
-        "无效虚拟显示模式"
+        "無效虛擬顯示模式"
     );
     Ok(())
 }
@@ -931,7 +931,7 @@ fn find_screen(identity: &str) -> Result<capture::Screen> {
     capture::screens()?
         .into_iter()
         .find(|s| s.identity.as_deref() == Some(identity))
-        .context("显示目标尚未进入桌面")
+        .context("顯示目標尚未進入桌面")
 }
 fn restore_dpi(values: &[(String, u32)]) -> Result<()> {
     let targets = Topology::query(true)?.metadata()?;
@@ -958,7 +958,7 @@ impl State {
         }
         self.fallback_pin
             .as_ref()
-            .context("常驻无屏显示需要安装或更新虚拟显示驱动")
+            .context("常駐無螢幕顯示需要安裝或更新虛擬顯示驅動程式")
     }
     fn enter_super(
         &mut self,
@@ -981,7 +981,7 @@ impl State {
         };
         if let Some(owned) = self.journal.owned.iter().find(|o| o.kind == 2).cloned() {
             return self.resize_virtual(
-                owned.identity.context("超级屏尚未就绪")?,
+                owned.identity.context("超級螢幕尚未準備好")?,
                 size.0,
                 size.1,
                 dpi,
@@ -1196,7 +1196,7 @@ impl State {
             let instance = Driver::device_instance()?;
             let targets = Topology::query(false)?.metadata()?;
             for target in targets.iter().filter(|t| t.available) {
-                ensure!(!target.adapter_path.is_empty(), "无法核实显示器的驱动归属");
+                ensure!(!target.adapter_path.is_empty(), "無法核實顯示器的驅動程式歸屬");
                 let path = target
                     .adapter_path
                     .trim_start_matches(r"\\?\")
@@ -1218,7 +1218,7 @@ impl State {
                             .owned
                             .iter()
                             .any(|o| o.identity.as_deref() == Some(target.identity.as_str())),
-                    "虚拟显示驱动已有其他程序创建的显示器"
+                    "虛擬顯示驅動程式已有其他程式建立的顯示器"
                 );
             }
             self.driver = Some(Heartbeat::open()?);
@@ -1241,7 +1241,7 @@ impl State {
             .owned
             .iter()
             .position(|o| o.identity.as_deref() == Some(identity))
-            .context("不是本次会话创建的虚拟显示器")
+            .context("不是這次工作階段建立的虛擬顯示器")
     }
     /// 到辅助程序的连接按需建立：没人加虚拟屏就不该去惊动一个 root 服务。
     #[cfg(not(windows))]
@@ -1252,7 +1252,7 @@ impl State {
         Ok(self
             .virtual_display
             .as_mut()
-            .context("虚拟显示器辅助程序不可用")?)
+            .context("虛擬顯示器輔助程式不可用")?)
     }
 
     /// 把本次会话创建的所有虚拟屏还回去。诊断页的「移除虚拟屏」用；不经过主控，
@@ -1285,7 +1285,7 @@ impl State {
             match result {
                 Some(Ok(())) => removed += 1,
                 Some(Err(error)) => {
-                    tracing::warn!(%error, %connector, "移除虚拟屏失败");
+                    tracing::warn!(%error, %connector, "移除虛擬螢幕失敗");
                     // 放回记账：连接收尾时还会再试一次。
                     self.journal.owned.push(owned);
                 }
@@ -1314,7 +1314,7 @@ impl State {
             tracing::warn!(
                 error = %format!("{error:#}"),
                 guid,
-                "重建保存的虚拟屏失败，跳过它继续连接"
+                "重建儲存的虛擬螢幕失敗，跳過它繼續連線"
             );
         }
         Ok(())
@@ -1339,7 +1339,7 @@ impl State {
     fn create_compositor(&mut self, spec: Virtual, lease: &Lease) -> Result<capture::Screen> {
         ensure!(
             self.journal.super_baseline.is_none(),
-            "超级屏内不能添加扩展屏"
+            "超級螢幕內不能新增延伸螢幕"
         );
         // 合成器接不住就别去惊动内核：接上连接器会让它收到一次热插拔、本机屏幕布局
         // 跳一下，发现接管不了再拔掉又跳一下。
@@ -1371,9 +1371,9 @@ impl State {
                     .filter(|o| matches!(o.kind, 1 | 3))
                     .count()
                     < 3,
-            "显示器数量已达上限"
+            "顯示器數量已達上限"
         );
-        ensure!(lease.requested(), "显示操作已取消");
+        ensure!(lease.requested(), "顯示操作已取消");
 
         // 先接连接器、再记账、最后等采集看见它：记账放中间，是因为连接器一接上合成器
         // 那边就多了一块屏，采集随时可能把它报上去，那时候它得已经是「我们造的」。
@@ -1407,13 +1407,13 @@ impl State {
                     .owned
                     .retain(|o| o.identity.as_deref() != Some(identity.as_str()));
                 if let Err(rollback) = self.virtual_display().and_then(|s| s.remove(&connector)) {
-                    tracing::error!(%rollback, connector, "虚拟屏回滚失败");
+                    tracing::error!(%rollback, connector, "虛擬螢幕回滾失敗");
                 }
                 return Err(error);
             }
         };
         self.update_preferences()?;
-        tracing::info!(connector, width, height, "虚拟屏已加入");
+        tracing::info!(connector, width, height, "虛擬螢幕已加入");
         screen.id = display::source_id(&format!("openuuyc-virtual/{guid}"))?;
         screen.render_adapter = self.render_adapter;
         Ok(screen)
@@ -1434,7 +1434,7 @@ impl State {
         if lost.is_empty() {
             return Ok(());
         }
-        tracing::warn!(?lost, "这些虚拟屏已被辅助程序收回，不再记在本次会话名下");
+        tracing::warn!(?lost, "這些虛擬螢幕已被輔助程式收回，不再記在這次工作階段名下");
         self.journal
             .owned
             .retain(|o| !o.identity.as_ref().is_some_and(|id| lost.contains(id)));
@@ -1460,7 +1460,7 @@ impl State {
         // 失败——这比让主控以为切成功了要好。
         let deadline = std::time::Instant::now() + Duration::from_secs(5);
         loop {
-            ensure!(lease.requested(), "显示操作已取消");
+            ensure!(lease.requested(), "顯示操作已取消");
             if let Ok(screen) = find_screen(identity)
                 && (screen.width, screen.height) == (width, height)
             {
@@ -1476,7 +1476,7 @@ impl State {
             }
             ensure!(
                 std::time::Instant::now() < deadline,
-                "显示器没有切到请求的分辨率"
+                "顯示器沒有切到請求的解析度"
             );
             std::thread::sleep(Duration::from_millis(50));
         }
@@ -1498,7 +1498,7 @@ impl State {
             // 原因失败了；走到这里的只剩本机存下来的偏好，那就如实说一声、把原来的
             // 显示器留着——至少别让人以为桌面被换掉了。
             if super_screen {
-                tracing::warn!("Linux 被控端不支持「只用虚拟屏启动」，物理显示器会保留");
+                tracing::warn!("Linux 被控端不支援「只用虛擬螢幕啟動」，實體顯示器會保留");
             }
             return self.create_compositor(spec, lease);
         }
@@ -1537,7 +1537,7 @@ impl State {
         let index = self.journal.owned.len();
         self.journal.owned.push(spec.clone());
         self.save()?;
-        ensure!(lease.requested(), "显示操作已取消");
+        ensure!(lease.requested(), "顯示操作已取消");
         let output = lock(&driver).add(
             uuid::Uuid::parse_str(&spec.guid)?,
             spec.width,
@@ -1547,7 +1547,7 @@ impl State {
         // Monitor arrival and activation are separate from the IOCTL result.
         let deadline = std::time::Instant::now() + Duration::from_secs(5);
         let target = loop {
-            ensure!(lease.requested(), "显示操作已取消");
+            ensure!(lease.requested(), "顯示操作已取消");
             let targets = Topology::query(false)?.metadata()?;
             if let Some(target) = targets
                 .into_iter()
@@ -1557,7 +1557,7 @@ impl State {
             }
             ensure!(
                 std::time::Instant::now() < deadline,
-                "虚拟显示器创建后未出现"
+                "虛擬顯示器建立後未出現"
             );
             std::thread::sleep(Duration::from_millis(25));
         };
@@ -1602,7 +1602,7 @@ impl State {
             refresh_denominator: 1,
             scan_line_ordering: 1,
         });
-        ensure!(lease.requested(), "显示操作已取消");
+        ensure!(lease.requested(), "顯示操作已取消");
         self.intend_layout(&desired)?;
         desired.apply()?;
         if spec.dpi > 0 {
@@ -1618,10 +1618,10 @@ impl State {
             }
         }
         if super_screen {
-            let mut only = desired.targets.last().cloned().context("缺少超级屏布局")?;
+            let mut only = desired.targets.last().cloned().context("缺少超級螢幕設定")?;
             only.left = 0;
             only.top = 0;
-            ensure!(lease.requested(), "显示操作已取消");
+            ensure!(lease.requested(), "顯示操作已取消");
             let layout = SavedTopology {
                 targets: vec![only],
             };
@@ -1654,7 +1654,7 @@ impl State {
             .targets()?
             .into_iter()
             .find(|t| t.identity == identity)
-            .context("虚拟屏已断开")?;
+            .context("虛擬螢幕已中斷連線")?;
         if target
             .modes
             .iter()
@@ -1674,7 +1674,7 @@ impl State {
             return Ok(screen);
         }
         let result = (|| -> Result<capture::Screen> {
-            ensure!(lease.requested(), "显示操作已取消");
+            ensure!(lease.requested(), "顯示操作已取消");
             self.save()?;
             remove_owned(&lock(&self.driver()?.driver), &original.guid)?;
             self.journal.owned.remove(index);
@@ -1746,7 +1746,7 @@ impl State {
         width: u32,
         height: u32,
     ) -> Result<()> {
-        let next = screen.identity.as_ref().context("缺少新目标身份")?;
+        let next = screen.identity.as_ref().context("缺少新目標身分")?;
         let mut layout = before.clone();
         if let Some(target) = layout.targets.iter_mut().find(|t| t.identity == identity) {
             target.identity = next.clone();
@@ -1837,7 +1837,7 @@ impl State {
                 && !fallback::is_exiting()
                 && let Err(error) = fallback::ensure(&self.journal.token, 1920, 1080, false)
             {
-                tracing::warn!(%error, "无屏兜底未能在归还虚拟屏之前建立");
+                tracing::warn!(%error, "無螢幕備援未能在歸還虛擬螢幕之前建立");
             }
             // 兜底屏是机器所有的：连接结束只是放弃使用权，屏留着；没人连着时由后台
             // 维护在别的屏回来后收掉。

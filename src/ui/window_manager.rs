@@ -49,9 +49,9 @@ pub(crate) fn send(request: Request) -> Result<()> {
         .lock()
         .unwrap_or_else(|e| e.into_inner())
         .as_ref()
-        .context("窗口管理器已关闭")?
+        .context("視窗管理器已關閉")?
         .send_event(Event::Request(request))
-        .map_err(|_| anyhow::anyhow!("窗口管理器已关闭"))
+        .map_err(|_| anyhow::anyhow!("視窗管理器已關閉"))
 }
 pub(crate) async fn viewer(
     key: String,
@@ -59,5 +59,5 @@ pub(crate) async fn viewer(
 ) -> Result<()> {
     let (done, closed) = tokio::sync::oneshot::channel();
     send(Request::Viewer { key, config, done })?;
-    closed.await.context("观看窗口已关闭")?
+    closed.await.context("觀看視窗已關閉")?
 }

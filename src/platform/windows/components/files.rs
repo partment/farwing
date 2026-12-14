@@ -55,7 +55,7 @@ pub(crate) fn reject_reparse(path: &Path) -> Result<()> {
         ensure!(
             std::fs::symlink_metadata(path)?.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT.0
                 == 0,
-            "组件目录不可为重解析点"
+            "元件資料夾不可為重解析點"
         );
     }
     Ok(())
@@ -86,7 +86,7 @@ impl Staging {
         for &(name, bytes) in entries {
             ensure!(
                 Path::new(name).file_name().is_some_and(|n| n == name),
-                "无效组件包文件名"
+                "無效元件包檔名"
             );
             let path = stage.path.join(name);
             use std::io::Write;

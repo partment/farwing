@@ -41,15 +41,15 @@ enum Page {
 impl Page {
     fn title(self) -> &'static str {
         match self {
-            Self::Quality => "画质",
-            Self::Codec => "此设备编码偏好",
-            Self::Custom => "自定义码率",
-            Self::Advanced => "高级设置",
-            Self::Audio => "音频",
-            Self::Microphone => "麦克风",
-            Self::Mouse => "鼠标模式",
-            Self::DisplayAspect => "本地显示比例",
-            Self::Display => "显示设置",
+            Self::Quality => "畫質",
+            Self::Codec => "這台裝置的編碼偏好",
+            Self::Custom => "自訂位元率",
+            Self::Advanced => "進階設定",
+            Self::Audio => "音訊",
+            Self::Microphone => "麥克風",
+            Self::Mouse => "滑鼠模式",
+            Self::DisplayAspect => "本機顯示比例",
+            Self::Display => "顯示設定",
         }
     }
 }
@@ -168,8 +168,8 @@ fn switch_row(ui: &mut egui::Ui, label: &str, value: &mut bool) -> egui::Respons
 fn fullscreen_shortcut_hint() -> String {
     use crate::application::viewer_shortcuts::{self, Action};
     viewer_shortcuts::binding_label(Action::Fullscreen).map_or_else(
-        || "尚未绑定全屏快捷键，关闭后退出不了全屏".to_owned(),
-        |label| format!("退出全屏：{label}"),
+        || "尚未設定全螢幕快速鍵，關閉後結束不了全螢幕".to_owned(),
+        |label| format!("結束全螢幕：{label}"),
     )
 }
 
@@ -180,7 +180,7 @@ fn speaker_button(ui: &mut egui::Ui, volume: u8, muted: &mut bool) {
         response.mark_changed();
     }
     response.widget_info(|| {
-        egui::WidgetInfo::selected(egui::WidgetType::Checkbox, ui.is_enabled(), *muted, "静音")
+        egui::WidgetInfo::selected(egui::WidgetType::Checkbox, ui.is_enabled(), *muted, "靜音")
     });
     if response.hovered() || response.has_focus() {
         ui.painter().rect_filled(rect, 4.0, HOVER);
@@ -228,7 +228,7 @@ fn speaker_button(ui: &mut egui::Ui, volume: u8, muted: &mut bool) {
             ui.painter().add(egui::Shape::line(points, stroke));
         }
     }
-    response.on_hover_text(if *muted { "取消静音" } else { "静音" });
+    response.on_hover_text(if *muted { "取消靜音" } else { "靜音" });
 }
 
 #[derive(Clone, Copy)]
@@ -410,16 +410,16 @@ fn volume_bar(
         }
         ui.add_space(4.0);
         let choose_output =
-            crate::ui::controls::audio_output_button(ui, "音频设置（音质与输出设备）", ROW_HEIGHT)
+            crate::ui::controls::audio_output_button(ui, "音訊設定（音質與輸出裝置）", ROW_HEIGHT)
                 .clicked();
         let hint = if *volume > 100 {
             format!(
-                "音量 {}% · 增益 +{:.1} dB\n双击恢复 100%",
+                "音量 {}% · 增益 +{:.1} dB\n按兩下恢復 100%",
                 *volume,
                 20.0 * (f32::from(*volume) / 100.0).log10()
             )
         } else {
-            format!("音量 {}%\n双击恢复 100%", *volume)
+            format!("音量 {}%\n按兩下恢復 100%", *volume)
         };
         (response.on_hover_text(hint), choose_output)
     })
@@ -430,17 +430,17 @@ fn bitrate_editor(ui: &mut egui::Ui, value: &mut u32, multi_screen: bool, limit:
     let mut changed = false;
     ui.horizontal(|ui| {
         ui.label(if multi_screen {
-            "每屏码率"
+            "每個螢幕位元率"
         } else {
-            "视频码率"
+            "視訊位元率"
         });
         icon_button(
             ui,
             Icon::Info,
             if multi_screen {
-                "同一上限分别应用到各屏幕；实际码率随内容和带宽变化，音频与重传另计。"
+                "同一上限分別套用到各螢幕。實際位元率隨內容和頻寬變化，音訊與重傳另計。"
             } else {
-                "使用UU的自定义码率设置；实际流量随画面内容和网络变化。"
+                "使用UU的自訂位元率設定。實際流量隨畫面內容和網路變化。"
             },
         );
         ui.with_layout(egui::Layout::right_to_left(Align::Center), |ui| {
@@ -507,7 +507,7 @@ pub(super) fn show_stream_control_window(
     crate::ui::controls::observe_notice(
         ctx,
         "microphone-error",
-        "麦克风",
+        "麥克風",
         crate::ui::controls::DialogIcon::Error,
         mic.error.as_deref(),
     );
@@ -515,9 +515,9 @@ pub(super) fn show_stream_control_window(
     crate::ui::controls::progress_notice(
         ctx,
         "audio-device-query",
-        "音频设备",
+        "音訊裝置",
         (state.open && state.page == Page::Audio && !audio.output_devices().loaded)
-            .then_some("正在读取输出设备…"),
+            .then_some("正在讀取輸出裝置…"),
     );
     let audio_error = audio.snapshot().notice_error;
     if audio_error.is_none() {
@@ -528,10 +528,10 @@ pub(super) fn show_stream_control_window(
     if crate::ui::controls::observe_notice_action(
         ctx,
         "audio-output-error",
-        "音频输出异常",
+        "音訊輸出異常",
         crate::ui::controls::DialogIcon::Error,
         audio_error.as_deref(),
-        "重试",
+        "再試一次",
     ) == Some(true)
     {
         crate::ui::controls::clear_notice(ctx, "audio-output-error");
@@ -541,14 +541,14 @@ pub(super) fn show_stream_control_window(
     if crate::ui::controls::observe_notice_action(
         ctx,
         "audio-device-query-error",
-        "音频设备检查失败",
+        "音訊裝置檢查失敗",
         crate::ui::controls::DialogIcon::Error,
         audio
             .output_devices()
             .error
             .as_deref()
             .filter(|_| state.open && state.page == Page::Audio),
-        "重新检查",
+        "重新檢查",
     ) == Some(true)
     {
         crate::ui::controls::clear_notice(ctx, "audio-device-query-error");
@@ -568,25 +568,25 @@ pub(super) fn show_stream_control_window(
     crate::ui::controls::observe_notice(
         ctx,
         "privacy-screen-error",
-        "被控端黑屏",
+        "隱藏遠端螢幕",
         crate::ui::controls::DialogIcon::Error,
         snapshot.privacy.error.as_deref(),
     );
     crate::ui::controls::observe_notice(
-        ctx, "host-setting-error", "被控端隐私设置", crate::ui::controls::DialogIcon::Error,
+        ctx, "host-setting-error", "被控端隱私權設定", crate::ui::controls::DialogIcon::Error,
         snapshot.host_setting_error.as_deref(),
     );
     state.display.select_screen(screen_id);
     crate::ui::controls::progress_notice(
         ctx,
         "network-switch-progress",
-        "切换连接线路",
-        (state.open && snapshot.network.pending).then_some("正在切换线路…"),
+        "切換連線方式",
+        (state.open && snapshot.network.pending).then_some("正在切換連線路徑…"),
     );
     crate::ui::controls::observe_notice(
         ctx,
         "network-switch-result",
-        "连接线路",
+        "連線方式",
         crate::ui::controls::DialogIcon::Info,
         snapshot.network.notice.as_deref().filter(|_| state.open),
     );
@@ -594,7 +594,7 @@ pub(super) fn show_stream_control_window(
     crate::ui::controls::observe_notice(
         ctx,
         "remote-session-notice",
-        "远端提示",
+        "遠端提示",
         crate::ui::controls::DialogIcon::Info,
         snapshot.remote_notice.as_deref(),
     );
@@ -624,7 +624,7 @@ pub(super) fn show_stream_control_window(
     } else {
         WIDTH
     };
-    egui::Window::new("串流画质")
+    egui::Window::new("串流畫質")
         .id(egui::Id::new("runtime-stream-settings-window"))
         .open(&mut open)
         .collapsible(false)
@@ -645,12 +645,12 @@ pub(super) fn show_stream_control_window(
             ui.horizontal(|ui| {
                 if state.page != Page::Quality {
                     back =
-                        icon_button(ui, Icon::Back, if matches!(state.page, Page::Mouse | Page::Microphone | Page::DisplayAspect) { "返回高级设置" } else { "返回画质菜单；未应用的修改会取消" }).clicked();
+                        icon_button(ui, Icon::Back, if matches!(state.page, Page::Mouse | Page::Microphone | Page::DisplayAspect) { "返回進階設定" } else { "返回畫質選單。未套用的修改會取消" }).clicked();
                 }
                 let title = if state.page == Page::Display {
-                    "显示设置".to_owned()
+                    "顯示設定".to_owned()
                 } else if multi_screen && matches!(state.page, Page::Quality | Page::Custom) {
-                    format!("{} · 全部屏幕", state.page.title())
+                    format!("{} · 全部螢幕", state.page.title())
                 } else {
                     state.page.title().to_owned()
                 };
@@ -660,7 +660,7 @@ pub(super) fn show_stream_control_window(
                         .strong(),
                 );
                 ui.with_layout(egui::Layout::right_to_left(Align::Center), |ui| {
-                    close = icon_button(ui, Icon::Close, "关闭").clicked();
+                    close = icon_button(ui, Icon::Close, "關閉").clicked();
                 });
             });
             ui.add_space(SECTION_GAP);
@@ -682,7 +682,7 @@ pub(super) fn show_stream_control_window(
                             .max_height((ctx.content_rect().height() - 150.0).max(140.0))
                             .show(ui, |ui| {
                                 let codec = handle.device_preferences().codec;
-                                if menu_row(ui, "此设备编码偏好", codec.map_or("跟随全局", |value| value.label()), None, true, true).clicked() {
+                                if menu_row(ui, "這台裝置的編碼偏好", codec.map_or("使用共用設定", |value| value.label()), None, true, true).clicked() {
                                     state.page = Page::Codec;
                                 }
                                 section_separator(ui);
@@ -692,12 +692,12 @@ pub(super) fn show_stream_control_window(
                                         snapshot.auto_quality_label.as_str(),
                                         String::new(),
                                     ),
-                                    (StreamQuality::Original, "原画", "30M".into()),
-                                    (StreamQuality::High, "超清", "14M".into()),
-                                    (StreamQuality::Clear, "高清", "8M".into()),
+                                    (StreamQuality::Original, "原畫質", "30M".into()),
+                                    (StreamQuality::High, "極高畫質", "14M".into()),
+                                    (StreamQuality::Clear, "高畫質", "8M".into()),
                                     (
                                         StreamQuality::Custom,
-                                        "自定义码率",
+                                        "自訂位元率",
                                         format!(
                                             "{} Mbps",
                                             settings
@@ -736,14 +736,14 @@ pub(super) fn show_stream_control_window(
                                         }
                                     }
                                     if more && !snapshot.custom_bitrate_supported {
-                                        response.on_hover_text("此被控端不支持自定义码率");
+                                        response.on_hover_text("此被控端不支援自訂位元率");
                                     }
                                 }
                                 ui.add_space(crate::ui::theme::MENU_GROUP_GAP);
                                 if menu_row(
                                     ui,
-                                    "显示器分辨率与 DPI",
-                                    "当前屏幕",
+                                    "顯示器解析度與 DPI",
+                                    "目前螢幕",
                                     None,
                                     snapshot.display_settings_supported,
                                     true,
@@ -755,7 +755,7 @@ pub(super) fn show_stream_control_window(
                                 ui.add_space(crate::ui::theme::MENU_GROUP_GAP);
                                 ui.horizontal(|ui| {
                                     ui.label(
-                                        RichText::new("帧率上限")
+                                        RichText::new("影格率上限")
                                             .size(crate::ui::theme::TINY)
                                             .color(MUTED),
                                     )
@@ -763,7 +763,7 @@ pub(super) fn show_stream_control_window(
                                         snapshot
                                             .last_notice
                                             .as_deref()
-                                            .unwrap_or("实际帧率受被控端刷新率和画面内容影响"),
+                                            .unwrap_or("實際影格率受被控端更新率和畫面內容影響"),
                                     );
                                     ui.with_layout(
                                         egui::Layout::right_to_left(Align::Center),
@@ -802,7 +802,7 @@ pub(super) fn show_stream_control_window(
                                                             == choice.value(snapshot.local_display),
                                                     ),
                                                 )
-                                                .on_hover_text("帧率上限；实际帧率受双方屏幕刷新率和编解码能力限制")
+                                                .on_hover_text("影格率上限。實際影格率受雙方螢幕更新率和編解碼能力限制")
                                                 .clicked()
                                                 && settings.frame_rate != choice
                                             {
@@ -815,7 +815,7 @@ pub(super) fn show_stream_control_window(
                                 if snapshot.true_color_supported {
                                     ui.add_space(crate::ui::theme::MENU_GROUP_GAP);
                                     ui.label(
-                                        RichText::new("色度采样")
+                                        RichText::new("色度取樣")
                                             .size(crate::ui::theme::TINY)
                                             .color(MUTED),
                                     );
@@ -828,12 +828,12 @@ pub(super) fn show_stream_control_window(
                                                     (
                                                         true,
                                                         "YUV 4:4:4",
-                                                        "保留完整色度细节，适合文字与图形",
+                                                        "保留完整色度細節，適合文字與圖形",
                                                     ),
                                                     (
                                                         false,
                                                         "YUV 4:2:0",
-                                                        "对色度降采样，减少传输与解码开销",
+                                                        "對色度降取樣，減少傳輸與解碼開銷",
                                                     ),
                                                 ] {
                                                     if ui
@@ -872,11 +872,11 @@ pub(super) fn show_stream_control_window(
                                         snapshot
                                             .hdr_unavailable
                                             .as_deref()
-                                            .unwrap_or("高动态范围；需要双方屏幕已开启 HDR"),
+                                            .unwrap_or("高動態範圍。需要雙方螢幕已開啟 HDR"),
                                     );
                                 }
                                 section_separator(ui);
-                                if menu_row(ui, "高级设置", "", None, true, true).clicked() {
+                                if menu_row(ui, "進階設定", "", None, true, true).clicked() {
                                     state.page = Page::Advanced;
                                 }
                                 let audio = handle.audio();
@@ -893,9 +893,9 @@ pub(super) fn show_stream_control_window(
                                     state.local_error = audio.refresh_output_devices().err().map(|error| error.to_string());
                                 }
                                 if audio_status.device.is_empty() && !audio_status.receiving {
-                                    volume_response.on_hover_text("等待音频");
+                                    volume_response.on_hover_text("等待音訊");
                                 } else if !audio_status.device.is_empty() {
-                                    volume_response.on_hover_text(format!("输出：{}", audio_status.device));
+                                    volume_response.on_hover_text(format!("輸出：{}", audio_status.device));
                                 }
                                 audio.set_settings(audio_settings);
                             });
@@ -904,14 +904,14 @@ pub(super) fn show_stream_control_window(
                         let codec = handle.device_preferences().codec;
                         for value in std::iter::once(None)
                             .chain(crate::media::CodecPreference::PREFERRED.into_iter().map(Some)) {
-                            if menu_row(ui, value.map_or("跟随全局", |value| value.label()), "", Some(codec == value), true, false).clicked()
+                            if menu_row(ui, value.map_or("使用共用設定", |value| value.label()), "", Some(codec == value), true, false).clicked()
                                 && codec != value {
                                 handle.set_codec_preference(value);
                             }
                         }
                         section_separator(ui);
                         ui.add(egui::Label::new(
-                            RichText::new("仅为此设备保存，重连后生效。")
+                            RichText::new("僅為這台裝置儲存，重新連線後生效。")
                                 .size(crate::ui::theme::TINY).color(MUTED),
                         ).wrap());
                     }
@@ -922,7 +922,7 @@ pub(super) fn show_stream_control_window(
                         let selected = audio.selected_output();
                         let outputs = audio.output_devices();
                         ctx.request_repaint_after(std::time::Duration::from_millis(250));
-                        if menu_row(ui, "跟随系统默认", "", Some(selected.is_none()), true, false).clicked() {
+                        if menu_row(ui, "使用系統預設值", "", Some(selected.is_none()), true, false).clicked() {
                             audio.set_output_device(None);
                         }
                         section_separator(ui);
@@ -937,9 +937,9 @@ pub(super) fn show_stream_control_window(
                                     }
                                 }
                                 if outputs.loaded && outputs.devices.is_empty() && outputs.error.is_none() {
-                                    ui.label(RichText::new("未找到输出设备").color(MUTED));
+                                    ui.label(RichText::new("找不到輸出裝置").color(MUTED));
                                 }
-crate::ui::controls::observe_notice(ui.ctx(), "audio-output-disconnected", "音频设备已断开", crate::ui::controls::DialogIcon::Warning, (outputs.loaded && selected.as_ref().is_some_and(|id| !outputs.devices.iter().any(|device| &device.id == id))).then_some("所选设备已断开，请选择其他输出设备"));
+crate::ui::controls::observe_notice(ui.ctx(), "audio-output-disconnected", "音訊裝置已中斷連線", crate::ui::controls::DialogIcon::Warning, (outputs.loaded && selected.as_ref().is_some_and(|id| !outputs.devices.iter().any(|device| &device.id == id))).then_some("所選裝置已中斷連線，請選擇其他輸出裝置"));
                             });
                     }
                     Page::Advanced => {
@@ -949,17 +949,17 @@ crate::ui::controls::observe_notice(ui.ctx(), "audio-output-disconnected", "音�
                             .show(ui, |ui| {
                                 let aspect = handle.device_preferences().display_aspect;
                                 let label = match aspect {
-                                    crate::media::geometry::DisplayAspect::Video => "保持画面比例",
-                                    crate::media::geometry::DisplayAspect::Display => "跟随目标显示器",
+                                    crate::media::geometry::DisplayAspect::Video => "保持畫面比例",
+                                    crate::media::geometry::DisplayAspect::Display => "與遠端螢幕相同",
                                     crate::media::geometry::DisplayAspect::Wide => "16:9",
                                     crate::media::geometry::DisplayAspect::WideTen => "16:10",
                                     crate::media::geometry::DisplayAspect::Standard => "4:3",
                                     crate::media::geometry::DisplayAspect::UltraWide => "21:9",
                                 };
-                                if menu_row(ui, "本地显示比例", label, None, true, true).clicked() {
+                                if menu_row(ui, "本機顯示比例", label, None, true, true).clicked() {
                                     state.page = Page::DisplayAspect;
                                 }
-                                if menu_row(ui, "仅音频模式", "关闭画面", None, true, false).on_hover_text("关闭此设备会话的所有画面，继续播放声音").clicked() {
+                                if menu_row(ui, "僅音訊模式", "關閉畫面", None, true, false).on_hover_text("關閉這台裝置工作階段的所有畫面，繼續播放聲音").clicked() {
                                     handle.request_audio_only(true);
                                     state.open = false;
                                 }
@@ -967,7 +967,7 @@ crate::ui::controls::observe_notice(ui.ctx(), "audio-output-disconnected", "音�
                                 let mut relay = snapshot.network.relay_enabled;
                                 let response = ui
                                     .add_enabled_ui(snapshot.network.available, |ui| {
-                                        switch_row(ui, "高速中转连接 Beta", &mut relay)
+                                        switch_row(ui, "高速轉送連線 Beta", &mut relay)
                                     })
                                     .inner;
                                 if response.changed() {
@@ -978,15 +978,15 @@ crate::ui::controls::observe_notice(ui.ctx(), "audio-output-disconnected", "音�
                                 }
                                 response.on_hover_text(
                                     snapshot.network.unavailable_reason.unwrap_or(
-                                        "仅本次连接生效；关闭后恢复自动选路，不保证一定直连",
+                                        "僅這次連線生效。關閉後恢復自動選路，不保證一定直連",
                                     ),
                                 );
-                                switch_row(ui, "性能监控常驻", &mut view.performance_always_visible)
-                                    .on_hover_text("关闭后仅在异常时临时显示");
+                                switch_row(ui, "效能監控常駐", &mut view.performance_always_visible)
+                                    .on_hover_text("關閉後僅在異常時臨時顯示");
                                 ui.horizontal(|ui| {
                                     for (mode, label) in [
-                                        (super::PerformancePanelMode::Compact, "精简"),
-                                        (super::PerformancePanelMode::Detailed, "详细"),
+                                        (super::PerformancePanelMode::Compact, "精簡"),
+                                        (super::PerformancePanelMode::Detailed, "詳細"),
                                     ] {
                                         if ui.add_sized(
                                             [(WIDTH - 6.0) / 2.0, ROW_HEIGHT],
@@ -997,18 +997,18 @@ crate::ui::controls::observe_notice(ui.ctx(), "audio-output-disconnected", "音�
                                     }
                                 });
                                 let mode_label = match snapshot.mouse_preference {
-                                    MouseMode::Smart | MouseMode::View => "智能鼠标",
-                                    MouseMode::Remote => "被控端鼠标",
-                                    MouseMode::Local => "主控端鼠标",
+                                    MouseMode::Smart | MouseMode::View => "智慧滑鼠",
+                                    MouseMode::Remote => "被控端滑鼠",
+                                    MouseMode::Local => "主控端滑鼠",
                                 };
-                                if menu_row(ui, "鼠标模式", mode_label, None, true, true).clicked()
+                                if menu_row(ui, "滑鼠模式", mode_label, None, true, true).clicked()
                                 {
                                     state.page = Page::Mouse;
                                 }
-                                switch_row(ui, "拦截本机快捷键", &mut view.intercept_shortcuts)
-                                    .on_hover_text("为此设备保存，同一设备的播放窗口共用。开启后，控制时优先将按键交给远端；关闭后允许本机快捷键响应。播放器自身快捷键始终保留。");
-                                switch_row(ui, "全屏工具栏", &mut view.fullscreen_toolbar)
-                                    .on_hover_text("关闭后全屏不再浮出顶部横条与操作栏，只剩画面；进出全屏都靠快捷键");
+                                switch_row(ui, "攔截本機快速鍵", &mut view.intercept_shortcuts)
+                                    .on_hover_text("為這台裝置儲存，同一裝置的播放視窗共用。開啟後，控制時優先將按鍵交給遠端。關閉後允許本機快速鍵回應。播放器自身快速鍵始終保留。");
+                                switch_row(ui, "全螢幕工具列", &mut view.fullscreen_toolbar)
+                                    .on_hover_text("關閉後全螢幕不再浮出頂部橫條與工具列，只剩畫面。進出全螢幕都靠快速鍵");
                                 ui.label(
                                     RichText::new(fullscreen_shortcut_hint())
                                         .size(crate::ui::theme::SMALL)
@@ -1017,25 +1017,25 @@ crate::ui::controls::observe_notice(ui.ctx(), "audio-output-disconnected", "音�
                                 let clipboard = handle.clipboard();
                                 let input=handle.microphone().selected_input();
                                 let devices=handle.microphone().input_devices();
-                                let name=input.as_ref().map(|id|devices.devices.iter().find(|d|&d.id==id).map(|d|d.name.as_str()).unwrap_or(if devices.error.is_some() {"所选麦克风"}else{"所选设备已断开"})).unwrap_or("跟随系统默认");
-                                if menu_row(ui,"麦克风",name,None,true,true)
+                                let name=input.as_ref().map(|id|devices.devices.iter().find(|d|&d.id==id).map(|d|d.name.as_str()).unwrap_or(if devices.error.is_some() {"所選麥克風"}else{"所選裝置已中斷連線"})).unwrap_or("使用系統預設值");
+                                if menu_row(ui,"麥克風",name,None,true,true)
                                     .on_hover_text(name).clicked() {
                                     state.page=Page::Microphone;
                                     state.local_error=handle.microphone().refresh_input_devices().err().map(|e|e.to_string());
                                 }
                                 if mic.enabled {
-                                    let label=if mic.pending {"等待远端确认"}else if mic.capturing {"麦克风正在发送"}else if mic.remote_active {"正在打开本机麦克风"}else{"等待远端应用使用麦克风"};
+                                    let label=if mic.pending {"等待遠端確認"}else if mic.capturing {"麥克風正在傳送"}else if mic.remote_active {"正在開啟本機麥克風"}else{"等待遠端應用程式使用麥克風"};
                                     ui.label(RichText::new(label).color(MUTED));
                                     if mic.capturing {
                                         ui.add(egui::ProgressBar::new(mic.level.clamp(0.0,1.0)).text(&mic.device));
                                         ctx.request_repaint_after(std::time::Duration::from_millis(100));
                                     }
-                                    if mic.error.is_some() && menu_row(ui,"重试麦克风","",None,true,false).clicked() {handle.microphone().retry();}
+                                    if mic.error.is_some() && menu_row(ui,"重新連接麥克風","",None,true,false).clicked() {handle.microphone().retry();}
                                 }
                                 let clip = clipboard.snapshot();
                                 let mut enabled = clip.enabled;
-                                if switch_row(ui, "剪贴板同步", &mut enabled)
-                                    .on_hover_text("为此设备记住开关；键鼠控制就绪且对端允许时同步，不保存剪贴板内容")
+                                if switch_row(ui, "剪貼簿同步", &mut enabled)
+                                    .on_hover_text("為這台裝置記住開關。鍵盤與滑鼠控制準備完成且遠端允許時同步，不儲存剪貼簿內容")
                                     .changed() {
                                     if let Err(error) = handle.set_clipboard_enabled(enabled) {
                                         state.local_error = Some(error.to_string());
@@ -1043,8 +1043,8 @@ crate::ui::controls::observe_notice(ui.ctx(), "audio-output-disconnected", "音�
                                 }
                                 if enabled {
                                     let mut files = clip.files;
-                                    if switch_row(ui, "文件复制", &mut files)
-                                        .on_hover_text("为此设备记住文件复制开关")
+                                    if switch_row(ui, "檔案複製", &mut files)
+                                        .on_hover_text("為這台裝置記住檔案複製開關")
                                         .changed() {
                                         handle.set_clipboard_files(files);
                                     }
@@ -1060,13 +1060,13 @@ crate::ui::controls::observe_notice(ui.ctx(), "audio-output-disconnected", "音�
                                     if let Some(reason) = snapshot.clipboard_wait {
                                         ui.label(RichText::new(reason).color(MUTED));
                                     }
-                                    crate::ui::controls::observe_notice(ui.ctx(), "clipboard-error", "剪贴板同步失败", crate::ui::controls::DialogIcon::Error, clip.error.as_deref());
+                                    crate::ui::controls::observe_notice(ui.ctx(), "clipboard-error", "剪貼簿同步失敗", crate::ui::controls::DialogIcon::Error, clip.error.as_deref());
                                 }
                                 let privacy = &snapshot.privacy;
                                 let mut black = privacy.enabled;
                                 let response = ui
                                     .add_enabled_ui(privacy.supported && !privacy.pending, |ui| {
-                                        switch_row(ui, "被控端黑屏", &mut black)
+                                        switch_row(ui, "隱藏遠端螢幕", &mut black)
                                     })
                                     .inner;
                                 if response.changed() {
@@ -1076,19 +1076,19 @@ crate::ui::controls::observe_notice(ui.ctx(), "audio-output-disconnected", "音�
                                         .map(|e| e.to_string());
                                 }
                                 response.on_hover_text(if !privacy.supported {
-                                    "对端不支持黑屏防护"
+                                    "遠端不支援螢幕隱私保護"
                                 } else if privacy.pending {
-                                    "等待被控端确认"
+                                    "等待被控端確認"
                                 } else {
-                                    "被控端的显示器显示黑屏，这里仍看得到远端画面；被控端会记住，之后每次被控都自动黑屏，断开连接后恢复显示"
+                                    "隱藏遠端電腦的螢幕內容，只有你能在此查看。之後連線時會自動套用，連線結束後恢復顯示。"
                                 });
                                 if snapshot.host_setting_pending || privacy.pending {
-                                    ui.label(RichText::new("正在等待被控端确认隐私设置").color(MUTED));
+                                    ui.label(RichText::new("正在等待被控端確認隱私權設定").color(MUTED));
                                 }
                                 let mut mute = snapshot.host_mute.unwrap_or(false);
                                 let response = ui
                                     .add_enabled_ui(snapshot.host_mute.is_some() && !snapshot.host_setting_pending, |ui| {
-                                        switch_row(ui, "被控端静音", &mut mute)
+                                        switch_row(ui, "遠端電腦靜音", &mut mute)
                                     })
                                     .inner;
                                 if response.changed() {
@@ -1098,14 +1098,14 @@ crate::ui::controls::observe_notice(ui.ctx(), "audio-output-disconnected", "音�
                                         .map(|e| e.to_string());
                                 }
                                 response.on_hover_text(if snapshot.host_mute.is_none() {
-                                    "对端不支持被控端静音"
+                                    "遠端電腦不支援靜音"
                                 } else {
-                                    "被控端的扬声器静音，这里照常听得到远端声音；被控端会为这台设备记住，断开连接后恢复原本的声音设置"
+                                    "只將遠端電腦的喇叭靜音，本機仍能聽到聲音。連線結束後會恢復原本的音量。"
                                 });
                                 let mut auto_lock = snapshot.host_auto_lock.unwrap_or(false);
                                 let response = ui
                                     .add_enabled_ui(snapshot.host_auto_lock.is_some() && !snapshot.host_setting_pending, |ui| {
-                                        switch_row(ui, "远程结束后锁屏", &mut auto_lock)
+                                        switch_row(ui, "連線結束後鎖定螢幕", &mut auto_lock)
                                     })
                                     .inner;
                                 if response.changed() {
@@ -1115,20 +1115,20 @@ crate::ui::controls::observe_notice(ui.ctx(), "audio-output-disconnected", "音�
                                         .map(|e| e.to_string());
                                 }
                                 response.on_hover_text(if snapshot.host_auto_lock.is_none() {
-                                    "对端不支持远程结束后锁屏"
+                                    "遠端裝置不支援在連線結束後鎖定螢幕"
                                 } else {
-                                    "结束远程后，被控端自动进入锁屏状态；被控端会记住这个设置"
+                                    "連線結束時自動鎖定遠端電腦。下次連線時會沿用這項設定。"
                                 });
                                 let can_send = snapshot.ready
                                     && !snapshot.mouse_pending
                                     && snapshot.mouse_mode != MouseMode::View
                                     && handle.mouse().supports_ctrl_alt_del()
                                     && !handle.mouse().waiting_for_neutral();
-                                if menu_row(ui, "发送 Ctrl+Alt+Del", "", None, can_send, false)
+                                if menu_row(ui, "傳送 Ctrl+Alt+Del", "", None, can_send, false)
                                     .on_hover_text(if can_send {
-                                        "打开远端 Windows 安全选项"
+                                        "開啟遠端 Windows 安全選項"
                                     } else {
-                                        "请先开启 Windows 设备的键鼠控制并松开按键"
+                                        "請先開啟 Windows 裝置的鍵盤與滑鼠控制並鬆開按鍵"
                                     })
                                     .clicked()
                                 {
@@ -1150,15 +1150,15 @@ crate::ui::controls::observe_notice(ui.ctx(), "audio-output-disconnected", "音�
                         }
                         section_separator(ui);
                         ui.add(egui::Label::new(
-                            RichText::new("仅调整本地画面比例，不修改远端分辨率。")
+                            RichText::new("僅調整本機畫面比例，不修改遠端解析度。")
                                 .size(crate::ui::theme::TINY).color(MUTED),
                         ).wrap());
                         let description = if let Some((width, height)) = preferred {
-                            format!("目标显示器原始尺寸：{width} × {height}")
+                            format!("目標顯示器原始尺寸：{width} × {height}")
                         } else if aspect == crate::media::geometry::DisplayAspect::Display {
-                            "对端未提供显示器原始比例，当前保持画面比例，可手动选择。".to_owned()
+                            "遠端未提供顯示器原始比例，目前保持畫面比例，可手動選擇。".to_owned()
                         } else {
-                            "对端未提供显示器原始比例，可手动选择。".to_owned()
+                            "遠端未提供顯示器原始比例，可手動選擇。".to_owned()
                         };
                         ui.add(egui::Label::new(
                             RichText::new(description)
@@ -1168,7 +1168,7 @@ crate::ui::controls::observe_notice(ui.ctx(), "audio-output-disconnected", "音�
                     Page::Microphone => {
                         let microphone=handle.microphone();
                         ui.horizontal(|ui| {
-                            ui.label(RichText::new("音质").size(crate::ui::theme::SMALL).color(MUTED));
+                            ui.label(RichText::new("音質").size(crate::ui::theme::SMALL).color(MUTED));
                             ui.with_layout(egui::Layout::right_to_left(Align::Center), |ui| {
                                 ui.label(RichText::new("kbps").size(crate::ui::theme::SMALL).color(MUTED));
                             });
@@ -1178,20 +1178,20 @@ crate::ui::controls::observe_notice(ui.ctx(), "audio-output-disconnected", "音�
                             if let Err(error)=microphone.set_quality(quality) {state.local_error=Some(error.to_string());}
                         }
                         if let Some(bitrate)=microphone.target_bitrate() {
-                            if bitrate<quality.kbps*1000 {ui.label(RichText::new(format!("本次连接目标码率：{} kbps",bitrate/1000)).color(MUTED));}
+                            if bitrate<quality.kbps*1000 {ui.label(RichText::new(format!("這次連線目標位元率：{} kbps",bitrate/1000)).color(MUTED));}
                         }
                         ui.add_space(crate::ui::theme::MENU_GROUP_GAP);
-                        ui.label(RichText::new("输入设备").size(crate::ui::theme::SMALL).color(MUTED));
+                        ui.label(RichText::new("輸入裝置").size(crate::ui::theme::SMALL).color(MUTED));
                         let selected=microphone.selected_input();
                         let inputs=microphone.input_devices();
                         ctx.request_repaint_after(std::time::Duration::from_millis(250));
                         egui::ScrollArea::vertical().id_salt("microphone-input-devices")
                             .max_height((ctx.content_rect().height()-250.0).clamp(100.0,360.0))
                             .show(ui,|ui| {
-                                if menu_row(ui,"跟随系统默认","",Some(selected.is_none()),true,false).clicked() {
+                                if menu_row(ui,"使用系統預設值","",Some(selected.is_none()),true,false).clicked() {
                                     microphone.set_input_device(None);
                                 }
-                                if inputs.updated.is_none() {ui.label(RichText::new("正在读取麦克风设备…").color(MUTED));}
+                                if inputs.updated.is_none() {ui.label(RichText::new("正在讀取麥克風裝置…").color(MUTED));}
                                 for input in &inputs.devices {
                                     if menu_row(ui,&input.name,"",Some(selected.as_ref()==Some(&input.id)),true,false)
                                         .on_hover_text(&input.name).clicked() {
@@ -1199,36 +1199,36 @@ crate::ui::controls::observe_notice(ui.ctx(), "audio-output-disconnected", "音�
                                     }
                                 }
                                 if inputs.updated.is_some() && inputs.devices.is_empty() && inputs.error.is_none() {
-                                    ui.label(RichText::new("未找到麦克风设备").color(MUTED));
+                                    ui.label(RichText::new("找不到麥克風裝置").color(MUTED));
                                 }
                                 if inputs.error.is_none() && selected.as_ref().is_some_and(|id| inputs.updated.is_some() && !inputs.devices.iter().any(|d|&d.id==id)) {
-                                    ui.label(RichText::new("所选麦克风已断开，请重新连接或选择其他设备").color(MUTED));
+                                    ui.label(RichText::new("所選麥克風已中斷連線，請重新連線或選擇其他裝置").color(MUTED));
                                 }
                             });
-                        crate::ui::controls::observe_notice(ui.ctx(),"microphone-device-query","麦克风设备",crate::ui::controls::DialogIcon::Error,inputs.error.as_deref());
+                        crate::ui::controls::observe_notice(ui.ctx(),"microphone-device-query","麥克風裝置",crate::ui::controls::DialogIcon::Error,inputs.error.as_deref());
                     }
                     Page::Mouse => {
                         for (mode, label, description) in [
                             (
                                 MouseMode::Smart,
-                                "智能鼠标",
+                                "智慧滑鼠",
                                 #[cfg(target_os = "macos")]
                                 "游標移入畫面就能操作，移出即可回到 Mac。",
                                 #[cfg(not(target_os = "macos"))]
-                                "根据远端光标和软件状态切换输入方式。",
+                                "根據遠端游標和應用程式狀態切換輸入方式。",
                             ),
                             (
                                 MouseMode::Remote,
-                                "使用被控端鼠标",
+                                "使用被控端滑鼠",
                                 #[cfg(target_os = "macos")]
-                                "遊戲用，會鎖定 Mac 游標並傳送相對位移。使用「退出鍵鼠控制」快捷鍵解除。",
+                                "遊戲用，會鎖定 Mac 游標並傳送相對位移。使用「結束鍵盤與滑鼠控制」快速鍵解除。",
                                 #[cfg(not(target_os = "macos"))]
-                                "更好的兼容性，光标随视频显示，受网络延迟影响。",
+                                "更好的相容性，游標隨視訊顯示，受網路延遲影響。",
                             ),
                             (
                                 MouseMode::Local,
-                                "使用主控端鼠标",
-                                "本地光标即时响应，部分游戏或软件可能不兼容。",
+                                "使用主控端滑鼠",
+                                "本機游標即時回應，部分遊戲或軟體可能不相容。",
                             ),
                         ] {
                             if menu_row(
@@ -1261,15 +1261,15 @@ crate::ui::controls::observe_notice(ui.ctx(), "audio-output-disconnected", "音�
                         }
                         if snapshot.mouse_preference == MouseMode::Local {
                             let mut force = handle.device_preferences().force_local_cursor;
-                            if switch_row(ui, "强制显示本地鼠标指针", &mut force)
-                                .on_hover_text("被控端偶发地把光标藏起来时，「主控端鼠标」会变成一个没有指针的画面；开启后本机始终显示自己的指针")
+                            if switch_row(ui, "強制顯示本機滑鼠游標", &mut force)
+                                .on_hover_text("即使遠端電腦暫時隱藏游標，本機仍會顯示滑鼠游標。")
                                 .changed()
                             {
                                 handle.set_force_local_cursor(force);
                             }
                             ui.add(
                                 egui::Label::new(
-                                    RichText::new("远端的光标形状与隐藏状态一概不看，本机指针一直显示。")
+                                    RichText::new("遠端的游標形狀與隱藏狀態一概不看，本機指標一直顯示。")
                                         .size(crate::ui::theme::TINY)
                                         .color(MUTED),
                                 )
@@ -1281,7 +1281,7 @@ crate::ui::controls::observe_notice(ui.ctx(), "audio-output-disconnected", "音�
                         let preferences = handle.device_preferences();
                         let mut throttle = preferences.mouse_throttle;
                         let mut rate = preferences.mouse_throttle_rate;
-                        let mut changed = switch_row(ui, "鼠标发送节流", &mut throttle).changed();
+                        let mut changed = switch_row(ui, "限制滑鼠回報頻率", &mut throttle).changed();
                         ui.add_enabled_ui(throttle, |ui| {
                             ui.horizontal(|ui| {
                                 for choice in crate::features::remote_input::MouseThrottleRate::ALL {
@@ -1299,13 +1299,13 @@ crate::ui::controls::observe_notice(ui.ctx(), "audio-output-disconnected", "音�
                             state.local_error = handle.set_mouse_throttle(throttle, rate).err().map(|e|format!("{e:#}"));
                         }
                         ui.add(egui::Label::new(RichText::new(
-                            "降低高回报率鼠标的输入负担。开启鼠标加速度时，手感可能变化。"
+                            "降低高回報率滑鼠的輸入負擔。開啟滑鼠加速度時，手感可能變化。"
                         ).size(crate::ui::theme::TINY).color(MUTED)).wrap());
                         separator(ui);
                         ui.add_space(7.0);
                         ui.label(
                             RichText::new(format!(
-                                "退出控制快捷键：{}",
+                                "結束控制快速鍵：{}",
                                 crate::application::viewer_shortcuts::label(
                                     crate::application::viewer_shortcuts::Action::ReleaseMouse
                                 )
@@ -1328,7 +1328,7 @@ crate::ui::controls::observe_notice(ui.ctx(), "audio-output-disconnected", "音�
                                 || snapshot.last_error.is_some();
                             ui.horizontal(|ui| {
                                 ui.label(
-                                    RichText::new(if state.dirty { "尚未应用" } else { "" })
+                                    RichText::new(if state.dirty { "尚未套用" } else { "" })
                                         .size(crate::ui::theme::TINY)
                                         .color(MUTED),
                                 );
@@ -1336,7 +1336,7 @@ crate::ui::controls::observe_notice(ui.ctx(), "audio-output-disconnected", "音�
                                     if ui
                                         .add_enabled(
                                             can_apply,
-                                            egui::Button::new("应用")
+                                            egui::Button::new("套用")
                                                 .fill(if can_apply { ACCENT } else { HOVER })
                                                 .stroke(Stroke::NONE)
                                                 .min_size(vec2(76.0, 30.0)),
@@ -1351,8 +1351,8 @@ crate::ui::controls::observe_notice(ui.ctx(), "audio-output-disconnected", "音�
                     }
                 }
                 if state.page != Page::Display {
-                    crate::ui::controls::observe_notice(ui.ctx(), "stream-settings-error", "设置未生效", crate::ui::controls::DialogIcon::Error, state.local_error.as_deref().or(snapshot.cursor_error.as_deref()).or(snapshot.last_error.as_deref()).or(snapshot.network.error.as_deref()));
-                    crate::ui::controls::observe_notice(ui.ctx(), "stream-settings-save", "设置未保存", crate::ui::controls::DialogIcon::Error, snapshot.persistence_error.as_deref());
+                    crate::ui::controls::observe_notice(ui.ctx(), "stream-settings-error", "設定未生效", crate::ui::controls::DialogIcon::Error, state.local_error.as_deref().or(snapshot.cursor_error.as_deref()).or(snapshot.last_error.as_deref()).or(snapshot.network.error.as_deref()));
+                    crate::ui::controls::observe_notice(ui.ctx(), "stream-settings-save", "設定未儲存", crate::ui::controls::DialogIcon::Error, snapshot.persistence_error.as_deref());
                 }
             });
         });
@@ -1364,11 +1364,11 @@ crate::ui::controls::observe_notice(ui.ctx(), "audio-output-disconnected", "音�
                 ui.set_width(340.0);
                 let close = crate::ui::controls::dialog_header(
                     ui,
-                    "调整显示效果？",
+                    "調整顯示效果？",
                     crate::ui::controls::DialogIcon::Info,
                     true,
                 );
-                ui.label("双方设备需要使用以下组合：");
+                ui.label("雙方裝置需要使用以下組合：");
                 ui.label(format!(
                     "{} · {} · {}",
                     proposed.quality.label(),
@@ -1380,11 +1380,11 @@ crate::ui::controls::observe_notice(ui.ctx(), "audio-output-disconnected", "音�
                     if proposed.hdr { "HDR" } else { "SDR" }
                 ));
                 if proposed.quality != current.quality {
-                    ui.label("画质会一并调整。");
+                    ui.label("畫質會一併調整。");
                 }
                 let (apply, cancel) = crate::ui::controls::dialog_actions(
                     ui,
-                    Some(crate::ui::controls::DialogAction::new("应用")),
+                    Some(crate::ui::controls::DialogAction::new("套用")),
                     Some("取消"),
                 );
                 {

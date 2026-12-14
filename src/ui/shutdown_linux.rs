@@ -107,13 +107,13 @@ pub(crate) fn install() -> Result<()> {
 fn install_with(mut notify: impl FnMut() -> bool + Send + 'static) -> Result<()> {
     anyhow::ensure!(
         !INSTALLED.swap(true, Ordering::AcqRel),
-        "退出信号处理已经装过了"
+        "結束信號處理已經裝過了"
     );
     let mut fds = [0i32; 2];
     // SAFETY: 传的是两个 i32 的有效地址，失败会返回负值。
     anyhow::ensure!(
         unsafe { libc::pipe2(fds.as_mut_ptr(), libc::O_CLOEXEC) } == 0,
-        "创建退出信号管道失败：{}",
+        "建立結束信號管道失敗：{}",
         std::io::Error::last_os_error()
     );
     let [read, write] = fds;
@@ -121,7 +121,7 @@ fn install_with(mut notify: impl FnMut() -> bool + Send + 'static) -> Result<()>
     // SAFETY: `write` is the pipe's write end, just created.
     anyhow::ensure!(
         unsafe { libc::fcntl(write, libc::F_SETFL, libc::O_NONBLOCK) } == 0,
-        "设置退出信号管道失败：{}",
+        "設定結束信號管道失敗：{}",
         std::io::Error::last_os_error()
     );
     WAKE_WRITE.store(write, Ordering::Relaxed);
@@ -136,20 +136,20 @@ fn install_with(mut notify: impl FnMut() -> bool + Send + 'static) -> Result<()>
                 }
             }
         })
-        .context("启动退出信号线程失败")?;
+        .context("啟動結束信號執行緒失敗")?;
     for (index, signal) in SIGNALS.into_iter().enumerate() {
         // SAFETY: queries the current action into a zeroed struct.
         let current = unsafe {
             let mut current: libc::sigaction = std::mem::zeroed();
             anyhow::ensure!(
                 libc::sigaction(signal, std::ptr::null(), &mut current) == 0,
-                "读取信号处理失败：{}",
+                "讀取信號處理失敗：{}",
                 std::io::Error::last_os_error()
             );
             current
         };
         if current.sa_sigaction == libc::SIG_IGN {
-            tracing::info!(signal, "信号被启动方设为忽略，保持忽略");
+            tracing::info!(signal, "信號被啟動方設為忽略，保持忽略");
             continue;
         }
         // SAFETY: no handler of ours runs before HANDLED is set below.
@@ -169,7 +169,7 @@ fn install_with(mut notify: impl FnMut() -> bool + Send + 'static) -> Result<()>
         };
         anyhow::ensure!(
             installed == 0,
-            "安装信号处理失败：{}",
+            "安裝信號處理失敗：{}",
             std::io::Error::last_os_error()
         );
     }

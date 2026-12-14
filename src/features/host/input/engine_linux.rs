@@ -159,16 +159,16 @@ enum Route {
 /// `map-to-output`），再改这里。
 fn route_for(layout: Option<&CompositorLayout>, screens: &[Screen]) -> Result<Route, String> {
     let Some(layout) = layout else {
-        return Err("读不到合成器的输出布局".into());
+        return Err("讀不到合成器的輸出設定".into());
     };
     let [output] = layout.outputs.as_slice() else {
-        return Err(format!("合成器有 {} 块屏", layout.outputs.len()));
+        return Err(format!("合成器有 {} 個螢幕", layout.outputs.len()));
     };
     let [screen] = screens else {
-        return Err(format!("主控这边有 {} 块屏", screens.len()));
+        return Err(format!("主控這邊有 {} 個螢幕", screens.len()));
     };
     if output.rotation != Rotation::Normal {
-        return Err(format!("屏幕转过 {:?}", output.rotation));
+        return Err(format!("螢幕轉過 {:?}", output.rotation));
     }
     Ok(Route::Touchscreen {
         rotation: output.rotation,
@@ -289,8 +289,8 @@ impl Engine {
         let state = chosen.as_ref().map(|_| ()).map_err(Clone::clone);
         if self.aim_space.as_ref() != Some(&state) {
             match &state {
-                Ok(()) => tracing::info!("绝对定位按合成器布局（xdg-output）解算"),
-                Err(reason) => tracing::warn!(%reason, "绝对定位改用按指针位置换算的相对移动"),
+                Ok(()) => tracing::info!("絕對定位按合成器設定（xdg-output）解算"),
+                Err(reason) => tracing::warn!(%reason, "絕對定位改用按指標位置換算的相對移動"),
             }
             self.aim_space = Some(state);
         }
@@ -326,7 +326,7 @@ impl Engine {
         let (_, bit, native) = BUTTONS
             .into_iter()
             .find(|(wire, _, _)| *wire == button)
-            .ok_or_else(|| anyhow::anyhow!("无效鼠标按键"))?;
+            .ok_or_else(|| anyhow::anyhow!("無效滑鼠按鍵"))?;
         if !down && self.buttons & bit == 0 {
             return Ok(());
         }
@@ -432,13 +432,13 @@ impl Engine {
                 &self.geometry.screens,
             )
         } else {
-            Err("没有虚拟触摸屏".into())
+            Err("沒有虛擬觸控螢幕".into())
         };
         let state = decision.as_ref().map(|_| ()).map_err(Clone::clone);
         if self.touch_space.as_ref() != Some(&state) {
             match &state {
-                Ok(()) => tracing::info!("触摸交给虚拟多点触摸屏"),
-                Err(reason) => tracing::info!(%reason, "触摸退回单指指针模拟"),
+                Ok(()) => tracing::info!("觸控交給虛擬多點觸控螢幕"),
+                Err(reason) => tracing::info!(%reason, "觸控退回單指指標模擬"),
             }
             self.touch_space = Some(state);
         }
@@ -471,7 +471,7 @@ impl Engine {
 
     fn chord(&mut self, keys: &[u16], permitted: &impl Fn() -> bool) -> Result<()> {
         for &key in keys {
-            ensure!(permitted(), "快捷输入已撤销");
+            ensure!(permitted(), "快捷輸入已撤銷");
             self.key(key, true)?;
         }
         for &key in keys.iter().rev() {
@@ -495,9 +495,9 @@ impl Engine {
         geometry: Geometry,
         permitted: &impl Fn() -> bool,
     ) -> Result<()> {
-        ensure!(permitted(), "被控输入许可已撤销");
+        ensure!(permitted(), "被控輸入授權已撤銷");
         self.synchronize(geometry)?;
-        ensure!(permitted(), "被控输入许可已撤销");
+        ensure!(permitted(), "被控輸入授權已撤銷");
         #[cfg(target_os = "macos")]
         if !mac_input_allowed(self.geometry.console, &event) {
             return Ok(());
@@ -511,7 +511,7 @@ impl Engine {
                     .map(|&k| (k, true))
                     .chain(self.parked.iter().map(|&k| (k, false)));
                 for (key, down) in state.corrections(keys) {
-                    ensure!(permitted(), "被控输入许可已撤销");
+                    ensure!(permitted(), "被控輸入授權已撤銷");
                     self.key(key, down)?;
                     if down {
                         self.interrupted = false;
@@ -530,7 +530,7 @@ impl Engine {
             Event::Command(command) => {
                 use super::wire::Command;
                 self.release()?;
-                ensure!(permitted(), "被控输入许可已撤销");
+                ensure!(permitted(), "被控輸入授權已撤銷");
                 match command {
                     // Show the desktop / the window overview with the Super
                     // shortcuts GNOME and KDE bind by default.
@@ -557,7 +557,7 @@ impl Engine {
                 if down && key == 0x4c && [0x5b, 0x5c].iter().any(|k| self.keys.contains(k)) {
                     // Win+L locks the session on Windows; do the same here.
                     self.release()?;
-                    ensure!(permitted(), "被控输入许可已撤销");
+                    ensure!(permitted(), "被控輸入授權已撤銷");
                     #[cfg(target_os = "macos")]
                     if self.geometry.console != crate::platform::capture::Console::Desktop {
                         return Ok(());
@@ -586,7 +586,7 @@ impl Engine {
             Event::Relative { x, y } => {
                 ensure!(
                     x.unsigned_abs() <= 1_000_000 && y.unsigned_abs() <= 1_000_000,
-                    "相对位移过大"
+                    "相對位移過大"
                 );
                 self.injector.move_by(x, y)?;
             }
@@ -622,7 +622,7 @@ impl Engine {
             Event::Text(text) => self.injector.text(&text, &self.keys, permitted)?,
             Event::Combination { down, keys } => {
                 for item in keys {
-                    ensure!(permitted(), "组合输入已取消");
+                    ensure!(permitted(), "組合輸入已取消");
                     match item {
                         KeyOrButton::Key(k) => self.key(k, down)?,
                         KeyOrButton::Button(b) => self.button(b, down)?,
@@ -721,10 +721,10 @@ fn compositor_bounds(
     screens: &[Screen],
     layout: Option<&crate::platform::CompositorLayout>,
 ) -> Result<native::Desktop, String> {
-    let layout = layout.ok_or("合成器没有提供输出布局（xdg-output）")?;
-    let bounds = native::layout_bounds(layout).ok_or("合成器布局里没有输出")?;
+    let layout = layout.ok_or("合成器沒有提供輸出設定（xdg-output）")?;
+    let bounds = native::layout_bounds(layout).ok_or("合成器設定裡沒有輸出")?;
     if screens.is_empty() {
-        return Err("没有可定位的屏幕".into());
+        return Err("沒有可定位的螢幕".into());
     }
     let (left, top) = (i64::from(bounds.left), i64::from(bounds.top));
     let (right, bottom) = (
@@ -733,7 +733,7 @@ fn compositor_bounds(
     );
     for screen in screens {
         let Some(logical) = screen.logical else {
-            return Err(format!("屏幕 {} 在合成器布局里没有同名输出", screen.id));
+            return Err(format!("螢幕 {} 在合成器設定裡沒有同名輸出", screen.id));
         };
         let inside = logical.left < logical.right
             && logical.top < logical.bottom
@@ -742,7 +742,7 @@ fn compositor_bounds(
             && i64::from(logical.right) <= right
             && i64::from(logical.bottom) <= bottom;
         if !inside {
-            return Err(format!("屏幕 {} 的合成器位置不在布局范围内", screen.id));
+            return Err(format!("螢幕 {} 的合成器位置不在設定範圍內", screen.id));
         }
     }
     Ok(bounds)
@@ -820,16 +820,16 @@ mod tests {
             outputs: vec![output(Some("DP-1"), 0, 0, 1920, 1080)],
         };
         let one = vec![screen(0, (0, 0, 1920, 1080), single.outputs.first())];
-        assert!(route_for(None, &one).is_err(), "没有布局");
-        assert!(route_for(Some(&scaled()), &one).is_err(), "合成器两块屏");
+        assert!(route_for(None, &one).is_err(), "沒有設定");
+        assert!(route_for(Some(&scaled()), &one).is_err(), "合成器兩個螢幕");
 
         let mut two = one.clone();
         two.push(screen(1, (0, 0, 1920, 1080), single.outputs.first()));
-        assert!(route_for(Some(&single), &two).is_err(), "主控这边两块屏");
+        assert!(route_for(Some(&single), &two).is_err(), "主控這邊兩個螢幕");
 
         let mut turned = single.clone();
         turned.outputs[0].rotation = Rotation::Rotate90;
-        assert!(route_for(Some(&turned), &one).is_err(), "屏幕转过 90 度");
+        assert!(route_for(Some(&turned), &one).is_err(), "螢幕轉過 90 度");
     }
 
     /// 旋转只看合成器那块输出：屏幕的名字和 `wl_output` 的没配上时，屏幕这边看不出
@@ -878,7 +878,7 @@ mod tests {
             screen(2, (1000, 0, 5120, 2160), None),
         ];
         let error = compositor_bounds(&screens, Some(&layout)).unwrap_err();
-        assert!(error.contains("屏幕 2"), "{error}");
+        assert!(error.contains("螢幕 2"), "{error}");
         assert!(compositor_bounds(&screens[..1], None).is_err());
         assert!(compositor_bounds(&[], Some(&layout)).is_err());
     }

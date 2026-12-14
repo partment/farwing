@@ -44,7 +44,7 @@ pub(crate) fn send(items: &[INPUT]) -> Result<()> {
     // an explicit caller-owned release obligation if the prefix is incomplete.
     ensure!(
         n == items.len(),
-        "Windows输入提交不完整（{n}/{}）",
+        "Windows輸入提交不完整（{n}/{}）",
         items.len()
     );
     Ok(())
@@ -100,13 +100,13 @@ pub(crate) fn button(button: u8, down: bool) -> Result<()> {
         16 => (MOUSEEVENTF_MIDDLEDOWN, MOUSEEVENTF_MIDDLEUP, 0),
         32 => (MOUSEEVENTF_XDOWN, MOUSEEVENTF_XUP, 1),
         64 => (MOUSEEVENTF_XDOWN, MOUSEEVENTF_XUP, 2),
-        _ => anyhow::bail!("无效鼠标按键"),
+        _ => anyhow::bail!("無效滑鼠按鍵"),
     };
     mouse(0, 0, data, if down { d } else { u })
 }
 pub(crate) fn text(text: &str, permitted: impl Fn() -> bool) -> Result<()> {
     for c in text.chars() {
-        ensure!(permitted(), "文字输入已取消");
+        ensure!(permitted(), "文字輸入已取消");
         let mut units = [0u16; 2];
         let units = c.encode_utf16(&mut units);
         let make = |unit, up| INPUT {
@@ -141,7 +141,7 @@ pub(crate) fn text(text: &str, permitted: impl Fn() -> bool) -> Result<()> {
                     let _ = send(&[make(unit, true)]);
                 }
             }
-            anyhow::bail!("Windows文字输入提交不完整（{n}/{}）：{error}", items.len());
+            anyhow::bail!("Windows文字輸入提交不完整（{n}/{}）：{error}", items.len());
         }
     }
     Ok(())
@@ -161,7 +161,7 @@ impl Desktop {
         use windows::Win32::UI::HiDpi::*;
         let dpi =
             unsafe { SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2) };
-        ensure!(!dpi.0.is_null(), "无法启用输入线程物理坐标");
+        ensure!(!dpi.0.is_null(), "無法啟用輸入執行緒實體座標");
         let original = match unsafe { GetThreadDesktop(GetCurrentThreadId()) } {
             Ok(desktop) => desktop,
             Err(error) => {
@@ -356,7 +356,7 @@ impl Touch {
                         })
                         .unwrap_or(0)
                 });
-            ensure!(t.pointerInfo.pointerId != 0, "触点名额已占用");
+            ensure!(t.pointerInfo.pointerId != 0, "觸點名額已占用");
             t.pointerInfo.pointerFlags = if self.active.contains_key(&p.id) {
                 POINTER_FLAG_UPDATE
             } else {

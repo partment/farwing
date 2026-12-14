@@ -106,12 +106,12 @@ impl StreamQuality {
 
     pub const fn label(self) -> &'static str {
         match self {
-            Self::Auto => "自动",
-            Self::Original => "原画",
-            Self::High => "超清",
-            Self::Clear => "高清",
-            Self::Custom => "自定义",
-            Self::Fast => "低码率",
+            Self::Auto => "自動",
+            Self::Original => "原畫質",
+            Self::High => "極高畫質",
+            Self::Clear => "高畫質",
+            Self::Custom => "自訂",
+            Self::Fast => "低位元率",
         }
     }
 
@@ -137,9 +137,9 @@ pub enum StreamControlProtocol {
 impl StreamControlProtocol {
     pub const fn label(self) -> &'static str {
         match self {
-            Self::Negotiating => "协商中",
+            Self::Negotiating => "協商中",
             Self::CaptureSetting => "CaptureSetting",
-            Self::Unsupported => "串流协议不受支持",
+            Self::Unsupported => "串流通訊協定不受支援",
         }
     }
 }
@@ -221,7 +221,7 @@ impl StreamControlPreferences {
     pub(crate) fn initial_capture_quality(self) -> Result<(u64, u64, u64)> {
         let bitrate = if self.settings.quality == StreamQuality::Custom {
             if !(1..=MAX_CUSTOM_BITRATE_MBPS).contains(&self.settings.custom_bitrate_mbps) {
-                bail!("自定义码率超出有效范围");
+                bail!("自訂位元率超出有效範圍");
             }
             u64::from(
                 self.settings
@@ -293,11 +293,11 @@ impl RemoteScreen {
             .unwrap_or(0)
             + 1;
         match kind {
-            2 => "超级屏".into(),
-            1 => format!("虚拟屏 {number}"),
+            2 => "超級螢幕".into(),
+            1 => format!("虛擬螢幕 {number}"),
             _ => match crate::media::capture::monitor_name(&self.name) {
-                Some(name) => format!("显示屏 {number}（{name}）"),
-                None => format!("显示屏 {number}"),
+                Some(name) => format!("螢幕 {number}（{name}）"),
+                None => format!("螢幕 {number}"),
             },
         }
     }
@@ -724,7 +724,7 @@ impl StreamControlHandle {
     ) -> Result<Arc<crate::features::clipboard::drag::Submission>> {
         anyhow::ensure!(
             self.official_file_drop_available(),
-            "对端尚未开放文件拖放，或文件剪贴板未开启"
+            "遠端尚未開放檔案拖放，或檔案剪貼簿未開啟"
         );
         self.clipboard.drop_files(paths, point)
     }
@@ -750,18 +750,18 @@ impl StreamControlHandle {
             crate::account::feature_ability::Feature::ManualTransfer,
         ) {
             network.available = false;
-            network.unavailable_reason = Some("官方当前能力配置未开放手动中转");
+            network.unavailable_reason = Some("官方目前能力設定未開放手動轉送");
         }
         let waiting_for = if !state.control_channel_open {
             Some("CONTROL 通道")
         } else if !state.text_channel_open {
             Some("TEXT 通道")
         } else if !state.pb_connected {
-            Some("PB 特性协商")
+            Some("PB 特性協商")
         } else if state.remote_display.is_none() {
-            Some("活动屏幕基线")
+            Some("活動螢幕基線")
         } else if state.baseline.codec_type == 0 {
-            Some("视频编码协商")
+            Some("視訊編碼協商")
         } else {
             None
         };
@@ -772,7 +772,7 @@ impl StreamControlHandle {
                 .map(|e| e.to_string()),
             custom_bitrate_limit: entitlements::custom_bitrate_limit(&state),
             auto_quality_label: format!(
-                "自动（{}）",
+                "自動（{}）",
                 quality_name(state.baseline.auto_frame_quality)
             ),
             true_color_supported: color_supported(&state),
@@ -896,7 +896,7 @@ impl StreamControlHandle {
             &lock(&self.shared),
             crate::account::feature_ability::Feature::ManualTransfer,
         ) {
-            bail!("官方当前能力配置未开放手动中转");
+            bail!("官方目前能力設定未開放手動轉送");
         }
         self.network.request(enabled)
     }
@@ -962,11 +962,11 @@ impl StreamControlHandle {
             state.pending_sequences.clear();
             state.pending_capture_preferences.clear();
             restore_confirmed_capture(state);
-            state.last_error = Some("串流设置发送任务已经停止".to_owned());
+            state.last_error = Some("串流設定傳送工作已經停止".to_owned());
             state
                 .performance
-                .fail_stream_switch(sequence, "串流设置发送任务已经停止");
-            bail!("串流设置发送任务已经停止");
+                .fail_stream_switch(sequence, "串流設定傳送工作已經停止");
+            bail!("串流設定傳送工作已經停止");
         }
         state
             .pending_capture_preferences
@@ -994,26 +994,26 @@ impl StreamControlHandle {
 fn ensure_ready(state: &StreamControlState) -> Result<()> {
     ensure_business_ready(state)?;
     if state.remote_display.is_none() {
-        bail!("尚未收到活动屏幕基线，已阻止发送不完整的串流设置");
+        bail!("尚未收到活動螢幕基線，已阻止傳送不完整的串流設定");
     }
     if state.baseline.codec_type == 0 {
-        bail!("视频编码尚未完成协商");
+        bail!("視訊編碼尚未完成協商");
     }
     Ok(())
 }
 
 fn ensure_business_ready(state: &StreamControlState) -> Result<()> {
     if !state.control_channel_open {
-        bail!("UU CONTROL 通道尚未打开");
+        bail!("UU CONTROL 通道尚未開啟");
     }
     if !state.text_channel_open {
-        bail!("UU TEXT 通道尚未打开");
+        bail!("UU TEXT 通道尚未開啟");
     }
     if !state.pb_connected {
-        bail!("UU PB 特性协商尚未完成");
+        bail!("UU PB 特性協商尚未完成");
     }
     if protocol(state) == StreamControlProtocol::Unsupported {
-        bail!("对端不支持当前串流协议（需要CaptureSetting RPC）");
+        bail!("遠端不支援目前串流通訊協定（需要CaptureSetting RPC）");
     }
     Ok(())
 }

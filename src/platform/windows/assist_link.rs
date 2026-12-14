@@ -44,7 +44,7 @@ fn delete_tree(path: &str) -> Result<()> {
     }
     result
         .ok()
-        .with_context(|| format!("删除协议登记失败：{path}"))?;
+        .with_context(|| format!("刪除通訊協定登記失敗：{path}"))?;
     Ok(())
 }
 fn copy_tree(from: &str, to: &str) -> Result<bool> {
@@ -67,13 +67,13 @@ fn copy_tree(from: &str, to: &str) -> Result<bool> {
             None,
         )
         .ok()
-        .context("创建协议备份/恢复目标失败")?;
+        .context("建立通訊協定備份/恢復目標失敗")?;
     }
     let target = Key(handle);
     unsafe {
         RegCopyTreeW(source.0, None, target.0)
             .ok()
-            .context("复制协助链接登记失败")?;
+            .context("複製協助連結登記失敗")?;
     }
     Ok(true)
 }
@@ -95,7 +95,7 @@ fn backup_previous() -> Result<()> {
     if open_read(BACKUP)?.is_some() {
         ensure!(
             read(BACKUP, "Owner")?.as_deref() == Some(OWNER),
-            "协助链接备份不属于本程序"
+            "協助連結備份不屬於本程式"
         );
         delete_tree(BACKUP)?;
     }
@@ -107,24 +107,24 @@ fn backup_previous() -> Result<()> {
 fn restore_previous() -> Result<()> {
     ensure!(
         read(BACKUP, "Owner")?.as_deref() == Some(OWNER),
-        "协助链接原登记备份不可用，未删除当前登记"
+        "協助連結原登記備份不可用，未刪除目前登記"
     );
-    let previous = read(BACKUP, "HadPrevious")?.context("协助链接备份不完整")?;
+    let previous = read(BACKUP, "HadPrevious")?.context("協助連結備份不完整")?;
     ensure!(
         matches!(previous.as_str(), "0" | "1"),
-        "协助链接备份状态无效"
+        "協助連結備份狀態無效"
     );
     if previous == "1" {
         ensure!(
             open_read(&format!(r"{BACKUP}\Previous"))?.is_some(),
-            "原协议登记备份缺失"
+            "原通訊協定登記備份遺失"
         );
     }
     delete_tree(SCHEME)?;
     if previous == "1" {
         ensure!(
             copy_tree(&format!(r"{BACKUP}\Previous"), SCHEME)?,
-            "恢复原协议登记失败"
+            "恢復原通訊協定登記失敗"
         );
     }
     delete_tree(BACKUP)?;
@@ -159,7 +159,7 @@ fn enable_image(image: &Path) -> Result<()> {
                 || current == previous_command
                 || current.as_deref() == Some(command(image).as_str())
             {
-                restore_previous().context("协议登记失败且恢复原登记失败")?;
+                restore_previous().context("通訊協定登記失敗且恢復原登記失敗")?;
             }
         }
         return Err(error);
@@ -192,6 +192,6 @@ pub(crate) fn retarget() -> Result<()> {
 }
 pub(crate) fn retarget_on_start() {
     if let Err(error) = retarget() {
-        tracing::warn!(error = %format!("{error:#}"), "校正协助链接的注册失败");
+        tracing::warn!(error = %format!("{error:#}"), "校正協助連結的註冊失敗");
     }
 }

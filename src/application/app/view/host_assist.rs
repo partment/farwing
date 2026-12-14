@@ -18,22 +18,22 @@ struct CardAction {
 
 fn share_text(id: &str, settings: &Settings) -> String {
     let mut text = format!(
-        "我正在使用 OpenUUYC，邀请你远程协助我的电脑。\n\n设备 ID：{}\n",
+        "我正在使用 OpenUUYC，邀請你遠端協助我的電腦。\n\n裝置 ID：{}\n",
         assist_components::grouped_id(id)
     );
     if !settings.mode.needs_password() {
-        text.push_str("无需验证码，连接时由我在本机确认。\n");
+        text.push_str("不需驗證碼，連線時由我在本機確認。\n");
     } else {
         if settings.passwords == Passwords::Custom {
-            text.push_str("已设置自定义密码，请单独向我获取。\n");
+            text.push_str("已設定自訂密碼，請單獨向我取得。\n");
         } else {
-            text.push_str(&format!("验证码：{}\n", settings.code));
+            text.push_str(&format!("驗證碼：{}\n", settings.code));
         }
         if settings.mode.needs_confirmation() {
-            text.push_str("本次连接需要密码验证和我的本机确认。\n");
+            text.push_str("這次連線需要密碼驗證和我的本機確認。\n");
         }
     }
-    text.push_str("\n打开 OpenUUYC 或网易 UU 远程，在“远程协助”中输入设备 ID 发起连接。\nOpenUUYC 下载：https://github.com/djkcyl/openuuyc/releases");
+    text.push_str("\n開啟 OpenUUYC 或網易 UU 遠端，在「遠端協助」中輸入裝置 ID 建立連線。\nOpenUUYC 下載：https://github.com/djkcyl/openuuyc/releases");
     text
 }
 
@@ -55,11 +55,11 @@ fn local_card(
     crate::ui::controls::section_frame().show(ui, |ui| {
         ui.set_width(ui.available_width());
         ui.spacing_mut().item_spacing.y = 0.0;
-        header(ui, "本设备", None, |ui| {
+        header(ui, "這台裝置", None, |ui| {
             ui.add_enabled_ui(!saving, |ui| {
                 crate::ui::controls::switch(ui, &mut action.enabled);
             });
-            ui.label("允许他人远程协助");
+            ui.label("允許他人遠端協助");
         });
         ui.separator();
         egui::Frame::new()
@@ -75,9 +75,9 @@ fn local_card(
                         vec2(theme::ASSIST_ID_WIDTH, 0.0),
                         egui::Layout::top_down(Align::Min),
                         |ui| {
-                            ui.label(RichText::new("本机设备 ID").color(MUTED));
+                            ui.label(RichText::new("本機裝置 ID").color(MUTED));
                             let id = if snapshot.connect_id.is_empty() {
-                                "等待获取".into()
+                                "等待取得".into()
                             } else {
                                 grouped_id(&snapshot.connect_id)
                             };
@@ -92,7 +92,7 @@ fn local_card(
                                     .color(if enabled { TEXT } else { MUTED }),
                                 (!snapshot.connect_id.is_empty())
                                     .then_some(snapshot.connect_id.as_str()),
-                                "已复制设备 ID",
+                                "已複製裝置 ID",
                             );
                         },
                     );
@@ -102,13 +102,13 @@ fn local_card(
                         egui::Layout::top_down(Align::Min),
                         |ui| {
                             let mode = if !settings.mode.needs_password() {
-                                "本机确认".into()
+                                "本機確認".into()
                             } else if settings.mode.needs_confirmation() {
-                                format!("{} · 需本机确认", settings.passwords.label())
+                                format!("{} · 需本機確認", settings.passwords.label())
                             } else {
                                 settings.passwords.label().into()
                             };
-                            ui.label(RichText::new(format!("验证方式：{mode}")).color(MUTED));
+                            ui.label(RichText::new(format!("驗證方式：{mode}")).color(MUTED));
                             ui.horizontal(|ui| {
                                 let password = if settings.passwords == Passwords::Custom {
                                     &settings.custom_code
@@ -126,7 +126,7 @@ fn local_card(
                                     - ui.spacing().item_spacing.x * (icons + 1) as f32)
                                     .max(60.0);
                                 let code = if !settings.mode.needs_password() {
-                                    "无需验证码"
+                                    "不需驗證碼"
                                 } else if *show_code && enabled {
                                     password.as_str()
                                 } else {
@@ -144,7 +144,7 @@ fn local_card(
                                         && settings.mode.needs_password()
                                         && !password.is_empty())
                                     .then_some(password.as_str()),
-                                    "已复制密码",
+                                    "已複製密碼",
                                 );
                                 if settings.mode.needs_password() {
                                     ui.add_enabled_ui(enabled, |ui| {
@@ -153,14 +153,14 @@ fn local_card(
                                     if settings.passwords.random() {
                                         action.refresh = ui
                                             .add_enabled_ui(enabled && !saving, |ui| {
-                                                glyph(ui, Icon::Refresh, "刷新验证码", MUTED)
+                                                glyph(ui, Icon::Refresh, "更換驗證碼", MUTED)
                                             })
                                             .inner
                                             .clicked();
                                     }
                                 }
                                 action.settings =
-                                    glyph(ui, Icon::Settings, "协助设置", MUTED).clicked();
+                                    glyph(ui, Icon::Settings, "協助設定", MUTED).clicked();
                                 let copied_id = ui.id().with("assist-share-copied");
                                 let fingerprint = egui::Id::new((
                                     &snapshot.connect_id,
@@ -184,9 +184,9 @@ fn local_card(
                                     .add_enabled(
                                         enabled && !snapshot.connect_id.is_empty(),
                                         login_button(if copied.is_some() {
-                                            "已复制"
+                                            "已複製"
                                         } else {
-                                            "复制并分享"
+                                            "複製並分享"
                                         })
                                         .min_size(vec2(
                                             theme::ASSIST_SHARE_WIDTH,
@@ -212,12 +212,12 @@ fn local_card(
                     );
                 });
                 if let Some(error) = save_error {
-                    ui.colored_label(AMBER, format!("设置未保存：{error}"));
+                    ui.colored_label(AMBER, format!("設定未儲存：{error}"));
                 }
                 if let Some(error) = &snapshot.error {
                     ui.horizontal(|ui| {
                         ui.colored_label(AMBER, error);
-                        action.retry = ui.add(crate::ui::controls::secondary("重试")).clicked();
+                        action.retry = ui.add(crate::ui::controls::secondary("再試一次")).clicked();
                     });
                 }
             });
@@ -246,7 +246,7 @@ impl DeviceCenterApp {
             })
             .is_err()
         {
-            self.status = StatusMessage::error("协助后台已停止");
+            self.status = StatusMessage::error("遠端協助服務已停止");
         }
     }
 
@@ -305,38 +305,38 @@ impl DeviceCenterApp {
                 ui.set_width(theme::MESSAGE_DIALOG_WIDTH);
                 cancel = crate::ui::controls::dialog_header(
                     ui,
-                    "自定义密码",
+                    "自訂密碼",
                     crate::ui::controls::DialogIcon::Edit,
                     true,
                 );
-                ui.label("8至16位字母和数字，必须同时包含两者");
+                ui.label("請輸入 8 至 16 個字元，須包含英文字母與數字");
                 ui.add_space(12.0);
-                ui.label("新密码");
+                ui.label("新密碼");
                 ui.add_sized(
                     [ui.available_width(), theme::CONTROL_HEIGHT],
                     singleline_input(&mut editor.code)
                         .password(!editor.visible)
                         .char_limit(128),
                 );
-                ui.label("再次输入");
+                ui.label("再次輸入");
                 ui.add_sized(
                     [ui.available_width(), theme::CONTROL_HEIGHT],
                     singleline_input(&mut editor.confirmation)
                         .password(!editor.visible)
                         .char_limit(128),
                 );
-                ui.checkbox(&mut editor.visible, "显示密码");
+                ui.checkbox(&mut editor.visible, "顯示密碼");
                 let valid = Settings::valid_custom_code(&editor.code);
                 let matching = editor.code == editor.confirmation;
                 if !editor.code.is_empty() && !valid {
-                    ui.colored_label(AMBER, "密码不符合格式要求");
+                    ui.colored_label(AMBER, "密碼不符合格式要求");
                 } else if !editor.confirmation.is_empty() && !matching {
-                    ui.colored_label(AMBER, "两次输入的密码不一致");
+                    ui.colored_label(AMBER, "兩次輸入的密碼不一致");
                 }
                 let (accept, dismiss) = crate::ui::controls::dialog_actions(
                     ui,
                     Some(
-                        crate::ui::controls::DialogAction::new("保存并应用")
+                        crate::ui::controls::DialogAction::new("儲存並套用")
                             .enabled(valid && matching && !host.status().saving),
                     ),
                     Some("取消"),
@@ -383,12 +383,12 @@ impl DeviceCenterApp {
                 ui.set_width(theme::MESSAGE_DIALOG_WIDTH);
                 close = crate::ui::controls::dialog_header(
                     ui,
-                    "远程协助设置",
+                    "遠端協助設定",
                     crate::ui::controls::DialogIcon::Info,
                     true,
                 );
                 ui.add_enabled_ui(!host.status().saving, |ui| {
-                    ui.label(RichText::new("验证方式").color(MUTED));
+                    ui.label(RichText::new("驗證方式").color(MUTED));
                     egui::ComboBox::from_id_salt("host-assist-mode")
                         .width(ui.available_width())
                         .selected_text(settings.mode.label())
@@ -399,7 +399,7 @@ impl DeviceCenterApp {
                         });
                     if settings.mode.needs_password() {
                         ui.add_space(12.0);
-                        ui.label(RichText::new("密码类型").color(MUTED));
+                        ui.label(RichText::new("密碼類型").color(MUTED));
                         let mut selected = settings.passwords;
                         egui::ComboBox::from_id_salt("host-assist-passwords")
                             .width(ui.available_width())
@@ -418,12 +418,12 @@ impl DeviceCenterApp {
                         }
                         ui.add_space(12.0);
                         ui.horizontal(|ui| {
-                            ui.label("自定义密码");
+                            ui.label("自訂密碼");
                             ui.label(
                                 RichText::new(if settings.custom_code.is_empty() {
-                                    "未设置"
+                                    "未設定"
                                 } else {
-                                    "已设置"
+                                    "已設定"
                                 })
                                 .color(MUTED),
                             );
@@ -431,9 +431,9 @@ impl DeviceCenterApp {
                                 if ui
                                     .add(crate::ui::controls::secondary(
                                         if settings.custom_code.is_empty() {
-                                            "设置密码"
+                                            "設定密碼"
                                         } else {
-                                            "修改密码"
+                                            "修改密碼"
                                         },
                                     ))
                                     .clicked()
@@ -453,12 +453,12 @@ impl DeviceCenterApp {
                 if host.is_guest() {
                     ui.add_space(12.0);
                     ui.horizontal(|ui| {
-                        ui.label("允许剪贴板同步");
+                        ui.label("允許剪貼簿同步");
                         crate::ui::controls::switch(ui, &mut clipboard.enabled);
                     });
                     ui.add_enabled_ui(clipboard.enabled, |ui| {
                         ui.horizontal(|ui| {
-                            ui.label("允许文件复制");
+                            ui.label("允許檔案複製");
                             crate::ui::controls::switch(ui, &mut clipboard.files);
                         });
                     });

@@ -40,6 +40,6 @@ pub(crate) fn require_local_app_data() -> Result<PathBuf> {
     #[cfg(windows)]
     const MISSING: &str = "LOCALAPPDATA must be an absolute directory";
     #[cfg(not(windows))]
-    const MISSING: &str = "找不到使用者資料目錄";
+    const MISSING: &str = "找不到使用者資料夾";
     local_app_data().context(MISSING)
 }

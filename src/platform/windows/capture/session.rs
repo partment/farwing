@@ -23,7 +23,7 @@ impl Session {
         let session = process::session(std::process::id())?;
         ensure!(
             session == process::active_session(),
-            "采集Windows会话已结束"
+            "擷取Windows工作階段已結束"
         );
         let mut context = system::Desktop::new()?;
         if let Some((desktop, name)) = context.changed()? {
@@ -61,7 +61,7 @@ impl Session {
     ) -> Result<Option<Frame>> {
         ensure!(
             self.session == process::active_session(),
-            "采集Windows会话已结束"
+            "擷取Windows工作階段已結束"
         );
         match self.acquire(timeout, quality, cursor, hdr, maximum) {
             Ok(frame) => Ok(frame),

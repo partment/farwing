@@ -45,7 +45,7 @@ fn socket_path() -> Result<PathBuf> {
     let base = std::env::var_os("XDG_RUNTIME_DIR")
         .map(PathBuf::from)
         .filter(|path| path.is_absolute())
-        .context("XDG_RUNTIME_DIR 未设置，无法建立控制通道")?;
+        .context("XDG_RUNTIME_DIR 未設定，無法建立控制通道")?;
     Ok(base.join("openuuyc/control.sock"))
 }
 
@@ -65,9 +65,9 @@ impl Command {
     fn open(uri: &str, token: LaunchToken) -> Result<Self> {
         ensure!(
             crate::account::assist::AssistLink::transportable(uri),
-            "协助链接包含空白字符"
+            "協助連結包含空白字元"
         );
-        ensure!(uri.len() <= MAX_URI, "协助链接过长");
+        ensure!(uri.len() <= MAX_URI, "協助連結過長");
         Ok(Self::Open {
             token,
             uri: uri.to_owned(),
@@ -79,10 +79,10 @@ impl Command {
         let mut command = match words.next() {
             Some("show") => Self::Show(LaunchToken::default()),
             Some("open") => Self::open(
-                words.next().context("打开请求缺少链接")?,
+                words.next().context("開啟請求缺少連結")?,
                 LaunchToken::default(),
             )?,
-            _ => bail!("未知的控制请求 {}", line.trim()),
+            _ => bail!("未知的控制請求 {}", line.trim()),
         };
         let token = match &mut command {
             Self::Show(token) | Self::Open { token, .. } => token,
@@ -95,7 +95,7 @@ impl Command {
                     token.wayland = Some(value.to_owned())
                 }
                 Some(("x11", value)) if valid(value) => token.x11 = Some(value.to_owned()),
-                _ => tracing::debug!(field = word, "控制请求里有无法识别的字段"),
+                _ => tracing::debug!(field = word, "控制請求裡有無法辨識的字段"),
             }
         }
         Ok(command)
@@ -142,19 +142,19 @@ fn listen_at(
     handle: impl Fn(Command) -> Result<()> + Clone + Send + 'static,
 ) -> Result<Control> {
     if let Some(directory) = path.parent() {
-        std::fs::create_dir_all(directory).context("创建控制通道目录失败")?;
+        std::fs::create_dir_all(directory).context("建立控制通道資料夾失敗")?;
         std::fs::set_permissions(directory, std::fs::Permissions::from_mode(0o700))
-            .context("设置控制通道目录权限失败")?;
+            .context("設定控制通道資料夾權限失敗")?;
     }
     clear_stale(&path)?;
     let listener = UnixListener::bind(&path)
-        .with_context(|| format!("建立控制通道失败：{}", path.display()))?;
+        .with_context(|| format!("建立控制通道失敗：{}", path.display()))?;
     std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600))
-        .context("设置控制通道权限失败")?;
+        .context("設定控制通道權限失敗")?;
     std::thread::Builder::new()
         .name("openuuyc-control".into())
         .spawn(move || serve(&listener, handle))
-        .context("启动控制通道线程失败")?;
+        .context("啟動控制通道執行緒失敗")?;
     Ok(Control { path })
 }
 
@@ -166,20 +166,20 @@ fn clear_stale(path: &Path) -> Result<()> {
         Ok(metadata) => metadata,
         Err(error) if error.kind() == ErrorKind::NotFound => return Ok(()),
         Err(error) => {
-            return Err(error).with_context(|| format!("读取控制通道 {} 失败", path.display()));
+            return Err(error).with_context(|| format!("讀取控制通道 {} 失敗", path.display()));
         }
     };
     if !metadata.file_type().is_socket() {
-        bail!("控制通道位置 {} 被其他文件占用", path.display());
+        bail!("控制通道位置 {} 被其他檔案占用", path.display());
     }
     match UnixStream::connect(path) {
-        Ok(_) => bail!("已经有实例占着控制通道 {}", path.display()),
+        Ok(_) => bail!("已經有執行個體佔著控制通道 {}", path.display()),
         Err(error) if error.kind() == ErrorKind::ConnectionRefused => std::fs::remove_file(path)
-            .with_context(|| format!("清理残留的控制通道 {} 失败", path.display())),
+            .with_context(|| format!("清理殘留的控制通道 {} 失敗", path.display())),
         // Removed between the two looks: nothing left to clear.
         Err(error) if error.kind() == ErrorKind::NotFound => Ok(()),
         Err(error) => {
-            Err(error).with_context(|| format!("无法确认控制通道 {} 是否残留", path.display()))
+            Err(error).with_context(|| format!("無法確認控制通道 {} 是否殘留", path.display()))
         }
     }
 }
@@ -196,11 +196,11 @@ fn serve(listener: &UnixListener, handle: impl Fn(Command) -> Result<()> + Clone
             .name("openuuyc-control-request".into())
             .spawn(move || {
                 if let Err(error) = answer(stream, handle) {
-                    tracing::debug!(error = %format!("{error:#}"), "控制请求未完成");
+                    tracing::debug!(error = %format!("{error:#}"), "控制請求未完成");
                 }
             });
         if let Err(error) = spawned {
-            tracing::warn!(%error, "无法处理控制请求");
+            tracing::warn!(%error, "無法處理控制請求");
         }
     }
 }
@@ -231,17 +231,17 @@ pub(crate) fn open_link(uri: &str) -> Result<()> {
 
 fn activate_at(path: &Path, command: &Command) -> Result<()> {
     let mut stream = UnixStream::connect(path)
-        .with_context(|| format!("连接控制通道失败：{}", path.display()))?;
+        .with_context(|| format!("連線控制通道失敗：{}", path.display()))?;
     stream.set_read_timeout(Some(TIMEOUT))?;
     stream.set_write_timeout(Some(TIMEOUT))?;
     stream
         .write_all(command.line().as_bytes())
-        .context("发送显示请求失败")?;
+        .context("傳送顯示請求失敗")?;
     let mut reply = String::new();
     BufReader::new(stream.take(MAX_LINE))
         .read_line(&mut reply)
-        .context("读取显示请求答复失败")?;
-    anyhow::ensure!(reply.trim() == "ok", "运行中的实例没有接受显示请求");
+        .context("讀取顯示請求答覆失敗")?;
+    anyhow::ensure!(reply.trim() == "ok", "執行中的執行個體沒有接受顯示請求");
     Ok(())
 }
 
@@ -414,7 +414,7 @@ mod tests {
     #[test]
     fn a_refused_request_is_reported_to_the_second_start() {
         let path = scratch("refused");
-        let control = listen_at(path.clone(), |_| bail!("窗口管理器已关闭")).unwrap();
+        let control = listen_at(path.clone(), |_| bail!("視窗管理器已關閉")).unwrap();
         assert!(activate_at(&path, &Command::Show(LaunchToken::default())).is_err());
         drop(control);
         cleanup(&path);

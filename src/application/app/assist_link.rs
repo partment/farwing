@@ -48,13 +48,13 @@ pub(crate) fn receive(uri: &str) {
             tracing::debug!(
                 connect_id = %link.connect_id,
                 controlled_login = link.controlled_login,
-                "收到协助邀请链接"
+                "收到協助邀請連結"
             );
             queue.link = Some(link);
         }
         Err(error) => {
             // 链接里带着验证码，日志只留失败理由，不留原文。
-            tracing::warn!("无法处理协助链接：{error:#}");
+            tracing::warn!("無法處理協助連結：{error:#}");
             if queue.failed.len() >= MAX_FAILED {
                 queue.failed.pop_front();
             }
@@ -89,16 +89,16 @@ mod tests {
         receive("uuremote://external/assistance?deviceId=222222222&code=BBBBBBBB");
         // 界面忙的时候先不取链接，但坏链接的理由要立刻送到。
         let Some(Activation::Failed(message)) = take(false) else {
-            panic!("校验失败的链接应该直接交给界面");
+            panic!("驗證失敗的連結應該直接交給介面");
         };
-        assert!(message.contains("9位设备 ID"), "{message}");
+        assert!(message.contains("9 位數裝置 ID"), "{message}");
         // 界面没稳定之前，排队的链接不该被取走。
         assert!(take(false).is_none());
         let Some(Activation::Link(link)) = take(true) else {
-            panic!("队列里应该留着最新的一条链接");
+            panic!("佇列裡應該留著最新的一條連結");
         };
         assert_eq!(link.connect_id, "222222222");
         assert_eq!(link.code, "BBBBBBBB");
-        assert!(take(true).is_none(), "被取代的旧链接不该再出现");
+        assert!(take(true).is_none(), "被取代的舊連結不該再出現");
     }
 }

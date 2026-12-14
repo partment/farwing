@@ -15,17 +15,17 @@ pub(crate) struct LanInfo {
     pub subnet_mask: String,
 }
 pub(crate) fn mac(value: &str) -> Result<[u8; 6]> {
-    ensure!(value.len() <= 17, "MAC长度无效");
+    ensure!(value.len() <= 17, "MAC長度無效");
     let text = value.replace([':', '-'], "");
     ensure!(
         text.len() == 12 && text.bytes().all(|c| c.is_ascii_hexdigit()),
-        "MAC格式无效"
+        "MAC格式無效"
     );
     let mut result = [0; 6];
     for (i, part) in result.iter_mut().enumerate() {
         *part = u8::from_str_radix(&text[i * 2..i * 2 + 2], 16)?;
     }
-    ensure!(result != [0; 6] && result[0] & 1 == 0, "目标必须是单播MAC");
+    ensure!(result != [0; 6] && result[0] & 1 == 0, "目標必須是單播MAC");
     Ok(result)
 }
 pub(crate) fn mask(prefix: u8) -> Ipv4Addr {
@@ -47,13 +47,13 @@ impl Target {
             .get("data")
             .and_then(|v| v.get("target_device"))
             .filter(|v| v.is_object())
-            .ok_or_else(|| anyhow::anyhow!("唤醒请求缺少目标"))?;
+            .ok_or_else(|| anyhow::anyhow!("喚醒請求缺少目標"))?;
         let field = |name| {
             target
                 .get(name)
                 .and_then(|v| v.as_str())
                 .filter(|s| s.len() <= 64)
-                .ok_or_else(|| anyhow::anyhow!("唤醒请求网络字段无效"))
+                .ok_or_else(|| anyhow::anyhow!("喚醒請求網路字段無效"))
         };
         let ip: Ipv4Addr = field("inner_ip")?.parse()?;
         let mask_value: Ipv4Addr = field("subnet_mask")?.parse()?;
@@ -61,10 +61,10 @@ impl Target {
         let prefix = bits.leading_ones() as u8;
         ensure!(
             (1..=30).contains(&prefix) && mask(prefix) == mask_value && valid_ip(ip),
-            "唤醒请求IP或子网掩码无效"
+            "喚醒請求IP或子網掩碼無效"
         );
         let host = u32::from(ip) & !bits;
-        ensure!(host != 0 && host != !bits, "目标不是子网主机地址");
+        ensure!(host != 0 && host != !bits, "目標不是子網主機位址");
         Ok(Some(Self {
             mac: mac(field("mac")?)?,
             ip,

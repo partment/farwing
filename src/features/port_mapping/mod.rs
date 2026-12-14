@@ -85,8 +85,8 @@ fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
 impl Transport {
     fn register(&self, key: (u64, u64), route: Route) -> Result<()> {
         let mut routes = lock(&self.routes);
-        ensure!(routes.len() < 128, "端口转发总连接数已达上限");
-        ensure!(!routes.contains_key(&key), "端口转发编号重复");
+        ensure!(routes.len() < 128, "連接埠轉送總連線數已達上限");
+        ensure!(!routes.contains_key(&key), "連接埠轉送編號重複");
         routes.insert(key, route);
         Ok(())
     }
@@ -122,14 +122,14 @@ impl Transport {
             }
         })
         .await
-        .context("端口转发数据通道未就绪")
+        .context("連接埠轉送資料通道尚未準備好")
     }
     pub(crate) fn receive(&self, bytes: &[u8]) -> Result<()> {
-        ensure!(bytes.len() < WIRE_LIMIT, "端口转发消息过大");
+        ensure!(bytes.len() < WIRE_LIMIT, "連接埠轉送訊息過大");
         let Some(frame) = crate::features::stream_control::decode_port_mapping(bytes)? else {
             return Ok(());
         };
-        let frame = Frame::decode(frame.as_slice()).context("无效端口转发消息")?;
+        let frame = Frame::decode(frame.as_slice()).context("無效連接埠轉送訊息")?;
         self.deliver(frame)
     }
     fn deliver(&self, frame: Frame) -> Result<()> {
@@ -146,12 +146,12 @@ impl Transport {
         }
         let size = frame.payload.len().max(1);
         let Ok(permit) = Arc::clone(&route.budget).try_acquire_many_owned(size as u32) else {
-            *lock(&route.fault) = Some("端口转发单连接接收缓存已满".into());
+            *lock(&route.fault) = Some("連接埠轉送單連線接收快取已滿".into());
             route.stop.cancel();
             return Ok(());
         };
         let Ok(global) = self.budget.clone().try_acquire_many_owned(size as u32) else {
-            *lock(&route.fault) = Some("端口转发总接收缓存已满".into());
+            *lock(&route.fault) = Some("連接埠轉送總接收快取已滿".into());
             route.stop.cancel();
             return Ok(());
         };
@@ -164,7 +164,7 @@ impl Transport {
             })
             .is_err()
         {
-            *lock(&route.fault) = Some("端口转发接收队列已满".into());
+            *lock(&route.fault) = Some("連接埠轉送接收佇列已滿".into());
             route.stop.cancel();
         }
         Ok(())
@@ -180,10 +180,10 @@ impl Transport {
         let bytes = Bytes::from(crate::features::stream_control::encode_port_mapping(
             frame.encode_to_vec(),
         ));
-        ensure!(bytes.len() <= WIRE_LIMIT, "端口转发消息过大");
+        ensure!(bytes.len() <= WIRE_LIMIT, "連接埠轉送訊息過大");
         let channel = lock(&self.channel)
             .upgrade()
-            .context("端口转发连接已关闭")?;
+            .context("連接埠轉送連線已關閉")?;
         // Serialize the per-device budget check with submission. Stop reading
         // TCP while full; the SCTP association also has its own bounded budget.
         tokio::time::timeout(TIMEOUT, async {
@@ -194,7 +194,7 @@ impl Transport {
                 wake.as_mut().enable();
                 ensure!(
                     channel.ready_state() == RTCDataChannelState::Open,
-                    "端口转发连接已关闭"
+                    "連接埠轉送連線已關閉"
                 );
                 if channel.buffered_amount().await + bytes.len() <= BUFFER {
                     break;
@@ -205,7 +205,7 @@ impl Transport {
             Ok::<_, anyhow::Error>(())
         })
         .await
-        .context("端口转发发送超时")??;
+        .context("連接埠轉送傳送逾時")??;
         Ok(())
     }
     async fn handshake(
@@ -221,11 +221,11 @@ impl Transport {
             .await?;
         let response = tokio::time::timeout(TIMEOUT, incoming.recv())
             .await
-            .context("目标连接握手超时")?
-            .context("端口转发已关闭")?;
+            .context("目標連線握手逾時")?
+            .context("連接埠轉送已關閉")?;
         ensure!(
             response.frame.kind == rule.protocol.ack(),
-            "被控端不支持所选转发协议"
+            "被控端不支援所選轉送通訊協定"
         );
         #[derive(serde::Deserialize)]
         struct Reply {
@@ -235,11 +235,11 @@ impl Transport {
             #[serde(default)]
             error: String,
         }
-        ensure!(response.frame.payload.len() <= 16_384, "目标回复过大");
+        ensure!(response.frame.payload.len() <= 16_384, "目標回覆過大");
         let reply: Reply =
-            serde_json::from_slice(&response.frame.payload).context("目标握手回复无效")?;
-        ensure!(reply.ok, "目标连接失败：{}", reply.error);
-        ensure!(reply.version == 1, "目标端口转发协议版本不支持");
+            serde_json::from_slice(&response.frame.payload).context("目標握手回覆無效")?;
+        ensure!(reply.ok, "目標連線失敗：{}", reply.error);
+        ensure!(reply.version == 1, "目標連接埠轉送通訊協定版本不支援");
         drop(response);
         self.send(rule.id, stream, rule.protocol.ready(), Bytes::new())
             .await?;
@@ -269,8 +269,8 @@ impl Transport {
         let started = std::time::Instant::now();
         let connected = tokio::select! {
             biased;
-            _=cancel.cancelled()=>Err(anyhow::anyhow!("探测已取消")),
-            result=tokio::time::timeout(Duration::from_secs(5),self.handshake(rule,stream,&mut incoming))=>result.context("TCP 探测超时").and_then(|r|r),
+            _=cancel.cancelled()=>Err(anyhow::anyhow!("探測已取消")),
+            result=tokio::time::timeout(Duration::from_secs(5),self.handshake(rule,stream,&mut incoming))=>result.context("TCP 探測逾時").and_then(|r|r),
         };
         let outcome = match connected {
             Err(error) => ProbeStatus::Unreachable(error.to_string()),
@@ -360,7 +360,7 @@ impl Transport {
                 let write=async {
                     while let Some(message)=incoming.recv().await {
                         if message.frame.kind==1 {return Ok(());}
-                        ensure!(message.frame.kind==2 || message.frame.kind==4,"端口转发收到重复握手");
+                        ensure!(message.frame.kind==2 || message.frame.kind==4,"連接埠轉送收到重複握手");
                         if message.frame.kind==2 {
                             writer.write_all(&message.frame.payload).await?;
                             lock(&stats).received+=message.frame.payload.len() as u64;
@@ -435,14 +435,14 @@ pub(crate) struct Rule {
 }
 impl Rule {
     pub(crate) fn validate(&self) -> Result<()> {
-        ensure!(self.id != 0, "规则编号无效");
+        ensure!(self.id != 0, "規則編號無效");
         ensure!(
             !self.name.trim().is_empty() && self.name.encode_utf16().count() <= 32,
-            "名称应为 1–32 个字符"
+            "名稱應為 1–32 個字元"
         );
         ensure!(
             self.local_port != 0 && self.remote_port != 0,
-            "端口应为 1–65535"
+            "連接埠應為 1–65535"
         );
         Ok(())
     }
@@ -487,7 +487,7 @@ pub(crate) async fn run_rule(
         rule.validate()?;
         let endpoint=SocketAddr::new(rule.local_addr,rule.local_port);
         let socket=if rule.local_addr.is_ipv4() {tokio::net::TcpSocket::new_v4()?} else {tokio::net::TcpSocket::new_v6()?};
-        socket.bind(endpoint).with_context(||format!("无法监听 {endpoint}（地址不可用或端口已占用）"))?;
+        socket.bind(endpoint).with_context(||format!("無法監聽 {endpoint}（位址不可用或連接埠已占用）"))?;
         let listener=socket.listen(128)?;
         lock(&status).listening=true;
         let mut streams=JoinSet::new();

@@ -46,12 +46,12 @@ pub(crate) enum SelectionReason {
 impl SelectionReason {
     pub fn label(self) -> &'static str {
         match self {
-            Self::Automatic => "按当前能力与设置自动选择",
-            Self::Preferred => "已采用首选",
-            Self::MissingGpu => "首选显卡不可用，已自动回退",
-            Self::GpuFormat => "首选显卡不满足本次格式或输出要求，已回退",
-            Self::CodecFormat => "首选格式不满足双方能力或输出要求，已回退",
-            Self::FailedCandidate => "原候选失败，已切换可用候选",
+            Self::Automatic => "按目前能力與設定自動選擇",
+            Self::Preferred => "已採用首選",
+            Self::MissingGpu => "首選顯示卡不可用，已自動改用備用選項",
+            Self::GpuFormat => "首選顯示卡不滿足這次格式或輸出要求，已改用備用選項",
+            Self::CodecFormat => "首選格式不滿足雙方能力或輸出要求，已改用備用選項",
+            Self::FailedCandidate => "原候選失敗，已切換可用候選",
         }
     }
 }
@@ -76,9 +76,9 @@ impl ProcessingMode {
     pub const ALL: [Self; 3] = [Self::Automatic, Self::Hardware, Self::Software];
     pub fn label(self) -> &'static str {
         match self {
-            Self::Automatic => "硬件优先（自动回退）",
-            Self::Hardware => "仅硬件",
-            Self::Software => "仅软件",
+            Self::Automatic => "優先使用硬體，必要時改用軟體",
+            Self::Hardware => "僅硬體",
+            Self::Software => "僅軟體",
         }
     }
     pub fn hardware(self) -> bool {

@@ -19,7 +19,7 @@ thread_local! {
 }
 
 fn check(status: Status) -> Result<()> {
-    ensure!(status == Ok, "批注绘制失败（GDI+ {}）", status.0);
+    ensure!(status == Ok, "標註繪製失敗（GDI+ {}）", status.0);
     Result::Ok(())
 }
 struct Runtime {
@@ -97,7 +97,7 @@ impl Overlay {
                 };
                 RegisterClassW(&class) != 0
             }),
-            "无法注册批注窗口"
+            "無法註冊標註視窗"
         );
         Result::Ok(Self {
             layers: BTreeMap::new(),
@@ -172,7 +172,7 @@ impl Overlay {
             })
             .map(|s| u64::from(s.width) * u64::from(s.height))
             .sum();
-        ensure!(total <= 64 * 1024 * 1024, "批注覆盖面积超限");
+        ensure!(total <= 64 * 1024 * 1024, "標註覆蓋面積超限");
         for screen in screens {
             if selected != Some(screen.id)
                 && !boards.contains_key(&screen.id)
@@ -263,7 +263,7 @@ impl Layer {
                 && screen.width <= 16384
                 && screen.height <= 16384
                 && u64::from(screen.width) * u64::from(screen.height) <= 32 * 1024 * 1024,
-            "批注显示器尺寸无效"
+            "標註顯示器尺寸無效"
         );
         let mut layer = Self {
             hwnd: HWND::default(),
@@ -283,7 +283,7 @@ impl Layer {
                     | WS_EX_TOOLWINDOW
                     | WS_EX_TOPMOST,
                 w!("OpenUUYC.Annotation.Overlay"),
-                w!("OpenUUYC 批注"),
+                w!("OpenUUYC 標註"),
                 WS_POPUP,
                 screen.left,
                 screen.top,
@@ -295,7 +295,7 @@ impl Layer {
                 None,
             )?;
             layer.dc = CreateCompatibleDC(None);
-            ensure!(!layer.dc.0.is_null(), "创建批注DC失败");
+            ensure!(!layer.dc.0.is_null(), "建立標註DC失敗");
             let info = BITMAPINFO {
                 bmiHeader: BITMAPINFOHEADER {
                     biSize: std::mem::size_of::<BITMAPINFOHEADER>() as u32,
@@ -311,11 +311,11 @@ impl Layer {
             let mut pixels = null_mut();
             layer.bitmap =
                 CreateDIBSection(Some(layer.dc), &info, DIB_RGB_COLORS, &mut pixels, None, 0)?;
-            ensure!(!pixels.is_null(), "创建批注像素失败");
+            ensure!(!pixels.is_null(), "建立標註像素失敗");
             layer.old = SelectObject(layer.dc, layer.bitmap.into());
             ensure!(
                 !layer.old.0.is_null() && layer.old.0 as isize != -1,
-                "选择批注表面失败"
+                "選擇標註表面失敗"
             );
             check(GdipCreateBitmapFromScan0(
                 screen.width as i32,

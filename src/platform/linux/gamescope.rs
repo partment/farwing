@@ -115,7 +115,7 @@ pub(crate) fn prepare_wallet() {
     if active()
         && let Err(error) = pollster::block_on(prepare_wallet_async())
     {
-        tracing::warn!(error = %format!("{error:#}"), "准备系统钱包失败");
+        tracing::warn!(error = %format!("{error:#}"), "準備系統錢包失敗");
     }
 }
 
@@ -158,13 +158,13 @@ async fn activate_wallet(bus: &zbus::Proxy<'_>) -> Result<String> {
     // the real interface, then pin all operations to this unique bus owner.
     bus.call("GetNameOwner", &(SECRET_SERVICE,))
         .await
-        .context("系统钱包未提供 Secret Service 接口")
+        .context("系統錢包未提供 Secret Service 介面")
 }
 
 async fn prepare_wallet_async() -> Result<()> {
     let connection = zbus::Connection::session()
         .await
-        .context("连接会话总线失败")?;
+        .context("連線工作階段總線失敗")?;
     let bus = zbus::Proxy::new(
         &connection,
         "org.freedesktop.DBus",
@@ -195,7 +195,7 @@ async fn prepare_wallet_async() -> Result<()> {
     let locked: OwnedValue = properties
         .call("Get", &("org.freedesktop.Secret.Collection", "Locked"))
         .await?;
-    if !bool::try_from(locked).context("读取钱包锁定状态失败")? {
+    if !bool::try_from(locked).context("讀取錢包鎖定狀態失敗")? {
         return Ok(());
     }
     let (_, prompt): (Vec<OwnedObjectPath>, OwnedObjectPath) =
@@ -217,18 +217,18 @@ async fn prepare_wallet_async() -> Result<()> {
     let deadline = Instant::now() + Duration::from_secs(180);
     loop {
         if let Some(message) = completed.next().now_or_never() {
-            let message = message.context("系统钱包在解锁前断开")?;
+            let message = message.context("系統錢包在解鎖前中斷連線")?;
             if message.header().sender().map(|name| name.as_str()) != Some(owner.as_str()) {
                 continue;
             }
             let (dismissed, _): (bool, OwnedValue) = message.body().deserialize()?;
-            ensure!(!dismissed, "系统钱包解锁已取消");
+            ensure!(!dismissed, "系統錢包解鎖已取消");
             return Ok(());
         }
         if Instant::now() >= deadline {
             // Dismiss only this prompt, leaving the shared wallet service alone.
             let _ = prompt_proxy.call::<_, _, ()>("Dismiss", &()).await;
-            bail!("系统钱包解锁超时");
+            bail!("系統錢包解鎖逾時");
         }
         if let Some(windows) = &mut windows {
             windows.attach();
@@ -268,7 +268,7 @@ impl KWalletWindows {
         use x11rb::connection::Connection as _;
         use x11rb::protocol::xproto::ConnectionExt as _;
         let appid = std::env::var("SteamAppId")?.parse::<u32>()?;
-        ensure!(appid != 0, "没有 Steam 应用 ID");
+        ensure!(appid != 0, "沒有 Steam 套用 ID");
         let (connection, screen) = x11rb::connect(None)?;
         let root = connection.setup().roots[screen].root;
         let pid_atom = connection.intern_atom(false, b"_NET_WM_PID")?.reply()?.atom;

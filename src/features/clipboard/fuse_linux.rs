@@ -80,7 +80,7 @@ impl Tree {
     pub(super) fn build(descriptors: &[ClipboardFileDescriptor]) -> Result<Self> {
         let mut tree = Self::new();
         for (index, descriptor) in descriptors.iter().enumerate() {
-            let index = u32::try_from(index).context("剪贴板文件过多")?;
+            let index = u32::try_from(index).context("剪貼簿檔案過多")?;
             tree.insert(descriptor, index)?;
         }
         Ok(tree)
@@ -96,7 +96,7 @@ impl Tree {
             .filter(|part| !part.is_empty() && *part != "." && *part != "..")
             .collect();
         let Some((name, directories)) = parts.split_last() else {
-            bail!("剪贴板文件名为空");
+            bail!("剪貼簿檔名為空");
         };
         let mut parent = Self::ROOT;
         for directory in directories {
@@ -334,7 +334,7 @@ impl fuser::Filesystem for ClipboardFs {
                 Ok(chunk) if chunk.is_empty() => break,
                 Ok(chunk) => data.extend_from_slice(&chunk),
                 Err(error) => {
-                    tracing::debug!(%error, index, offset, "读取远端剪贴板文件失败");
+                    tracing::debug!(%error, index, offset, "讀取遠端剪貼簿檔案失敗");
                     reply.error(libc::EIO);
                     return;
                 }
@@ -359,11 +359,11 @@ impl Mount {
     pub(super) fn new(parent: &Path, generation: u64, tree: Tree, reader: Reader) -> Result<Self> {
         let names = tree.roots();
         if names.is_empty() {
-            bail!("剪贴板文件列表为空");
+            bail!("剪貼簿檔案清單為空");
         }
         let root = parent.join(generation.to_string());
         std::fs::create_dir_all(&root)
-            .with_context(|| format!("创建挂载点 {} 失败", root.display()))?;
+            .with_context(|| format!("建立掛載點 {} 失敗", root.display()))?;
         let filesystem = ClipboardFs {
             tree,
             reader,
@@ -394,7 +394,7 @@ impl Mount {
             Err(error) => {
                 let _ = std::fs::remove_dir(&root);
                 return Err(anyhow::Error::new(error))
-                    .with_context(|| format!("挂载 {} 失败", root.display()));
+                    .with_context(|| format!("掛載 {} 失敗", root.display()));
             }
         };
         Ok(Self {
@@ -464,8 +464,8 @@ pub(super) fn root_under(base: &Path) -> PathBuf {
 /// Where this process mounts clipboard offers. Under the runtime directory, so
 /// it is per-user, on tmpfs, and removed when the session ends.
 pub(super) fn mount_parent() -> Result<PathBuf> {
-    let parent = mount_root().context("XDG_RUNTIME_DIR 未设置，无法挂载剪贴板文件")?;
-    std::fs::create_dir_all(&parent).with_context(|| format!("创建 {} 失败", parent.display()))?;
+    let parent = mount_root().context("XDG_RUNTIME_DIR 未設定，無法掛載剪貼簿檔案")?;
+    std::fs::create_dir_all(&parent).with_context(|| format!("建立 {} 失敗", parent.display()))?;
     static CLEANED: std::sync::Once = std::sync::Once::new();
     CLEANED.call_once(|| retire_stale(&parent));
     Ok(parent)
@@ -492,7 +492,7 @@ fn retire_stale(parent: &Path) {
             .arg(&path)
             .status();
         if std::fs::remove_dir(&path).is_err() {
-            tracing::debug!(path = %path.display(), "残留的剪贴板挂载点暂时无法移除");
+            tracing::debug!(path = %path.display(), "殘留的剪貼簿掛載點暫時無法移除");
         }
     }
 }

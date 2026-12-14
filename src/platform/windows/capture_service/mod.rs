@@ -62,7 +62,7 @@ fn counter() -> Result<(i64, i64)> {
         QueryPerformanceCounter(&mut now)?;
         QueryPerformanceFrequency(&mut frequency)?;
     }
-    ensure!(frequency > 0, "采集时钟不可用");
+    ensure!(frequency > 0, "擷取時鐘不可用");
     Ok((now, frequency))
 }
 pub(crate) fn serve(running: impl Fn() -> bool + Sync) -> Result<()> {
@@ -103,16 +103,16 @@ fn relay(pipe: Pipe, running: &impl Fn() -> bool) -> Result<()> {
     let session = process::session(pid)?;
     let active =
         || running() && process::active_session() == session && pipe.queued_bytes().is_ok();
-    ensure!(active(), "采集请求不属于当前Windows会话");
+    ensure!(active(), "擷取請求不屬於目前Windows工作階段");
     let Request::Open { screen, .. } = pipe.receive(&active)? else {
-        anyhow::bail!("缺少采集服务握手")
+        anyhow::bail!("缺少擷取服務握手")
     };
     let name = format!("{AGENT_PREFIX}{}", uuid::Uuid::new_v4());
     let target = Pipe::server(&name, false)?;
     let child = process::Agent::start_capture(session, &name)?;
     let started = Instant::now();
     target.accept(|| active() && child.alive() && started.elapsed() < Duration::from_secs(10))?;
-    ensure!(target.peer_pid(true)? == child.pid, "采集会话进程身份无效");
+    ensure!(target.peer_pid(true)? == child.pid, "擷取工作階段處理程序身分無效");
     target.send(
         &Request::Open {
             screen,
@@ -130,7 +130,7 @@ fn relay(pipe: Pipe, running: &impl Fn() -> bool) -> Result<()> {
         }
         let request: Request = pipe.receive(&active)?;
         let close = matches!(request, Request::Close);
-        ensure!(!matches!(request, Request::Open { .. }), "重复采集握手");
+        ensure!(!matches!(request, Request::Open { .. }), "重複擷取握手");
         target.send(&request, &active)?;
         if close {
             break;

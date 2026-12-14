@@ -61,10 +61,10 @@ impl Rpc {
     fn failure(&self) -> String {
         lock(&self.fault)
             .clone()
-            .unwrap_or_else(|| "任务已暂停".into())
+            .unwrap_or_else(|| "工作已暫停".into())
     }
     pub async fn next(&mut self) -> Result<Incoming> {
-        let incoming = tokio::select! {biased;_=self.stop.cancelled()=>anyhow::bail!(self.failure()),r=tokio::time::timeout(Duration::from_secs(60),self.rx.recv())=>r.context("远端未响应，操作结果未确认")?.context("文件连接已结束")}?;
+        let incoming = tokio::select! {biased;_=self.stop.cancelled()=>anyhow::bail!(self.failure()),r=tokio::time::timeout(Duration::from_secs(60),self.rx.recv())=>r.context("遠端未回應，操作結果未確認")?.context("檔案連線已結束")}?;
         if matches!(&incoming.payload, Payload::Request(_)) {
             self.reply = incoming.header;
         }
@@ -95,7 +95,7 @@ impl Rpc {
                 self.check_confirmation(&v.id, index)?;
                 success(v.file_error)
             }
-            _ => anyhow::bail!("文件完成响应类型不匹配"),
+            _ => anyhow::bail!("檔案完成回應類型不相符"),
         }
     }
 }
@@ -122,12 +122,12 @@ pub(super) async fn directory(
             } else {
                 storage::decompress::<DirectoryData>(&v.dir_data)?.entries
             };
-            ensure!(entries.len() <= storage::MAX_FILES, "远端目录项目过多");
+            ensure!(entries.len() <= storage::MAX_FILES, "遠端資料夾項目過多");
             ensure!(
                 entries.iter().all(|e| e.name.len() < 65536
                     && e.full_path.len() < 65536
                     && !e.full_path.contains('\0')),
-                "远端目录路径无效"
+                "遠端資料夾路徑無效"
             );
             entries.sort_by(|a, b| {
                 (a.entry_type >= 4, a.name.to_lowercase())
@@ -135,7 +135,7 @@ pub(super) async fn directory(
             });
             Ok(entries)
         }
-        _ => anyhow::bail!("目录响应类型不匹配"),
+        _ => anyhow::bail!("資料夾回應類型不相符"),
     }
 }
 pub(super) async fn operation(
@@ -154,7 +154,7 @@ pub(super) async fn operation(
     rpc.req(req, false).await?;
     match rpc.next().await?.payload {
         Payload::Response(Res::OperationResult(v)) => {
-            success(v.file_error).with_context(|| format!("文件操作失败：{}", v.err_msg))?;
+            success(v.file_error).with_context(|| format!("檔案操作失敗：{}", v.err_msg))?;
             Ok(v.path)
         }
         Payload::Response(Res::Result(v)) => {
@@ -162,7 +162,7 @@ pub(super) async fn operation(
             success(v.file_error)?;
             Ok(String::new())
         }
-        _ => anyhow::bail!("文件操作响应类型不匹配"),
+        _ => anyhow::bail!("檔案操作回應類型不相符"),
     }
 }
 async fn exists(
@@ -186,10 +186,10 @@ async fn exists(
                 .results
                 .iter()
                 .find(|r| r.name == name)
-                .context("远端未返回同名检查结果")?;
+                .context("遠端未返回同名檢查結果")?;
             Ok((r.has_same, r.has_transfering))
         }
-        _ => anyhow::bail!("同名检查响应类型不符"),
+        _ => anyhow::bail!("同名檢查回應類型不符"),
     }
 }
 pub(super) async fn create_directory(
@@ -200,7 +200,7 @@ pub(super) async fn create_directory(
 ) -> Result<String> {
     ensure!(
         storage::safe_relative(&name)?.components().count() == 1,
-        "文件夹名称无效"
+        "資料夾名稱無效"
     );
     // The official request takes a parent. The host allocates a unique new-folder name.
     let created = operation(
@@ -214,16 +214,16 @@ pub(super) async fn create_directory(
     let normalized = created.replace('\\', "/");
     let (actual_parent, actual_name) = normalized
         .rsplit_once('/')
-        .context("被控端未返回新目录路径")?;
+        .context("被控端未返回新資料夾路徑")?;
     ensure!(
         actual_parent
             .trim_end_matches('/')
             .eq_ignore_ascii_case(&parent.replace('\\', "/").trim_end_matches('/')),
-        "被控端返回的新目录不在指定位置"
+        "被控端返回的新資料夾不在指定位置"
     );
     ensure!(
         storage::safe_relative(actual_name)?.components().count() == 1,
-        "被控端返回的新目录名称无效"
+        "被控端返回的新資料夾名稱無效"
     );
     let target = super::service::join_remote(&parent, &name);
     if actual_name != name {
@@ -236,7 +236,7 @@ pub(super) async fn create_directory(
             stop,
         )
         .await
-        .with_context(|| format!("已创建 {created}，但重命名未确认成功"))?;
+        .with_context(|| format!("已建立 {created}，但重新命名未確認成功"))?;
     }
     Ok(target)
 }
@@ -311,7 +311,7 @@ pub(super) async fn run(
         .max(repo.transferred(&record.key))
         .max(record.completed_bytes());
     if let Err(e) = repo.save(&record) {
-        repo.report(format!("无法保存续传记录：{e:#}"));
+        repo.report(format!("無法儲存續傳記錄：{e:#}"));
     }
     repo.progress(&record.key, record.confirmed, true);
 }
@@ -333,12 +333,12 @@ async fn upload(rpc: &mut Rpc, r: &mut Record, repo: &Repository) -> Result<()> 
         r.total = storage::validate_manifest(&r.files)?;
         repo.save(r)?;
     }
-    let root = r.local_root.clone().context("本地源目录无效")?;
+    let root = r.local_root.clone().context("本機源資料夾無效")?;
     if !r.started {
         let name = if r.folder.is_empty() {
             r.files
                 .first()
-                .context("没有要发送的文件")?
+                .context("沒有要傳送的檔案")?
                 .rel_path
                 .clone()
         } else {
@@ -351,7 +351,7 @@ async fn upload(rpc: &mut Rpc, r: &mut Record, repo: &Repository) -> Result<()> 
             rpc.stop.clone(),
         )
         .await?;
-        ensure!(!transferring, "另一个任务正在写入同名文件，请等待完成");
+        ensure!(!transferring, "另一個工作正在寫入同名檔案，請等待完成");
         if same && r.policy == 3 {
             r.state = TaskState::Skipped;
             return Ok(());
@@ -388,23 +388,23 @@ async fn upload(rpc: &mut Rpc, r: &mut Record, repo: &Repository) -> Result<()> 
     .await?;
     r.started = true;
     repo.save(r)?;
-    let skipped = match rpc.next().await.context("等待上传清单响应")?.payload {
+    let skipped = match rpc.next().await.context("等待上傳清單回應")?.payload {
         Payload::Response(Res::ReceiveResponse(v)) => {
             rpc.check(&v.id, None)?;
             if matches!(v.err, 4 | 8 | 12) {
                 r.started = false;
             }
-            success(v.err).context("远端拒绝接收文件清单")?;
+            success(v.err).context("遠端拒絕接收檔案清單")?;
             v.files
                 .into_iter()
                 .map(|f| f.rel_path.replace('\\', "/"))
                 .collect::<HashSet<_>>()
         }
-        _ => anyhow::bail!("上传初始化响应类型不匹配"),
+        _ => anyhow::bail!("上傳初始化回應類型不相符"),
     };
     let mut done = r.completed_bytes();
     for index in 0..files.len() {
-        ensure!(!rpc.stop.is_cancelled(), "任务已暂停");
+        ensure!(!rpc.stop.is_cancelled(), "工作已暫停");
         let info = files[index].clone();
         if r.policy == 3 && skipped.contains(&info.rel_path.replace('\\', "/")) {
             done += info.size;
@@ -430,9 +430,9 @@ async fn upload(rpc: &mut Rpc, r: &mut Record, repo: &Repository) -> Result<()> 
             false,
         )
         .await?;
-        let confirm = match rpc.next().await.context("等待文件续传位置")?.payload {
+        let confirm = match rpc.next().await.context("等待檔案續傳位置")?.payload {
             Payload::Response(Res::FileConfirm(v)) => v,
-            _ => anyhow::bail!("文件准备响应类型不匹配"),
+            _ => anyhow::bail!("檔案準備回應類型不相符"),
         };
         rpc.check_confirmation(&confirm.id, index as i32 + 1)?;
         if confirm.skip {
@@ -451,8 +451,8 @@ async fn upload(rpc: &mut Rpc, r: &mut Record, repo: &Repository) -> Result<()> 
             repo.progress(&r.key, done, false);
             continue;
         }
-        success(confirm.err).with_context(|| format!("远端无法准备文件 {}", info.rel_path))?;
-        ensure!(confirm.resume_point <= info.size, "远端续传位置超过源文件");
+        success(confirm.err).with_context(|| format!("遠端無法準備檔案 {}", info.rel_path))?;
+        ensure!(confirm.resume_point <= info.size, "遠端續傳位置超過源檔案");
         let source_root = root.clone();
         let item = info.clone();
         let file = tokio::task::spawn_blocking(move || storage::open_source(&source_root, &item))
@@ -468,8 +468,8 @@ async fn upload(rpc: &mut Rpc, r: &mut Record, repo: &Repository) -> Result<()> 
             if pos < info.size && pending.len() < 16 {
                 let size = BLOCK.min((info.size - pos) as usize);
                 let mut data = vec![0; size];
-                tokio::select! {biased;_=rpc.stop.cancelled()=>anyhow::bail!("任务已暂停"),v=file.read_exact(&mut data)=>{v.context("源文件读取失败")?;}}
-                block = block.checked_add(1).context("文件块编号超出范围")?;
+                tokio::select! {biased;_=rpc.stop.cancelled()=>anyhow::bail!("工作已暫停"),v=file.read_exact(&mut data)=>{v.context("源檔案讀取失敗")?;}}
+                block = block.checked_add(1).context("檔案塊編號超出範圍")?;
                 rpc.req(
                     Req::FileBlock(FileTransferBlock {
                         id: rpc.task(index as i32 + 1),
@@ -485,21 +485,21 @@ async fn upload(rpc: &mut Rpc, r: &mut Record, repo: &Repository) -> Result<()> 
                     continue;
                 }
             }
-            match rpc.next().await.context("等待文件块确认")?.payload {
+            match rpc.next().await.context("等待檔案塊確認")?.payload {
                 Payload::Response(Res::BlockConfirm(v)) => {
                     rpc.check_confirmation(&v.id, index as i32 + 1)?;
                     let len = pending.confirm(&v)?;
                     accepted += len as u64;
                     repo.progress(&r.key, done + accepted, false);
                 }
-                _ => anyhow::bail!("上传文件块响应类型不匹配"),
+                _ => anyhow::bail!("上傳檔案塊回應類型不相符"),
             }
         }
         drop(file);
         rpc.complete(index as i32 + 1, 1).await?;
         rpc.result(index as i32 + 1)
             .await
-            .context("远端未确认单文件保存成功")?;
+            .context("遠端未確認單檔案儲存成功")?;
         upsert(
             r,
             PartialFile {
@@ -525,7 +525,7 @@ async fn download(rpc: &mut Rpc, r: &mut Record, repo: &Repository) -> Result<()
             .trim_end_matches(['\\', '/'])
             .rsplit(['\\', '/'])
             .next()
-            .context("远端源文件无效")?;
+            .context("遠端源檔案無效")?;
         let relative = storage::safe_relative(name)?;
         if r.policy == 3 && PathBuf::from(&r.destination).join(relative).exists() {
             r.state = TaskState::Skipped;
@@ -568,7 +568,7 @@ async fn download(rpc: &mut Rpc, r: &mut Record, repo: &Repository) -> Result<()
                 rpc.check(&v.id, None)?;
                 r.total = v.size;
             }
-            _ => anyhow::bail!("下载初始化响应类型不匹配"),
+            _ => anyhow::bail!("下載初始化回應類型不相符"),
         }
     };
     rpc.check(&response.id, None)?;
@@ -580,11 +580,11 @@ async fn download(rpc: &mut Rpc, r: &mut Record, repo: &Repository) -> Result<()
     };
     r.total = storage::validate_manifest(&files)?
         .checked_add(r.completed_bytes())
-        .context("任务大小溢出")?;
+        .context("工作大小溢出")?;
     if r.initialized {
         ensure!(
             remaining == files && r.folder == response.folder_name,
-            "源文件清单已变化，不能续传原任务"
+            "源檔案清單已變化，不能續傳原工作"
         );
     }
     r.files = files;
@@ -601,7 +601,7 @@ async fn download(rpc: &mut Rpc, r: &mut Record, repo: &Repository) -> Result<()
                     return Ok(root);
                 }
                 let relative = storage::safe_relative(&folder)?;
-                ensure!(relative.components().count() == 1, "远端文件夹名包含路径");
+                ensure!(relative.components().count() == 1, "遠端資料夾名包含路徑");
                 let mut target = root.join(&relative);
                 if target.exists() && policy == 2 {
                     for i in 1..10000 {
@@ -610,7 +610,7 @@ async fn download(rpc: &mut Rpc, r: &mut Record, repo: &Repository) -> Result<()
                             break;
                         }
                     }
-                    ensure!(!target.exists(), "无法分配目标目录");
+                    ensure!(!target.exists(), "無法設定目標資料夾");
                 }
                 if !target.exists() {
                     std::fs::create_dir(&target)?;
@@ -620,7 +620,7 @@ async fn download(rpc: &mut Rpc, r: &mut Record, repo: &Repository) -> Result<()
             .await??,
         );
     }
-    let root = r.local_root.clone().context("下载目录无效")?;
+    let root = r.local_root.clone().context("下載資料夾無效")?;
     r.started = true;
     repo.save(r)?;
     // A zero-file directory is created locally; the server still completes its task.
@@ -630,16 +630,16 @@ async fn download(rpc: &mut Rpc, r: &mut Record, repo: &Repository) -> Result<()
         let incoming = rpc.next().await?;
         match incoming.payload {
             Payload::Request(Req::FileAsk(v)) => {
-                ensure!(open.is_none(), "远端尚未完成当前文件");
+                ensure!(open.is_none(), "遠端尚未完成目前檔案");
                 let index = rpc.check(&v.id, None)?;
                 ensure!(
                     index > 0 && !completed.contains(&index),
-                    "远端重复或无效文件序号"
+                    "遠端重複或無效檔案序號"
                 );
                 let info = r
                     .files
                     .get((index - 1) as usize)
-                    .context("远端文件序号越界")?
+                    .context("遠端檔案序號越界")?
                     .clone();
                 contract::metadata(&info, &v)?;
                 let old = r
@@ -687,7 +687,7 @@ async fn download(rpc: &mut Rpc, r: &mut Record, repo: &Repository) -> Result<()
                 .await?;
             }
             Payload::Request(Req::FileBlock(v)) => {
-                let (index, p) = open.as_mut().context("尚未准备接收文件")?;
+                let (index, p) = open.as_mut().context("尚未準備接收檔案")?;
                 rpc.check(&v.id, Some(*index))?;
                 let end = contract::received_bytes(p.position, v.data.len(), p.partial.info.size)?;
                 p.file.write_all(&v.data).await?;
@@ -709,7 +709,7 @@ async fn download(rpc: &mut Rpc, r: &mut Record, repo: &Repository) -> Result<()
                 if index == -1 {
                     ensure!(
                         open.is_none() && (r.files.is_empty() || completed.len() == r.files.len()),
-                        "远端提前结束文件任务"
+                        "遠端提前結束檔案工作"
                     );
                     rpc.res(Res::Result(FileTransferResult {
                         id: rpc.task(-1),
@@ -719,8 +719,8 @@ async fn download(rpc: &mut Rpc, r: &mut Record, repo: &Repository) -> Result<()
                     .await?;
                     return Ok(());
                 }
-                let (active, file) = open.take().context("远端完成了未打开的文件")?;
-                ensure!(index == active, "完成文件序号不符");
+                let (active, file) = open.take().context("遠端完成了未開啟的檔案")?;
+                ensure!(index == active, "完成檔案序號不符");
                 let partial = storage::finish(file, &root, &r.key, r.policy).await?;
                 upsert(r, partial);
                 repo.save(r)?;
@@ -736,7 +736,7 @@ async fn download(rpc: &mut Rpc, r: &mut Record, repo: &Repository) -> Result<()
             Payload::Request(Req::DirSizeRead(v)) => {
                 rpc.check(&v.id, None)?;
             }
-            _ => anyhow::bail!("下载消息与当前任务状态不匹配"),
+            _ => anyhow::bail!("下載訊息與目前工作狀態不相符"),
         }
     }
 }

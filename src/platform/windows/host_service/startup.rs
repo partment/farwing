@@ -58,12 +58,12 @@ pub(crate) fn state() -> Result<State> {
     if result == ERROR_FILE_NOT_FOUND {
         return Ok(State::Enabled);
     }
-    result.ok().context("读取 Windows 启动应用状态失败")?;
-    ensure!(size == 12, "Windows 启动应用状态长度无效：{size}");
+    result.ok().context("讀取 Windows 啟動套用狀態失敗")?;
+    ensure!(size == 12, "Windows 啟動套用狀態長度無效：{size}");
     match u32::from_le_bytes(approval[..4].try_into().unwrap()) {
         2 | 6 => Ok(State::Enabled),
         3 | 7 => Ok(State::DisabledByWindows),
-        value => anyhow::bail!("无法识别 Windows 启动应用状态：{value}"),
+        value => anyhow::bail!("無法辨識 Windows 啟動套用狀態：{value}"),
     }
 }
 
@@ -89,7 +89,7 @@ pub(crate) fn configure(enabled: bool) -> Result<()> {
     set_image(true, &image)?;
     ensure!(
         state()? == State::Enabled,
-        "自启动项已登记，但 Windows 已禁用；请在 Windows 设置的“应用 → 启动”中启用 OpenUUYC"
+        "自動啟動項已登記，但 Windows 已停用。請在 Windows 設定的「應用程式 → 啟動」中啟用 OpenUUYC"
     );
     Ok(())
 }
@@ -117,7 +117,7 @@ pub(crate) fn set_image(enabled: bool, path: &std::path::Path) -> Result<()> {
     }
     let result = (|| -> Result<()> {
         if enabled {
-            ensure!(path.is_file(), "尚未部署自启动程序");
+            ensure!(path.is_file(), "尚未部署自動啟動程式");
             let command: Vec<u16> = format!("\"{}\" gui --background", path.display())
                 .encode_utf16()
                 .chain(Some(0))
@@ -139,7 +139,7 @@ pub(crate) fn set_image(enabled: bool, path: &std::path::Path) -> Result<()> {
             let result = unsafe { RegDeleteValueW(key, PCWSTR(w!("OpenUUYC").as_ptr())) };
             ensure!(
                 result.is_ok() || result == windows::Win32::Foundation::ERROR_FILE_NOT_FOUND,
-                "无法删除本程序自启动设置"
+                "無法刪除本程式自動啟動設定"
             );
         }
         Ok(())

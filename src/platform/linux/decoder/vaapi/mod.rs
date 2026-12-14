@@ -46,7 +46,7 @@ pub(super) fn zero_copy_give_up(error: &DecodeError) {
     static GIVEN_UP: std::sync::atomic::AtomicBool =
         std::sync::atomic::AtomicBool::new(false);
     if !GIVEN_UP.swap(true, std::sync::atomic::Ordering::AcqRel) {
-        tracing::info!(?error, "解码端零拷贝放弃，退回 CPU 拷贝");
+        tracing::info!(?error, "解碼端零複製放棄，退回 CPU 複製");
     }
 }
 

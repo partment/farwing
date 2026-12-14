@@ -46,7 +46,7 @@ pub(crate) fn probe(
     let mut result = Vec::new();
     for (backend, format) in candidates {
         if !is_active() {
-            bail!("被控准备已取消");
+            bail!("被控準備已取消");
         }
         let probe = (|| -> Result<Capability> {
             let mut encoder = if backend == Backend::Software {
@@ -69,7 +69,7 @@ pub(crate) fn probe(
                     && output.bit_depth_luma == format.depth
                     && output.bit_depth_chroma == format.depth
                     && (output.visible_width, output.visible_height) == size,
-                "编码器实际码流与请求格式不一致"
+                "編碼器實際位元流與請求格式不一致"
             );
             Ok(Capability {
                 adapter: desktop.screen.adapter,
@@ -88,7 +88,7 @@ pub(crate) fn probe(
             }
         }
     }
-    ensure!(!result.is_empty(), "所选桌面没有可用的视频编码器");
+    ensure!(!result.is_empty(), "所選桌面沒有可用的視訊編碼器");
     Ok(result)
 }
 
@@ -440,7 +440,7 @@ impl Encoder {
         }
         ensure!(
             !cancel.load(std::sync::atomic::Ordering::Acquire),
-            "编码已取消"
+            "編碼已取消"
         );
         match self {
             Self::Software(e) => e.encode(image, timestamp, keyframe, cancel),

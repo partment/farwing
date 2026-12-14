@@ -43,7 +43,7 @@ impl Cache {
         let mut cache = self.0.clone().lock_owned().await;
         crate::lifecycle::blocking(move |cancel| {
             let active = || active() && !cancel.is_cancelled();
-            ensure!(active(), "媒体准备已取消");
+            ensure!(active(), "媒體準備已取消");
             let adapters = capture::encoding_adapters()?;
             let codecs = cache.encoders.prepare(
                 screen.adapter,
@@ -52,7 +52,7 @@ impl Cache {
                 gpu_compatibility,
                 active,
             )?;
-            ensure!(active(), "媒体准备已取消");
+            ensure!(active(), "媒體準備已取消");
             let snapshot = Arc::new(Capabilities {
                 screen,
                 codecs,
@@ -62,7 +62,7 @@ impl Cache {
             Ok(snapshot)
         })
         .await
-        .context("被控能力检查任务中断")?
+        .context("被控能力檢查工作中斷")?
     }
     pub async fn replace(&self, value: Option<Capabilities>) {
         self.0.lock().await.snapshot = value.map(Arc::new);
@@ -148,9 +148,9 @@ impl Cache {
         active: impl Fn() -> bool + Send + 'static,
     ) -> Result<Arc<Capabilities>> {
         let mut slots = self.0.lock().await;
-        ensure!(active(), "媒体准备已取消");
+        ensure!(active(), "媒體準備已取消");
         let adapters = tokio::task::spawn_blocking(capture::encoding_adapters).await??;
-        ensure!(active(), "媒体准备已取消");
+        ensure!(active(), "媒體準備已取消");
         let key = ProbeKey::new(&screen, &adapters);
         // 先把要复用的 codec 列表拷出来，免得抱着 entries 的借用去调 remember。
         let reused = slots.entries.get(&key).map(|cached| cached.codecs.clone());
@@ -193,13 +193,13 @@ async fn probe(
     crate::lifecycle::blocking(move |cancel| {
         let active = || active() && !cancel.is_cancelled();
         let started = std::time::Instant::now();
-        ensure!(active(), "媒体准备已取消");
+        ensure!(active(), "媒體準備已取消");
         let _runtime = encoder::Runtime::with_gpu_compatibility(gpu_compatibility)?;
         // 探针只解码一两帧看被控能力，传 false：绝不让它去协商、mmap 合成器的
         // dma-buf——不可映射的 dma-buf 会让整个能力检查失败，会话根本起不来。
         let mut desktop = capture::Desktop::open_selected(&screen)?;
         let codecs = encoder::probe(&mut desktop, &active)?;
-        ensure!(active(), "媒体准备已取消");
+        ensure!(active(), "媒體準備已取消");
         tracing::info!(
             elapsed_ms = started.elapsed().as_millis(),
             screen_id = screen.id,
@@ -213,7 +213,7 @@ async fn probe(
         })
     })
     .await
-    .context("被控能力检查任务中断")?
+    .context("被控能力檢查工作中斷")?
 }
 
 pub(crate) struct Prepared {
@@ -321,7 +321,7 @@ mod tests {
         let reused = cache
             .prepare(first.clone(), false, || true)
             .await
-            .expect("第一块屏的能力应该还在缓存里");
+            .expect("第一個螢幕的能力應該還在快取裡");
         assert_eq!(reused.screen.id, first.id);
 
         let mut moved = first.clone();
@@ -330,12 +330,12 @@ mod tests {
         assert_eq!(
             ProbeKey::new(&moved, &[]),
             ProbeKey::new(&first, &[]),
-            "摆放位置与刷新率不该让缓存失效"
+            "擺放位置與更新率不該讓快取失效"
         );
         assert_ne!(
             ProbeKey::new(&screen(0, 1920, 1080), &[]),
             ProbeKey::new(&first, &[]),
-            "尺寸变了就是另一块屏"
+            "尺寸變了就是另一個螢幕"
         );
     }
 

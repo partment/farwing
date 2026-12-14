@@ -707,13 +707,13 @@ impl PerformanceMonitor {
                 dropped_present_frames: AtomicU64::new(0),
                 presentation_queue_frames: AtomicU64::new(0),
                 presentation_queue_peak_frames: AtomicU64::new(0),
-                connection: RwLock::new("连接中".to_owned()),
+                connection: RwLock::new("連線中".to_owned()),
                 network_switch_phase: AtomicU64::new(0),
                 network_switch_attempts: AtomicU64::new(0),
                 network_switch_successes: AtomicU64::new(0),
-                decoder: RwLock::new("等待视频".to_owned()),
-                video_codec: RwLock::new("等待协商".to_owned()),
-                video_format: RwLock::new("等待参数集".to_owned()),
+                decoder: RwLock::new("等待視訊".to_owned()),
+                video_codec: RwLock::new("等待協商".to_owned()),
+                video_format: RwLock::new("等待參數集".to_owned()),
                 remote_senders: RwLock::new(RemoteSenders::default()),
                 quality: RwLock::new(quality.into()),
                 stream_switch: Mutex::new(None),
@@ -1459,22 +1459,22 @@ impl PerformanceMonitor {
             let remote = read_lock(&common.remote_senders);
             let info = active_track.and_then(|index| remote.tracks.get(&index));
             let capture = info.map_or_else(
-                || "等待远端上报".to_owned(),
+                || "等待遠端回報".to_owned(),
                 |info| {
                     if info.capture_impl.is_empty() {
-                        "远端未提供".to_owned()
+                        "遠端未提供".to_owned()
                     } else {
                         info.capture_impl.clone()
                     }
                 },
             );
             let encoder = info.map_or_else(
-                || "等待远端上报".to_owned(),
+                || "等待遠端回報".to_owned(),
                 |info| {
                     format!(
-                        "{}（轨道 {}）",
+                        "{}（軌道 {}）",
                         if info.encoder_impl.is_empty() {
-                            "远端未提供"
+                            "遠端未提供"
                         } else {
                             &info.encoder_impl
                         },
@@ -1752,11 +1752,11 @@ fn stream_switch_snapshot(
         sequence: state.sequence,
         target: state.target.clone(),
         stage: match state.stage {
-            StreamSwitchStage::Requested => "请求已发送",
-            StreamSwitchStage::Acknowledged => "远端已确认",
-            StreamSwitchStage::MediaChanged => "请求后关键帧已解码",
-            StreamSwitchStage::Presented => "关键帧已显示",
-            StreamSwitchStage::Failed => "切换失败",
+            StreamSwitchStage::Requested => "請求已傳送",
+            StreamSwitchStage::Acknowledged => "遠端已確認",
+            StreamSwitchStage::MediaChanged => "請求後關鍵影格已解碼",
+            StreamSwitchStage::Presented => "關鍵影格已顯示",
+            StreamSwitchStage::Failed => "切換失敗",
         },
         age_ms: state
             .finished_at

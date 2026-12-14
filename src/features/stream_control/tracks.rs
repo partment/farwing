@@ -38,7 +38,7 @@ impl StreamControlHandle {
             let mut state = lock(&self.shared);
             anyhow::ensure!(
                 state.pb_connected && state.text_channel_open,
-                "媒体控制通道尚未就绪"
+                "媒體控制通道尚未準備好"
             );
             let sequence = state.next_sequence;
             state.next_sequence += 1;
@@ -71,12 +71,12 @@ impl StreamControlHandle {
                     protocol: protocol(&state),
                     completion: Some(complete),
                 })
-                .map_err(|_| anyhow!("媒体连接已关闭"))?;
+                .map_err(|_| anyhow!("媒體連線已關閉"))?;
         }
         tokio::time::timeout(std::time::Duration::from_secs(5), done)
             .await
-            .map_err(|_| anyhow!("画面切换请求发送超时"))?
-            .map_err(|_| anyhow!("媒体连接已关闭"))?
+            .map_err(|_| anyhow!("畫面切換請求傳送逾時"))?
+            .map_err(|_| anyhow!("媒體連線已關閉"))?
             .map_err(anyhow::Error::msg)?;
         Ok(())
     }
@@ -93,7 +93,7 @@ impl StreamControlHandle {
             }
         })
         .await
-        .map_err(|_| anyhow!("媒体控制通道握手超时"))
+        .map_err(|_| anyhow!("媒體控制通道握手逾時"))
     }
     pub(crate) async fn stop_acquire_update(&self) -> Result<()> {
         let (complete, done) = tokio::sync::oneshot::channel();
@@ -101,7 +101,7 @@ impl StreamControlHandle {
             let mut state = lock(&self.shared);
             ensure_ready(&state)?;
             if state.remote_upgrade.is_none() {
-                bail!("当前会话不支持被控端更新");
+                bail!("目前工作階段不支援被控端更新");
             }
             let sequence = state.next_sequence;
             state.next_sequence += 1;
@@ -122,12 +122,12 @@ impl StreamControlHandle {
                     protocol: protocol(&state),
                     completion: Some(complete),
                 })
-                .map_err(|_| anyhow!("观看连接已关闭"))?;
+                .map_err(|_| anyhow!("觀看連線已關閉"))?;
         }
         tokio::time::timeout(std::time::Duration::from_secs(5), done)
             .await
-            .map_err(|_| anyhow!("延后安装请求发送超时"))?
-            .map_err(|_| anyhow!("观看连接已关闭"))?
+            .map_err(|_| anyhow!("延後安裝請求傳送逾時"))?
+            .map_err(|_| anyhow!("觀看連線已關閉"))?
             .map_err(anyhow::Error::msg)
     }
 
@@ -142,7 +142,7 @@ impl StreamControlHandle {
                     crate::account::feature_ability::Feature::MultiScreen,
                 )
             {
-                bail!("官方当前能力配置未开放多屏观看");
+                bail!("官方目前能力設定未開放多螢幕觀看");
             }
         }
         if screen_id < 0
@@ -152,7 +152,7 @@ impl StreamControlHandle {
                 .iter()
                 .any(|screen| screen.id == screen_id)
         {
-            bail!("显示器已不可用");
+            bail!("顯示器已不可用");
         }
         if active {
             self.ensure_video_tracks_registered().await?;
@@ -162,7 +162,7 @@ impl StreamControlHandle {
             let mut state = lock(&self.shared);
             ensure_business_ready(&state)?;
             if screen_id < 0 || !state.screens.iter().any(|screen| screen.id == screen_id) {
-                bail!("显示器已不可用");
+                bail!("顯示器已不可用");
             }
             let sequence = state.next_sequence;
             state.next_sequence += 1;
@@ -184,12 +184,12 @@ impl StreamControlHandle {
                     protocol: protocol(&state),
                     completion: Some(complete),
                 })
-                .map_err(|_| anyhow!("观看连接已关闭"))?;
+                .map_err(|_| anyhow!("觀看連線已關閉"))?;
         }
         tokio::time::timeout(std::time::Duration::from_secs(5), done)
             .await
-            .map_err(|_| anyhow!("屏幕采集请求发送超时"))?
-            .map_err(|_| anyhow!("观看连接已关闭"))?
+            .map_err(|_| anyhow!("螢幕擷取請求傳送逾時"))?
+            .map_err(|_| anyhow!("觀看連線已關閉"))?
             .map_err(anyhow::Error::msg)
     }
 
@@ -214,10 +214,10 @@ impl StreamControlHandle {
             let mut state = lock(&self.shared);
             anyhow::ensure!(
                 state.pb_connected && state.text_channel_open,
-                "媒体控制通道尚未就绪"
+                "媒體控制通道尚未準備好"
             );
             if state.available_video_tracks.is_empty() {
-                bail!("被控端未协商可用的视频轨道");
+                bail!("被控端未協商可用的視訊軌道");
             }
             state.track_registration_error = None;
             self.maybe_register_video_tracks(&mut state);
@@ -233,7 +233,7 @@ impl StreamControlHandle {
                         return Ok(());
                     }
                     if !state.pb_connected {
-                        bail!("观看连接已断开");
+                        bail!("觀看連線已中斷");
                     }
                 }
                 tokio::time::sleep(std::time::Duration::from_millis(25)).await;
@@ -243,8 +243,8 @@ impl StreamControlHandle {
         .map_err(|_| {
             let mut state = lock(&self.shared);
             state.track_registration = None;
-            state.track_registration_error = Some("视频轨道注册未收到确认".into());
-            anyhow!("视频轨道注册未收到确认")
+            state.track_registration_error = Some("視訊軌道註冊未收到確認".into());
+            anyhow!("視訊軌道註冊未收到確認")
         })?
     }
 
@@ -286,7 +286,7 @@ impl StreamControlHandle {
         {
             state.track_registration = Some((sequence, tracks));
         } else {
-            state.track_registration_error = Some("视频轨道注册发送失败".into());
+            state.track_registration_error = Some("視訊軌道註冊傳送失敗".into());
         }
     }
 }

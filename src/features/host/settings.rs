@@ -48,10 +48,10 @@ fn file_transfer_default() -> bool {
 
 impl Store {
     pub fn guest(installation: &str) -> Result<Self> {
-        uuid::Uuid::parse_str(installation).map_err(|_| anyhow::anyhow!("本机安装身份无效"))?;
+        uuid::Uuid::parse_str(installation).map_err(|_| anyhow::anyhow!("本機安裝身分無效"))?;
         Ok(Self(Arc::new(
             Entry::new("com.openuuyc.host.guest", installation)
-                .map_err(|_| anyhow::anyhow!("游客协助设置存储不可用"))?,
+                .map_err(|_| anyhow::anyhow!("訪客協助設定儲存不可用"))?,
         )))
     }
     pub(super) fn enroll(&self) -> Result<()> {
@@ -61,11 +61,11 @@ impl Store {
         self.0.restore_portable()
     }
     pub fn new(account: &str, device: &str) -> Result<Self> {
-        ensure!(!account.is_empty(), "无法确定被控设置所属账号");
+        ensure!(!account.is_empty(), "無法確定被控端設定所屬帳號");
         crate::account::api::validate_device_id(device)?;
         let service = format!("com.openuuyc.host.{:x}", Sha256::digest(account.as_bytes()));
         Ok(Self(Arc::new(
-            Entry::new(&service, device).map_err(|_| anyhow::anyhow!("被控设置存储不可用"))?,
+            Entry::new(&service, device).map_err(|_| anyhow::anyhow!("被控端設定儲存不可用"))?,
         )))
     }
     pub fn load(
@@ -106,11 +106,11 @@ impl Store {
                     Default::default(),
                 ));
             }
-            Err(_) => bail!("无法读取被控设置"),
+            Err(_) => bail!("無法讀取被控端設定"),
         };
         let record: Record =
-            serde_json::from_slice(&bytes).map_err(|_| anyhow::anyhow!("已保存的被控设置无效"))?;
-        ensure!(record.schema == 1, "不支持的被控设置格式");
+            serde_json::from_slice(&bytes).map_err(|_| anyhow::anyhow!("已儲存的被控端設定無效"))?;
+        ensure!(record.schema == 1, "不支援的被控端設定格式");
         let audio_quality = record.audio_quality.restore()?;
         record.assistance.validate()?;
         if let Some(device) = &record.audio_device {
@@ -174,6 +174,6 @@ impl Store {
                 terminal_local,
                 device_policies,
             })?)
-            .map_err(|_| anyhow::anyhow!("无法保存被控设置"))
+            .map_err(|_| anyhow::anyhow!("無法儲存被控端設定"))
     }
 }

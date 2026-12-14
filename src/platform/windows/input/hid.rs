@@ -83,7 +83,7 @@ impl Device {
                     if WaitForSingleObject(event.0, 500) != WAIT_OBJECT_0 {
                         let _ = CancelIoEx(self.handle, Some(&overlapped));
                         let _ = GetOverlappedResult(self.handle, &overlapped, &mut count, true);
-                        anyhow::bail!("输入驱动请求超时，未重放输入");
+                        anyhow::bail!("輸入驅動程式請求逾時，未重放輸入");
                     }
                     GetOverlappedResult(self.handle, &overlapped, &mut count, false)?;
                 }
@@ -93,11 +93,11 @@ impl Device {
         Ok(())
     }
     pub fn report(&mut self, data: &[u8]) -> Result<()> {
-        ensure!(data.len() <= 256 && !data.is_empty(), "HID报告长度无效");
+        ensure!(data.len() <= 256 && !data.is_empty(), "HID回報長度無效");
         self.sequence = self
             .sequence
             .checked_add(1)
-            .ok_or_else(|| anyhow::anyhow!("输入序号已耗尽"))?;
+            .ok_or_else(|| anyhow::anyhow!("輸入序號已耗盡"))?;
         let mut bytes = Vec::with_capacity(28 + data.len());
         bytes.extend(MAGIC.to_le_bytes());
         bytes.extend(VERSION.to_le_bytes());

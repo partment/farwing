@@ -25,10 +25,10 @@ impl From<i32> for Outcome {
 impl Outcome {
     pub(super) fn message(self) -> String {
         match self {
-            Self::NotLoggedIn => "被控端未登录，批注已关闭".into(),
-            Self::Locked => "被控端已锁定，请解锁后清空或重新开启批注".into(),
-            Self::Rejected => "远端未完成批注操作，请清空或重新开启批注".into(),
-            Self::Unknown(code) => format!("批注操作未完成（{code}），请清空或重新开启"),
+            Self::NotLoggedIn => "被控端未登入，標註已關閉".into(),
+            Self::Locked => "被控端已鎖定，請解鎖後清空或重新開啟標註".into(),
+            Self::Rejected => "遠端未完成標註操作，請清空或重新開啟標註".into(),
+            Self::Unknown(code) => format!("標註操作未完成（{code}），請清空或重新開啟"),
             Self::Applied => unreachable!("successful operation has no error message"),
         }
     }
@@ -99,9 +99,9 @@ impl StreamControlHandle {
         }
         ensure_ready(s)?;
         if s.annotation.pending.len() >= MAX_PENDING {
-            bail!("批注回执仍在等待，请稍后再试");
+            bail!("標註確認回覆仍在等待，請稍後再試");
         }
-        let kind = DrawKind::request(&request).context("批注请求缺少操作")?;
+        let kind = DrawKind::request(&request).context("標註請求缺少操作")?;
         let seq = s.next_sequence;
         s.next_sequence = seq.wrapping_add(1);
         let payload = encode_envelope(
@@ -140,8 +140,8 @@ impl StreamControlHandle {
             annotation_generation: Some(s.annotation.generation),
         };
         if self.outgoing.send(outgoing).is_err() {
-            s.annotation.uncertain("批注发送任务已停止".into());
-            bail!("批注发送任务已停止");
+            s.annotation.uncertain("標註傳送工作已停止".into());
+            bail!("標註傳送工作已停止");
         }
         Ok(seq)
     }

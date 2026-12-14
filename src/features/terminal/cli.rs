@@ -51,7 +51,7 @@ async fn run_async(
         }
         None => {
             resolve_id(
-                client.as_deref().expect("没有直连设备时一定加载了登录态"),
+                client.as_deref().expect("沒有直連裝置時一定載入了登入狀態"),
                 device.as_deref(),
                 device_id.as_deref(),
             )
@@ -61,10 +61,10 @@ async fn run_async(
     if list {
         let sessions = match relay::connect_gui().await {
             Some((port, token)) => relay_list(port, &token, &target)?,
-            None if via_gui => bail!("OpenUUYC 控制中心没有运行，无法列出远端终端"),
+            None if via_gui => bail!("OpenUUYC 控制中心沒有執行，無法列出遠端終端機"),
             None => {
                 direct_list(
-                    Arc::clone(client.as_ref().expect("没有控制中心时才走直连")),
+                    Arc::clone(client.as_ref().expect("沒有控制中心時才走直連")),
                     &target,
                 )
                 .await?
@@ -79,7 +79,7 @@ async fn run_async(
 
     let (cols, rows) = tty::size();
     if !tty::is_terminal() {
-        bail!("请在终端里运行，输入不是一个终端");
+        bail!("請在終端機裡執行，輸入不是一個終端機");
     }
     let (session_id, name) = if new {
         (None, session.map(str::to_owned))
@@ -87,9 +87,9 @@ async fn run_async(
         (
             Some(
                 session
-                    .context("缺少会话编号")?
+                    .context("缺少工作階段編號")?
                     .parse::<u32>()
-                    .context("会话编号应为数字")?,
+                    .context("工作階段編號應為數字")?,
             ),
             None,
         )
@@ -102,9 +102,9 @@ async fn run_async(
             })
             .await??;
         }
-        None if via_gui => bail!("OpenUUYC 控制中心没有运行，无法接入远端终端"),
+        None if via_gui => bail!("OpenUUYC 控制中心沒有執行，無法連入遠端終端機"),
         None => {
-            let client = client.as_ref().context("OpenUUYC 控制中心没有运行")?;
+            let client = client.as_ref().context("OpenUUYC 控制中心沒有執行")?;
             let handle = service::start_for(Arc::clone(client), &target).await?;
             let private = relay::start_private(handle).await?;
             let port = private.port;
@@ -142,7 +142,7 @@ async fn direct_list(client: Arc<AuthenticatedClient>, target: &str) -> Result<V
 
 fn print_sessions(sessions: &[SessionInfo]) {
     if sessions.is_empty() {
-        println!("对端没有活跃终端会话。");
+        println!("遠端沒有活躍終端機工作階段。");
         return;
     }
     for session in sessions {
@@ -162,7 +162,7 @@ fn print_sessions(sessions: &[SessionInfo]) {
 
 fn request(port: u16, token: &str, mut value: Value) -> Result<TcpStream> {
     value["token"] = Value::String(token.to_owned());
-    let mut stream = TcpStream::connect(("127.0.0.1", port)).context("连不上本机终端控制通道")?;
+    let mut stream = TcpStream::connect(("127.0.0.1", port)).context("連不上本機終端機控制通道")?;
     stream.set_nodelay(true).ok();
     stream.set_read_timeout(Some(Duration::from_secs(60))).ok();
     let mut line = serde_json::to_vec(&value)?;
@@ -176,13 +176,13 @@ fn read_reply(reader: &mut impl BufRead) -> Result<Value> {
     let mut line = String::new();
     reader
         .read_line(&mut line)
-        .context("读取终端控制回复失败")?;
-    ensure!(!line.is_empty(), "终端控制通道提前关闭");
-    let reply: Value = serde_json::from_str(line.trim()).context("终端控制回复不是 JSON")?;
+        .context("讀取終端機控制回覆失敗")?;
+    ensure!(!line.is_empty(), "終端機控制通道提前關閉");
+    let reply: Value = serde_json::from_str(line.trim()).context("終端機控制回覆不是 JSON")?;
     if !reply["ok"].as_bool().unwrap_or(false) {
         bail!(
             "{}",
-            reply["message"].as_str().unwrap_or("终端控制请求失败")
+            reply["message"].as_str().unwrap_or("終端機控制請求失敗")
         );
     }
     Ok(reply)
@@ -192,7 +192,7 @@ fn relay_list(port: u16, token: &str, target: &str) -> Result<Vec<SessionInfo>> 
     let stream = request(port, token, json!({"action": "list", "device_id": target}))?;
     let mut reader = BufReader::new(stream.try_clone()?);
     let reply = read_reply(&mut reader)?;
-    serde_json::from_value(reply["sessions"].clone()).context("终端会话列表格式无效")
+    serde_json::from_value(reply["sessions"].clone()).context("終端機工作階段清單格式無效")
 }
 
 fn attach_blocking(
@@ -290,11 +290,11 @@ fn write_frame(stream: &mut impl Write, kind: u8, payload: &[u8]) -> std::io::Re
 fn read_frame(reader: &mut impl Read) -> std::io::Result<(u8, Vec<u8>)> {
     let mut header = [0u8; 5];
     reader.read_exact(&mut header)?;
-    let length = u32::from_le_bytes(header[1..].try_into().expect("四字节")) as usize;
+    let length = u32::from_le_bytes(header[1..].try_into().expect("四位元組")) as usize;
     if length > 1024 * 1024 {
         return Err(std::io::Error::new(
             std::io::ErrorKind::InvalidData,
-            "终端通道帧过大",
+            "終端機通道影格過大",
         ));
     }
     let mut payload = vec![0u8; length];

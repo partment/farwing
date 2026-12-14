@@ -48,7 +48,7 @@ const URGENT_DROP: u64 = 25;
 const URGENT_INTERVAL: Duration = Duration::from_secs(2);
 
 fn check(code: i32, what: &str) -> Result<()> {
-    ensure!(code >= 0, "{what}失败（libavcodec {code}）");
+    ensure!(code >= 0, "{what}失敗（libavcodec {code}）");
     Ok(())
 }
 
@@ -68,7 +68,7 @@ unsafe fn open_context(
     rate: Rate,
 ) -> Result<*mut ff::AVCodecContext> {
     let context = ff::avcodec_alloc_context3(codec);
-    ensure!(!context.is_null(), "分配编码上下文失败");
+    ensure!(!context.is_null(), "設定編碼上下文失敗");
     (*context).width = size.0 as i32;
     (*context).height = size.1 as i32;
     (*context).pix_fmt = ff::AVPixelFormat::AV_PIX_FMT_VAAPI;
@@ -97,13 +97,13 @@ unsafe fn open_context(
     // AVBR 6。命令行里的 `-rc_mode vbr` 是 ffmpeg 自己把名字解成数字的。
     check(
         ff::av_dict_set_int(&mut options, name.as_ptr(), VBR, 0),
-        "设置码率控制",
+        "設定位元率控制",
     )?;
     let opened = ff::avcodec_open2(context, codec, &mut options);
     ff::av_dict_free(&mut options);
     if opened < 0 {
         ff::avcodec_free_context(&mut { context });
-        bail!("打开 VA-API 编码器失败（libavcodec {opened}）");
+        bail!("開啟 VA-API 編碼器失敗（libavcodec {opened}）");
     }
     Ok(context)
 }
@@ -152,21 +152,21 @@ impl Encoder {
         format: Format,
         rate: Rate,
     ) -> Result<Self> {
-        ensure!(accepts(format), "libavcodec 的 VA-API 不支持该格式");
-        let name = CString::new(codec_name(format.codec).context("未知编码格式")?)?;
+        ensure!(accepts(format), "libavcodec 的 VA-API 不支援該格式");
+        let name = CString::new(codec_name(format.codec).context("未知編碼格式")?)?;
         // Safe because every pointer below is either null-checked here or owned
         // by this encoder afterwards, and libavcodec is initialised lazily by
         // these very calls.
         unsafe {
             let codec = ff::avcodec_find_encoder_by_name(name.as_ptr());
-            ensure!(!codec.is_null(), "libavcodec 里没有这个 VA-API 编码器");
+            ensure!(!codec.is_null(), "libavcodec 裡沒有這個 VA-API 編碼器");
 
             let frames = match external {
                 Some(frames) => ff::av_buffer_ref(frames),
                 None => {
                     let device = device();
                     let frames = ff::av_hwframe_ctx_alloc(device);
-                    ensure!(!frames.is_null(), "分配硬件帧上下文失败");
+                    ensure!(!frames.is_null(), "設定硬體影格上下文失敗");
                     {
                         let context = (*frames).data as *mut ff::AVHWFramesContext;
                         (*context).format = ff::AVPixelFormat::AV_PIX_FMT_VAAPI;
@@ -175,7 +175,7 @@ impl Encoder {
                         (*context).height = size.1 as i32;
                         (*context).initial_pool_size = 4;
                     }
-                    check(ff::av_hwframe_ctx_init(frames), "初始化硬件帧上下文")?;
+                    check(ff::av_hwframe_ctx_init(frames), "初始化硬體影格上下文")?;
                     frames
                 }
             };
@@ -188,7 +188,7 @@ impl Encoder {
                 (*scratch).format = ff::AVPixelFormat::AV_PIX_FMT_BGRA as i32;
                 (*scratch).width = size.0 as i32;
                 (*scratch).height = size.1 as i32;
-                check(ff::av_frame_get_buffer(scratch, 0), "分配输入帧")?;
+                check(ff::av_frame_get_buffer(scratch, 0), "設定輸入影格")?;
                 scratch
             } else {
                 ptr::null_mut()
@@ -252,7 +252,7 @@ impl Encoder {
             if keyframe {
                 (*frame).pict_type = ff::AVPictureType::AV_PICTURE_TYPE_I;
             }
-            check(ff::avcodec_send_frame(self.context, frame), "提交硬件帧")?;
+            check(ff::avcodec_send_frame(self.context, frame), "提交硬體影格")?;
             self.packets()
         }
     }
@@ -295,12 +295,12 @@ impl Encoder {
     /// 换一套码率，办法是把编码上下文重开一遍——`open_context` 上面说明了为什么
     /// 没有别的路。重开之后第一帧本来就是 IDR，参考帧链从这里重新开始。
     fn reopen(&mut self) -> Result<()> {
-        let name = CString::new(codec_name(self.format.codec).context("未知编码格式")?)?;
+        let name = CString::new(codec_name(self.format.codec).context("未知編碼格式")?)?;
         // Safe because the codec is looked up from a name, the frames context is
         // owned by this encoder, and the new context is ours as soon as it opens.
         let fresh = unsafe {
             let codec = ff::avcodec_find_encoder_by_name(name.as_ptr());
-            ensure!(!codec.is_null(), "libavcodec 里没有这个 VA-API 编码器");
+            ensure!(!codec.is_null(), "libavcodec 裡沒有這個 VA-API 編碼器");
             open_context(codec, self.frames, self.size, self.rate)?
         };
         // 先开新的再放旧的：开不出来时编码器还能按原样用下去。
@@ -317,19 +317,19 @@ impl Encoder {
         timestamp_100ns: i64,
         keyframe: bool,
     ) -> Result<Vec<Encoded>> {
-        ensure!(image.size() == self.size, "采集画面尺寸与编码器不一致");
-        ensure!(!self.scratch.is_null(), "这个编码器只用零拷贝那条路");
+        ensure!(image.size() == self.size, "擷取畫面尺寸與編碼器不一致");
+        ensure!(!self.scratch.is_null(), "這個編碼器只用零複製那條路");
         let pixels = image.pixels()?;
         let keyframe = keyframe || self.force_keyframe;
         self.force_keyframe = false;
         // Safe because every handle below belongs to this encoder, and the
         // input slice is exactly one frame of BGRA.
         unsafe {
-            check(ff::av_frame_make_writable(self.scratch), "输入帧不可写")?;
+            check(ff::av_frame_make_writable(self.scratch), "輸入影格不可寫")?;
             let stride = (*self.scratch).linesize[0] as usize;
             ensure!(
                 stride * self.size.1 as usize <= pixels.len() || stride >= self.size.0 as usize * 4,
-                "输入帧的行距不合理"
+                "輸入影格的行距不合理"
             );
             let rows = (self.size.1 as usize).min(pixels.len() / (self.size.0 as usize * 4));
             for row in 0..rows {
@@ -339,17 +339,17 @@ impl Encoder {
                     self.size.0 as usize * 4,
                 );
             }
-            check(ff::av_hwframe_get_buffer(self.frames, self.hardware, 0), "取硬件帧")?;
+            check(ff::av_hwframe_get_buffer(self.frames, self.hardware, 0), "取硬體影格")?;
             check(
                 ff::av_hwframe_transfer_data(self.hardware, self.scratch, 0),
-                "转换并上传到硬件帧",
+                "轉換並上傳到硬體影格",
             )?;
             (*self.hardware).pts = timestamp_100ns;
             if keyframe {
                 (*self.hardware).pict_type = ff::AVPictureType::AV_PICTURE_TYPE_I;
             }
             (*self.hardware).flags |= AV_FRAME_FLAG_KEY;
-            check(ff::avcodec_send_frame(self.context, self.hardware), "提交帧")?;
+            check(ff::avcodec_send_frame(self.context, self.hardware), "提交影格")?;
             ff::av_frame_unref(self.hardware);
             (*self.hardware).hw_frames_ctx = ff::av_buffer_ref(self.frames);
             self.packets()
@@ -368,7 +368,7 @@ impl Encoder {
                 if result == EAGAIN || result == EOF {
                     break;
                 }
-                check(result, "取码流")?;
+                check(result, "取位元流")?;
                 let data =
                     std::slice::from_raw_parts((*self.packet).data, (*self.packet).size as usize)
                         .to_vec();
@@ -439,7 +439,7 @@ fn device() -> *mut ff::AVBufferRef {
                 0,
             )
         };
-        assert!(code >= 0 && !device.is_null(), "打开 VA-API 设备失败：{code}");
+        assert!(code >= 0 && !device.is_null(), "開啟 VA-API 裝置失敗：{code}");
         *slot = Some(device as usize);
         device
     })
@@ -590,7 +590,7 @@ mod tests {
                 rate.quality_target.bitrate = high;
                 let applied = encoder.configure_rate(rate);
                 println!(
-                    "前段满 {switch} 帧，把目标从 {} 改成 {} Mbps，configure_rate 返回 {applied:?}",
+                    "前段滿 {switch} 影格，把目標從 {} 改成 {} Mbps，configure_rate 返回 {applied:?}",
                     f64::from(low) / 1e6,
                     f64::from(high) / 1e6
                 );
@@ -608,7 +608,7 @@ mod tests {
             bytes as f64 * 8.0 * 30.0 / f64::from(frames.max(1)) / 1e6
         };
         println!(
-            "改之前 {} 帧 {:.2} Mbps；改之后 {} 帧 {:.2} Mbps",
+            "改之前 {} 影格 {:.2} Mbps。改之後 {} 影格 {:.2} Mbps",
             before.1,
             mbps(before),
             after.1,
@@ -660,7 +660,7 @@ mod tests {
             let encoder = match encoder.as_mut() {
                 Some(encoder) => encoder,
                 None => {
-                    println!("编码尺寸 {size:?}（源 {:?}）", (screen.width, screen.height));
+                    println!("編碼尺寸 {size:?}（源 {:?}）", (screen.width, screen.height));
                     encoder = Some(Encoder::new(size, format, rate).unwrap());
                     encoder.as_mut().unwrap()
                 }
@@ -707,8 +707,8 @@ mod tests {
             frames += 1;
             index += 1;
         }
-        println!("{frames} 帧，{keyframes} 个关键帧，{bytes} 字节");
-        println!("前 8 帧 {:?}", sizes.iter().take(8).collect::<Vec<_>>());
+        println!("{frames} 影格，{keyframes} 個關鍵影格，{bytes} 位元組");
+        println!("前 8 影格 {:?}", sizes.iter().take(8).collect::<Vec<_>>());
         std::fs::write("/tmp/openuuyc-ffmpeg.h264", &stream).unwrap();
         std::fs::write("/tmp/openuuyc-ffmpeg-luma.raw", &luma).unwrap();
     }
@@ -734,7 +734,7 @@ mod tests {
         if hard {
             assert!(
                 desktop.hardware_images(true),
-                "{} 切不到显存那条路",
+                "{} 切不到顯示記憶體那條路",
                 screen.device_name
             );
         }
@@ -787,7 +787,7 @@ mod tests {
                     )
                     .unwrap(),
                 );
-                println!("采集 {:?} 编码 {size:?}", (frame.width, frame.height));
+                println!("擷取 {:?} 編碼 {size:?}", (frame.width, frame.height));
             }
             let at = std::time::Instant::now();
             let encoded = encoder
@@ -812,21 +812,21 @@ mod tests {
             frames += 1;
         }
         println!(
-            "{}{frames} 帧，{keyframes} 个关键帧，{bytes} 字节（{} KiB/帧），编码 {:.2} ms/帧",
-            if hard { "零拷贝：" } else { "CPU： " },
+            "{}{frames} 影格，{keyframes} 個關鍵影格，{bytes} 位元組（{} KiB/影格），編碼 {:.2} ms/影格",
+            if hard { "零複製：" } else { "CPU： " },
             bytes / 1024 / frames.max(1) as usize,
             encode.as_secs_f64() * 1000.0 / f64::from(frames.max(1)),
         );
         let burned = burned_cpu() - before;
         println!(
-            "      采集（只算真的采到画面的 {worked} 次）{:.2} ms/次，本进程 CPU 一共 {:.0} ms/帧",
+            "      擷取（只算真的採到畫面的 {worked} 次）{:.2} ms/次，本處理程序 CPU 共使用 {:.0} ms/影格",
             capture.as_secs_f64() * 1000.0 / f64::from(worked.max(1)),
             burned * 1000.0 / f64::from(frames.max(1)),
         );
-        println!("前 6 帧 {:?}", &sizes[..sizes.len().min(6)]);
+        println!("前 6 影格 {:?}", &sizes[..sizes.len().min(6)]);
         let name = format!("/tmp/openuuyc-zerocopy-{}.h264", screen.device_name);
         std::fs::write(&name, &stream).unwrap();
-        println!("已写出 {name}");
+        println!("已寫出 {name}");
     }
 
     /// 抓两个屏各一张真实画面，拼成一段「大切换」素材：前一半是 A、后一半是 B。
@@ -859,7 +859,7 @@ mod tests {
                 )
                 .unwrap();
                 println!(
-                    "screen{dumped} = {} {}x{} 字节 {}",
+                    "screen{dumped} = {} {}x{} 位元組 {}",
                     screen.device_name,
                     frame.width,
                     frame.height,
@@ -869,6 +869,6 @@ mod tests {
                 break;
             }
         }
-        assert_eq!(dumped, 2, "两个屏都要抓到画面");
+        assert_eq!(dumped, 2, "兩個螢幕都要抓到畫面");
     }
 }

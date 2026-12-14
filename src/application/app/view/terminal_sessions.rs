@@ -19,9 +19,9 @@ impl DeviceCenterApp {
         // 会话可能在另一头被改名、附着、结束，前台命令也在变，页面每秒刷一次。
         ui.ctx().request_repaint_after(Duration::from_secs(1));
         ui.horizontal(|ui| {
-            ui.label(RichText::new("终端会话").size(theme::TITLE).strong());
+            ui.label(RichText::new("終端機工作階段").size(theme::TITLE).strong());
             ui.with_layout(egui::Layout::right_to_left(Align::Center), |ui| {
-                if local_refusal.is_none() && ui.add(primary("新建会话")).clicked() {
+                if local_refusal.is_none() && ui.add(primary("新增工作階段")).clicked() {
                     match terminal::create_local(None) {
                         Ok(handle) => {
                             if let Err(error) = terminal::open_local_terminal(handle) {
@@ -34,7 +34,7 @@ impl DeviceCenterApp {
                 if ui
                     .add_enabled(
                         !sessions.is_empty(),
-                        crate::ui::controls::secondary("结束全部"),
+                        crate::ui::controls::secondary("結束全部"),
                     )
                     .clicked()
                 {
@@ -45,27 +45,27 @@ impl DeviceCenterApp {
         ui.add_space(4.0);
         let intro = match local_refusal {
             None => {
-                "手机端 UU 打开「终端」后，shell 会出现在这里；也可以自己新建一个。\
-                 点「在本地打开」用系统终端接上，本机键盘与手机端操作的是同一个 shell；\
-                 关掉本地终端只会断开这一端，会话继续运行。\
-                 本机和主控同时接入时，终端按两边较小的尺寸显示，较大的一端会留白。"
+                "手機版 UU 開啟「終端機」後，shell 會出現在這裡。也可以自己新增一個。\
+                 點「在本機開啟」用系統終端機接上，本機鍵盤與手機版操作的是同一個 shell。\
+                 關掉本機終端機只會中斷連線這一端，工作階段繼續執行。\
+                 本機和主控同時連入時，終端機按兩邊較小的尺寸顯示，較大的一端會留白。"
             }
-            Some(_) => "手机端 UU 打开「终端」后，shell 会出现在这里，可以在这里结束。",
+            Some(_) => "手機版 UU 開啟「終端機」後，shell 會出現在這裡，可以在這裡結束。",
         };
         ui.label(RichText::new(intro).small().color(MUTED));
         if let Some(reason) = local_refusal {
             ui.label(RichText::new(reason).small().color(AMBER));
         } else if open_to_controller {
             ui.label(
-                RichText::new("主控能看到并接入你在这里新建的会话，包括屏幕内容和之后的输入。")
+                RichText::new("主控能看到並連入你在這裡新增的工作階段，包括螢幕內容和之後的輸入。")
                     .small()
                     .color(AMBER),
             );
         } else {
             ui.label(
                 RichText::new(
-                    "本机会话不对主控开放。要让主控接入，到「被控设置 → 访问权限」\
-                     打开「终端」下的「允许主控接入本机终端会话」。",
+                    "本機工作階段不對主控開放。要讓主控端連入，到「被控端設定 → 存取權限」\
+                     開啟「終端機」下的「允許連入本機的終端機工作階段」。",
                 )
                 .small()
                 .color(MUTED),
@@ -75,12 +75,12 @@ impl DeviceCenterApp {
         if sessions.is_empty() {
             ui.add_space(40.0);
             ui.vertical_centered(|ui| {
-                ui.label(RichText::new("现在没有终端会话").strong());
+                ui.label(RichText::new("現在沒有終端機工作階段").strong());
                 ui.label(
                     RichText::new(if local_refusal.is_none() {
-                        "点右上角「新建会话」，或在手机端连上本机后打开终端。"
+                        "點右上角「新增工作階段」，或在手機版連上本機後開啟終端機。"
                     } else {
-                        "在手机端连上本机后打开终端。"
+                        "在手機版連上本機後開啟終端機。"
                     })
                     .small()
                     .color(MUTED),
@@ -90,9 +90,9 @@ impl DeviceCenterApp {
         }
         for session in sessions {
             let (state, state_color) = match session.state {
-                "running" => ("运行中", GREEN),
-                "detached" => ("已分离", MUTED),
-                _ => ("已退出", RED),
+                "running" => ("執行中", GREEN),
+                "detached" => ("已分離", MUTED),
+                _ => ("已結束", RED),
             };
             crate::ui::controls::section_frame()
                 .inner_margin(egui::Margin::symmetric(16, 12))
@@ -102,44 +102,44 @@ impl DeviceCenterApp {
                         ui.label(RichText::new(state).small().color(state_color));
                         if session.opened_here {
                             if session.remote {
-                                ui.label(RichText::new("主控已接入").small().color(AMBER));
+                                ui.label(RichText::new("主控已連入").small().color(AMBER));
                             } else if open_to_controller {
-                                ui.label(RichText::new("主控可见").small().color(AMBER));
+                                ui.label(RichText::new("主控可見").small().color(AMBER));
                             } else {
-                                ui.label(RichText::new("主控不可见").small().color(MUTED));
+                                ui.label(RichText::new("主控不可見").small().color(MUTED));
                             }
                         } else {
-                            ui.label(RichText::new("主控打开").small().color(MUTED));
+                            ui.label(RichText::new("主控開啟").small().color(MUTED));
                             if session.remote {
-                                ui.label(RichText::new("主控已连接").small().color(BLUE));
+                                ui.label(RichText::new("主控已連線").small().color(BLUE));
                             }
                         }
                         if session.local {
-                            ui.label(RichText::new("本机已接入").small().color(GREEN));
+                            ui.label(RichText::new("本機已連入").small().color(GREEN));
                         }
                         ui.with_layout(egui::Layout::right_to_left(Align::Center), |ui| {
                             if local_refusal.is_none()
                                 && ui
                                     .add_enabled(
                                         session.state != "exited",
-                                        crate::ui::controls::secondary("在本地打开"),
+                                        crate::ui::controls::secondary("在本機開啟"),
                                     )
                                     .clicked()
                                 && let Err(error) = terminal::open_local_terminal(session.handle)
                             {
                                 self.status = StatusMessage::error(format!("{error:#}"));
                             }
-                            if ui.add(crate::ui::controls::secondary("结束")).clicked()
+                            if ui.add(crate::ui::controls::secondary("結束")).clicked()
                                 && !terminal::kill_local(session.handle, session.opened_here)
                             {
-                                self.status = StatusMessage::error("会话已经不存在");
+                                self.status = StatusMessage::error("工作階段已經不存在");
                             }
                         });
                     });
                     ui.horizontal(|ui| {
                         ui.label(
                             RichText::new(format!(
-                                "{} · 编号 {} · 创建于 {}",
+                                "{} · 編號 {} · 建立於 {}",
                                 session.shell,
                                 session.handle,
                                 stamp(session.created_ms)
@@ -149,13 +149,13 @@ impl DeviceCenterApp {
                         );
                         if let Some(foreground) = &session.foreground {
                             ui.label(
-                                RichText::new(format!("正在运行 {}", foreground.name))
+                                RichText::new(format!("正在執行 {}", foreground.name))
                                     .small()
                                     .color(AMBER),
                             )
                             .on_hover_text(&foreground.command);
                         } else if session.state != "exited" && terminal::foreground_supported() {
-                            ui.label(RichText::new("空闲").small().color(MUTED));
+                            ui.label(RichText::new("閒置").small().color(MUTED));
                         }
                     });
                 });

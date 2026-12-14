@@ -6,9 +6,9 @@ use std::time::{Duration, Instant};
 /// 连接中途没了屏、兜底屏又建不起来时的说法。Linux 的兜底屏靠虚拟显示器辅助程序
 /// 和 niri，不是 Windows 的虚拟显示驱动。
 #[cfg(windows)]
-const FALLBACK_FAILED: &str = "无屏兜底无法建立；请检查虚拟显示驱动或重新连接显示器";
+const FALLBACK_FAILED: &str = "無螢幕備援無法建立。請檢查虛擬顯示驅動程式或重新連線顯示器";
 #[cfg(not(windows))]
-const FALLBACK_FAILED: &str = "本机没有可用的显示器，也无法自动添加兜底屏（需要 niri 与已启用的 openuuyc-vkms）；请重新连接显示器";
+const FALLBACK_FAILED: &str = "本機沒有可用的顯示器，也無法自動新增備援螢幕（需要 niri 與已啟用的 openuuyc-vkms）。請重新連線顯示器";
 
 pub(super) fn same_source(a: &capture::Screen, b: &capture::Screen) -> bool {
     a.id == b.id && a.identity.is_some() && a.identity == b.identity
@@ -41,7 +41,7 @@ impl Probe {
         let task = tokio::task::spawn_blocking(move || {
             ensure!(
                 lease.requested() && !task_cancel.is_cancelled(),
-                "屏幕恢复已取消"
+                "螢幕恢復已取消"
             );
             let _runtime = crate::features::host::encoder::Runtime::new()?;
             let mut desktop = capture::Desktop::open_selected(&screen)?;
@@ -50,13 +50,13 @@ impl Probe {
                 if desktop.next(20, 2, false, false, (1280, 720))?.is_some() && desktop.available {
                     ensure!(
                         same_source(&desktop.screen, &screen),
-                        "恢复期间屏幕身份变化"
+                        "恢復期間螢幕身分變化"
                     );
                     return Ok(desktop.screen.clone());
                 }
                 std::thread::sleep(Duration::from_millis(10));
             }
-            anyhow::bail!("原显示器尚未恢复可采集画面")
+            anyhow::bail!("原顯示器尚未恢復可擷取畫面")
         });
         Self {
             cancel,
@@ -243,7 +243,7 @@ impl Screens {
                 return Ok(());
             };
             self.lease
-                .update(true, true, "没有可用普通显示器，正在准备常驻虚拟屏…");
+                .update(true, true, "沒有可用普通顯示器，正在準備常駐虛擬螢幕…");
             let Some(fallback) = self
                 .displays
                 .ensure_fallback(original.clone())
@@ -313,7 +313,7 @@ impl Screens {
             .min_by_key(|i| (i.screen.identity != r.original.identity, !i.screen.primary))
             .map(|i| i.screen.clone());
         if let Some(original) = &original {
-            let identity = original.identity.clone().context("替代显示器缺少身份")?;
+            let identity = original.identity.clone().context("替代顯示器缺少身分")?;
             if r.replacement_since
                 .as_ref()
                 .is_none_or(|(id, _)| id != &identity)
@@ -415,7 +415,7 @@ impl Screens {
                 let outcome = probe.task.take().unwrap().await;
                 r.probe = None;
                 r.retry_at = now + Duration::from_secs(10);
-                let outcome = outcome.context("屏幕恢复检查中断")?;
+                let outcome = outcome.context("螢幕恢復檢查中斷")?;
                 if let Ok(screen) = outcome {
                     if original.as_ref().is_some_and(|s| same_source(s, &screen)) {
                         r.returning = Some(now);

@@ -45,7 +45,10 @@ fn version_refresh_lock() -> &'static tokio::sync::Mutex<VersionRefreshState> {
 }
 
 fn is_version_too_low(code: i32, msg: &str) -> bool {
-    code == 2007 || msg.contains("版本较低") || msg.contains("版本过低")
+    code == 2007
+        || ["版本较低", "版本过低", "版本較低", "版本過低"]
+            .iter()
+            .any(|term| msg.contains(term))
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -294,7 +297,7 @@ pub struct ApiFailure {
 
 impl fmt::Display for ApiFailure {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "NRD API returned code {}: {}", self.code, self.message)
+        write!(f, "UU 服務回傳錯誤 {}：{}", self.code, self.message)
     }
 }
 impl std::error::Error for ApiFailure {}
@@ -523,9 +526,9 @@ impl DeviceGroups {
     pub fn entries(&self) -> impl Iterator<Item = (&'static str, &DeviceInfo)> {
         self.desktop_devices
             .iter()
-            .map(|d| ("电脑", d))
-            .chain(self.mobile_devices.iter().map(|d| ("手机 / 平板", d)))
-            .chain(self.tv_devices.iter().map(|d| ("电视", d)))
+            .map(|d| ("電腦", d))
+            .chain(self.mobile_devices.iter().map(|d| ("手機 / 平板", d)))
+            .chain(self.tv_devices.iter().map(|d| ("電視", d)))
     }
 }
 
@@ -623,8 +626,8 @@ impl DeviceInfo {
 
     pub fn status_label(&self) -> &str {
         match self.status.as_str() {
-            "CONNECTED" => "在线",
-            "DISCONNECTED" => "离线",
+            "CONNECTED" => "上線",
+            "DISCONNECTED" => "離線",
             "" => "未提供",
             _ => &self.status,
         }
@@ -951,7 +954,7 @@ impl NrdApi {
     pub async fn rename_device(&self, id: &str, alias: &str) -> Result<ApiEnvelope<RenamedDevice>> {
         validate_device_id(id)?;
         if alias.trim().is_empty() || alias.chars().any(char::is_control) {
-            bail!("设备名称不能为空或包含控制字符");
+            bail!("裝置名稱不能為空或包含控制字元");
         }
         self.post_json(
             DEVICE_RENAME,
@@ -1368,11 +1371,17 @@ mod tests {
 
     #[test]
     fn detects_version_too_low_responses() {
-        assert!(is_version_too_low(2007, "控制端版本较低，请更新到最新版后再试"));
-        assert!(is_version_too_low(2008, "被控端版本较低，请更新到最新版后再试"));
+        assert!(is_version_too_low(
+            2007,
+            "控制端版本较低，请更新到最新版后再试"
+        ));
+        assert!(is_version_too_low(
+            2008,
+            "被控端版本较低，请更新到最新版后再试"
+        ));
         assert!(is_version_too_low(9999, "客户端版本过低"));
         assert!(!is_version_too_low(0, ""));
-        assert!(!is_version_too_low(1120, "登录态失效"));
+        assert!(!is_version_too_low(1120, "登入狀態失效"));
     }
 
     #[test]

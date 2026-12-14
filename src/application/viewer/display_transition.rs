@@ -42,7 +42,7 @@ pub(super) fn show(
             let heading = if topology_visible {
                 topology.message.as_str()
             } else {
-                "正在切换分辨率…"
+                "正在切換解析度…"
             };
             content.label(egui::RichText::new(heading).size(theme::SECTION));
             if !topology_visible && let Some(mode) = mode {
@@ -52,9 +52,9 @@ pub(super) fn show(
             if content
                 .add_sized(
                     [120.0, theme::CONTROL_HEIGHT],
-                    crate::ui::controls::secondary("继续观看"),
+                    crate::ui::controls::secondary("繼續觀看"),
                 )
-                .on_hover_text("收起遮罩并停止等待；已发送的修改不会撤回")
+                .on_hover_text("收合遮罩並停止等待。已傳送的修改不會撤回")
                 .clicked()
             {
                 if topology_visible {

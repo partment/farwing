@@ -108,20 +108,20 @@ pub(crate) fn annotation_header(
         p.text(
             pos2(rect.left() + 22., rect.center().y),
             egui::Align2::LEFT_CENTER,
-            "批注",
+            "標註",
             egui::FontId::proportional(theme::COMPACT_TEXT),
             theme::TEXT,
         );
         let response = response
             .on_hover_cursor(egui::CursorIcon::Grab)
-            .on_hover_text("拖动调整面板位置");
+            .on_hover_text("拖曳調整面板位置");
         if response.dragged() {
             ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
         }
         ui.spacing_mut().item_spacing.x = 2.;
         undo = ui
             .add_enabled_ui(can_undo, |ui| {
-                ink_button(ui, AnnotationIcon::Undo, false, "撤销 · Ctrl+Z", height)
+                ink_button(ui, AnnotationIcon::Undo, false, "撤銷 · Ctrl+Z", height)
             })
             .inner
             .clicked();
@@ -135,11 +135,11 @@ pub(crate) fn annotation_header(
             ui,
             AnnotationIcon::Exit,
             false,
-            "结束批注并清除笔迹与白板",
+            "結束標註並清除筆跡與白板",
             height,
         )
         .clicked();
-        close = close_button(ui, "收起面板，仍可继续批注", height).clicked();
+        close = close_button(ui, "收合面板，仍可繼續標註", height).clicked();
         response
     });
     (row.inner, close, undo, redo, end)
@@ -153,15 +153,15 @@ pub(crate) fn annotation_clear_dialog(ctx: &egui::Context, uncertain: bool) -> O
             ui.set_width(
                 theme::ANNOTATION_CLEAR_WIDTH.min((ctx.content_rect().width() - 64.).max(160.)),
             );
-            if dialog_header(ui, "清空批注？", DialogIcon::Warning, true) {
+            if dialog_header(ui, "清空標註？", DialogIcon::Warning, true) {
                 action = Some(false);
             }
             ui.add(
                 egui::Label::new(
                     RichText::new(if uncertain {
-                        "清除全部批注并恢复桌面。"
+                        "清除全部標註並恢復桌面。"
                     } else {
-                        "清除本次连接的全部笔迹，白板背景将保留。"
+                        "清除這次連線的全部筆跡，白板背景將保留。"
                     })
                     .size(theme::BODY)
                     .color(theme::MUTED),
@@ -250,7 +250,7 @@ fn annotation_board_content(
             if ui
                 .add_sized(
                     vec2(52., theme::COMPACT_HEIGHT),
-                    egui::Button::new(if active.is_some() { "关闭" } else { "开启" })
+                    egui::Button::new(if active.is_some() { "關閉" } else { "開啟" })
                         .selected(active.is_some()),
                 )
                 .clicked()
@@ -300,9 +300,9 @@ fn annotation_board_content(
 }
 fn annotation_laser_options(ui: &mut Ui, tail_ms: &mut u16) {
     ui.add_space(8.);
-    ui.label(RichText::new("拖尾时长").strong());
+    ui.label(RichText::new("拖尾時間").strong());
     ui.horizontal(|ui| {
-        for (value, label) in [(60, "短"), (100, "中"), (200, "长")] {
+        for (value, label) in [(60, "短"), (100, "中"), (200, "長")] {
             if ui.selectable_label(*tail_ms == value, label).clicked() {
                 *tail_ms = value;
             }
@@ -362,11 +362,11 @@ pub(crate) fn annotation_width(
             ui.spacing_mut().item_spacing.x = 4.0;
             ui.label(
                 RichText::new(if pointer {
-                    "光标大小"
+                    "游標大小"
                 } else if laser {
-                    "光点大小"
+                    "光點大小"
                 } else {
-                    "线条粗细"
+                    "線條粗細"
                 })
                 .strong(),
             );

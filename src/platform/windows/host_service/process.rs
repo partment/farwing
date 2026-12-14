@@ -79,7 +79,7 @@ pub(crate) fn verify_image(pid: u32) -> Result<()> {
 pub(crate) fn verify_path(path: std::path::PathBuf) -> Result<()> {
     ensure!(
         image_hash(&path)? == image_hash(&std::env::current_exe()?)?,
-        "被控服务版本或身份不匹配"
+        "被控服務版本或身分不相符"
     );
     Ok(())
 }
@@ -122,7 +122,7 @@ fn privilege(name: PCWSTR) -> Result<()> {
         AdjustTokenPrivileges(token.0, false, Some(&privileges), 0, None, None)?;
         ensure!(
             GetLastError() != ERROR_NOT_ALL_ASSIGNED,
-            "被控服务缺少系统权限"
+            "被控服務缺少系統權限"
         );
     }
     Ok(())
@@ -155,7 +155,7 @@ impl Agent {
         }
     }
     fn start_role(session: u32, pipe: &str, role: &str) -> Result<Self> {
-        ensure!(session != u32::MAX, "当前没有可用的Windows会话");
+        ensure!(session != u32::MAX, "目前沒有可用的Windows工作階段");
         privilege(w!("SeTcbPrivilege"))?;
         privilege(w!("SeAssignPrimaryTokenPrivilege"))?;
         privilege(w!("SeIncreaseQuotaPrivilege"))?;
@@ -228,10 +228,10 @@ impl Agent {
         let exe = std::env::current_exe()?;
         let exe = exe
             .to_str()
-            .ok_or_else(|| anyhow::anyhow!("被控服务路径无效"))?;
+            .ok_or_else(|| anyhow::anyhow!("被控服務路徑無效"))?;
         ensure!(
             !exe.contains('"') && !pipe.contains('"'),
-            "被控服务参数无效"
+            "被控服務參數無效"
         );
         let stop = if role == "host-resident" {
             let name: Vec<u16> = format!(
@@ -317,7 +317,7 @@ impl Agent {
             return Err(error.into());
         }
         if unsafe { ResumeThread(thread.0) } == u32::MAX {
-            anyhow::bail!("无法启动输入会话进程")
+            anyhow::bail!("無法啟動輸入工作階段處理程序")
         }
         Ok(Self {
             process,

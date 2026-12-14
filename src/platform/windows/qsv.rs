@@ -15,7 +15,7 @@ use windows::{
 
 /// 只标记驱动对编码格式的明确拒绝。创建设备、忙碌和设备丢失都可以重试。
 #[derive(Debug, thiserror::Error)]
-#[error("QSV 不支持所请求的编码格式")]
+#[error("QSV 不支援所請求的編碼格式")]
 pub(super) struct UnsupportedFormat;
 fn check_format(status: v::mfxStatus, operation: &str) -> Result<()> {
     if matches!(
@@ -25,13 +25,13 @@ fn check_format(status: v::mfxStatus, operation: &str) -> Result<()> {
             | v::mfxStatus_MFX_ERR_INVALID_VIDEO_PARAM
     ) {
         return Err(anyhow::Error::new(UnsupportedFormat)
-            .context(format!("QSV {operation} 失败（{status}）")));
+            .context(format!("QSV {operation} 失敗（{status}）")));
     }
     check(status, operation)
 }
 
 fn check(status: v::mfxStatus, operation: &str) -> Result<()> {
-    ensure!(status >= 0, "QSV {operation} 失败（{status}）");
+    ensure!(status >= 0, "QSV {operation} 失敗（{status}）");
     if status > 0 {
         tracing::debug!(status, operation, "QSV adjusted driver parameters");
     }
@@ -75,13 +75,13 @@ impl Session {
             let _ = multithread.SetMultithreadProtected(true);
             ensure!(
                 multithread.GetMultithreadProtected().as_bool(),
-                "QSV D3D11多线程保护未生效"
+                "QSV D3D11多執行緒保護未生效"
             );
             let mut result = Self {
                 loader: v::MFXLoad(),
                 session: ptr::null_mut(),
             };
-            ensure!(!result.loader.is_null(), "无法创建oneVPL调度器");
+            ensure!(!result.loader.is_null(), "無法建立oneVPL排程器");
             let dxgi: IDXGIDevice = device.cast()?;
             let mut luid = dxgi.GetAdapter()?.GetDesc()?.AdapterLuid;
             for (name, kind, data) in [
@@ -104,7 +104,7 @@ impl Session {
                 ),
             ] {
                 let config = v::MFXCreateConfig(result.loader);
-                ensure!(!config.is_null(), "无法创建QSV过滤条件");
+                ensure!(!config.is_null(), "無法建立QSV過濾條件");
                 check(
                     v::MFXSetConfigFilterProperty(
                         config,
@@ -122,7 +122,7 @@ impl Session {
                 v::MFXCreateSession(result.loader, 0, &mut result.session),
                 "CreateSession",
             )?;
-            ensure!(!result.session.is_null(), "oneVPL未返回编码会话");
+            ensure!(!result.session.is_null(), "oneVPL未返回編碼工作階段");
             let status = v::MFXVideoCORE_SetHandle(result.session, 3, device.as_raw());
             if status < 0 {
                 // Do not swallow -16 or give the allocator a different device.
@@ -241,7 +241,7 @@ impl Clone for Extensions {
 }
 
 #[derive(Debug, thiserror::Error)]
-#[error("QSV编码阶段失败：{0:#}")]
+#[error("QSV編碼階段失敗：{0:#}")]
 struct EncodeFailure(anyhow::Error);
 
 #[derive(Debug, PartialEq, Eq)]
@@ -290,7 +290,7 @@ impl Encoder {
     pub fn configure(&mut self, rate: Rate) -> Result<bool> {
         self.active
             .as_mut()
-            .context("QSV编码器已释放")?
+            .context("QSV編碼器已釋放")?
             .configure(rate)
     }
     pub fn reconfigure_stream(
@@ -301,7 +301,7 @@ impl Encoder {
         rate: Rate,
         color: super::format::Color,
     ) -> Result<bool> {
-        let active = self.active.as_mut().context("QSV编码器已释放")?;
+        let active = self.active.as_mut().context("QSV編碼器已釋放")?;
         if device != &self.device || !active.initialized || active.surface.Data.Locked != 0 {
             return Ok(false);
         }
@@ -328,7 +328,7 @@ impl Encoder {
         let close_ms = closing.elapsed().as_secs_f64() * 1000.;
         // The session and callback addresses stay valid while native surfaces
         // are freed. Never recycle a session after failed encoding/driver loss.
-        let mut resources = active.resources.take().context("QSV会话已关闭")?;
+        let mut resources = active.resources.take().context("QSV工作階段已關閉")?;
         resources
             .allocator
             .prepare_reinitialize(conversion.bind_flags())?;
@@ -366,9 +366,9 @@ impl Encoder {
     ) -> Result<Vec<Encoded>> {
         ensure!(
             !cancel.load(std::sync::atomic::Ordering::Acquire),
-            "编码已取消"
+            "編碼已取消"
         );
-        let active = self.active.as_mut().context("QSV编码器已释放")?;
+        let active = self.active.as_mut().context("QSV編碼器已釋放")?;
         let compute = active.conversion.is_compute();
         let result = active.encode(texture, timestamp, keyframe, cancel);
         match result {
@@ -400,7 +400,7 @@ impl Encoder {
                     )
                 })()
                 .map_err(|error: anyhow::Error| {
-                    super::encoder::SwitchCandidate(format!("QSV像素重建失败：{error:#}"))
+                    super::encoder::SwitchCandidate(format!("QSV像素重建失敗：{error:#}"))
                 })?;
                 self.active = Some(replacement);
                 self.active
@@ -581,7 +581,7 @@ impl Active {
         let started = std::time::Instant::now();
         ensure!(
             format.valid() && size.0 > 0 && size.1 > 0 && size.0 <= 16384 && size.1 <= 16384,
-            "QSV输入格式无效"
+            "QSV輸入格式無效"
         );
         unsafe {
             let reused_session = reuse.is_some();
@@ -674,7 +674,7 @@ impl Active {
                 v::MFXVideoENCODE_QueryIOSurf(session.session, &mut params, &mut request),
                 "QueryIOSurf",
             )?;
-            ensure!(request.NumFrameSuggested > 0, "QSV未返回输入纹理要求");
+            ensure!(request.NumFrameSuggested > 0, "QSV未返回輸入紋理要求");
             let mut surface = Box::<v::mfxFrameSurface1>::default();
             surface.Info = params.__bindgen_anon_1.mfx.FrameInfo;
             surface.Data.MemId = resources.allocator.register(conversion.output.clone());
@@ -757,7 +757,7 @@ impl Active {
                 v::MFXEnumImplementations(loader, 0, 1, &mut description),
                 "EnumImplementations",
             )?;
-            ensure!(!description.is_null(), "QSV能力描述为空");
+            ensure!(!description.is_null(), "QSV能力描述為空");
             let result = (|| -> Result<(u32, u32)> {
                 let description = &*description.cast::<v::mfxImplDescription>();
                 let mut maximum = (0, 0);
@@ -782,7 +782,7 @@ impl Active {
                 }
                 ensure!(
                     maximum.0 > 0 && maximum.1 > 0 && maximum.0 <= 16384 && maximum.1 <= 16384,
-                    "QSV没有有效格式上限"
+                    "QSV沒有有效格式上限"
                 );
                 Ok(maximum)
             })();
@@ -791,7 +791,7 @@ impl Active {
         }
     }
     pub fn configure(&mut self, rate: Rate) -> Result<bool> {
-        ensure!(self.resources.is_some(), "QSV编码会话已关闭");
+        ensure!(self.resources.is_some(), "QSV編碼工作階段已關閉");
         let Some(update) = self.frame_rate.decide(rate) else {
             return Ok(false);
         };
@@ -805,7 +805,7 @@ impl Active {
             let status = v::MFXVideoENCODE_Reset(self.raw(), &mut params);
             if status != 0 && status != 5 {
                 if update.control_changed {
-                    anyhow::bail!("QSV Reset 失败（{status}）");
+                    anyhow::bail!("QSV Reset 失敗（{status}）");
                 }
                 tracing::warn!(
                     status,
@@ -844,11 +844,11 @@ impl Active {
         keyframe: bool,
         cancel: &std::sync::atomic::AtomicBool,
     ) -> Result<Vec<Encoded>> {
-        ensure!(self.resources.is_some(), "QSV编码会话已关闭");
+        ensure!(self.resources.is_some(), "QSV編碼工作階段已關閉");
         for attempt in 0..50 {
             ensure!(
                 !cancel.load(std::sync::atomic::Ordering::Acquire),
-                "编码已取消"
+                "編碼已取消"
             );
             if self.surface.Data.Locked == 0 {
                 break;
@@ -892,7 +892,7 @@ impl Active {
             for attempt in 0..50 {
                 ensure!(
                     !cancel.load(std::sync::atomic::Ordering::Acquire),
-                    "编码已取消"
+                    "編碼已取消"
                 );
                 stream.Data = self.buffer.as_mut_ptr();
                 stream.MaxLength = self.buffer.len() as u32;
@@ -911,7 +911,7 @@ impl Active {
                         break;
                     }
                     SubmitAction::Grow => {
-                        ensure!(self.buffer.len() < 64 * 1024 * 1024, "QSV码流超过64MiB");
+                        ensure!(self.buffer.len() < 64 * 1024 * 1024, "QSV位元流超過64MiB");
                         self.buffer
                             .resize((self.buffer.len() * 2).min(64 * 1024 * 1024), 0);
                         continue;
@@ -923,12 +923,12 @@ impl Active {
                     SubmitAction::Failed => {}
                 }
                 return Err(super::encoder::SwitchCandidate(format!(
-                    "QSV EncodeFrameAsync失败或无同步点（{status}）"
+                    "QSV EncodeFrameAsync失敗或無同步點（{status}）"
                 ))
                 .into());
             }
             if !accepted {
-                return Err(super::encoder::SwitchCandidate("QSV提交重试耗尽".into()).into());
+                return Err(super::encoder::SwitchCandidate("QSV提交再試一次耗盡".into()).into());
             }
             // Preserve the existing total timeout, but observe cancellation
             // between bounded waits. The stack bitstream stays alive until
@@ -966,8 +966,8 @@ impl Active {
         let start = stream.DataOffset as usize;
         let end = start
             .checked_add(stream.DataLength as usize)
-            .context("QSV码流长度溢出")?;
-        ensure!(end <= self.buffer.len() && start < end, "QSV返回无效码流");
+            .context("QSV位元流長度溢出")?;
+        ensure!(end <= self.buffer.len() && start < end, "QSV返回無效位元流");
         let output_time = self
             .timestamps
             .iter()
@@ -992,7 +992,7 @@ unsafe fn slice<'a, T>(data: *const T, count: u16) -> Result<&'a [T]> {
     unsafe {
         ensure!(
             count <= 1024 && (count == 0 || !data.is_null()),
-            "QSV能力数组无效"
+            "QSV能力數組無效"
         );
         Ok(if count == 0 {
             &[]
@@ -1020,7 +1020,7 @@ fn output_capacity(size: (u32, u32), format: Format, params: &v::mfxVideoParam) 
             * usize::from(mfx.BRCParamMultiplier).max(1)
             * 1000
     };
-    ensure!(driver <= LIMIT, "QSV驱动要求的码流缓冲超过64MiB");
+    ensure!(driver <= LIMIT, "QSV驅動程式要求的位元流緩衝超過64MiB");
     Ok((raw + 64 * 1024).min(LIMIT).max(driver).max(1024 * 1024))
 }
 fn report_rate(stage: &str, params: &v::mfxVideoParam, extensions: &Extensions, requested: Rate) {

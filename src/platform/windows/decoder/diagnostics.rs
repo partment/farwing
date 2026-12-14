@@ -38,7 +38,7 @@ impl WindowsGpuVideoFrame {
                 desc.Format,
                 DXGI_FORMAT_NV12 | DXGI_FORMAT_P010 | DXGI_FORMAT_AYUV | DXGI_FORMAT_Y410
             ),
-            "不支持的读回格式"
+            "不支援的讀回格式"
         );
         ensure!(
             points.iter().all(|&(x, y)| x < self.width()
@@ -51,7 +51,7 @@ impl WindowsGpuVideoFrame {
                     .visible_y()
                     .checked_add(y)
                     .is_some_and(|y| y < desc.Height)),
-            "读回坐标超出纹理"
+            "讀回座標超出紋理"
         );
         let device: ID3D11Device = unsafe { self.texture().GetDevice()? };
         let context = unsafe { device.GetImmediateContext()? };
@@ -65,7 +65,7 @@ impl WindowsGpuVideoFrame {
         unsafe {
             device.CreateTexture2D(&desc, None, Some(&mut staging))?;
         }
-        let staging = staging.context("无法创建诊断读回纹理")?;
+        let staging = staging.context("無法建立診斷讀回紋理")?;
         let _acquired = crate::platform::surface::acquire_owned_texture_sync(self.texture(), 1000)?
             .map(Acquired);
         unsafe {
@@ -84,7 +84,7 @@ impl WindowsGpuVideoFrame {
         let deadline = Instant::now() + Duration::from_secs(2);
         let mut mapped = D3D11_MAPPED_SUBRESOURCE::default();
         loop {
-            ensure!(!cancel.load(Ordering::Acquire), "检查已取消");
+            ensure!(!cancel.load(Ordering::Acquire), "檢查已取消");
             match unsafe {
                 context.Map(
                     &staging,
@@ -96,7 +96,7 @@ impl WindowsGpuVideoFrame {
             } {
                 Ok(()) => break,
                 Err(e) if e.code() == DXGI_ERROR_WAS_STILL_DRAWING => {
-                    ensure!(Instant::now() < deadline, "GPU像素读回超时");
+                    ensure!(Instant::now() < deadline, "GPU像素讀回逾時");
                     std::thread::sleep(Duration::from_millis(1));
                 }
                 Err(e) => return Err(e.into()),
@@ -110,7 +110,7 @@ impl WindowsGpuVideoFrame {
         };
         ensure!(
             !mapped.pData.is_null() && u64::from(mapped.RowPitch) >= u64::from(desc.Width) * bytes,
-            "无效GPU行跨度"
+            "無效GPU行跨度"
         );
         let pitch = mapped.RowPitch as usize;
         let base = mapped.pData.cast::<u8>();

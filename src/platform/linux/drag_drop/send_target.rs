@@ -132,7 +132,7 @@ impl SendTarget {
             error => {
                 target.shared.stop.store(true, Ordering::Release);
                 target.watcher.take();
-                anyhow::bail!("文件发送浮窗初始化失败: {error:?}")
+                anyhow::bail!("檔案傳送浮動視窗初始化失敗: {error:?}")
             }
         }
         let window = target.shared.clone();
@@ -141,7 +141,7 @@ impl SendTarget {
             key: format!("file-send-target:{}", uuid::Uuid::new_v4().simple()),
             config: crate::ui::WindowConfig {
                 viewport: egui::ViewportBuilder::default()
-                    .with_title("OpenUUYC · 发送到主控")
+                    .with_title("OpenUUYC · 傳送到主控")
                     .with_inner_size([theme::FILE_SEND_WIDTH, theme::FILE_SEND_HEIGHT])
                     .with_resizable(false)
                     .with_visible(false)
@@ -198,9 +198,9 @@ impl Drop for SendTarget {
 /// while the button is down. Drags this process runs itself are not offers.
 fn watch(shared: &Shared, ready: &mpsc::SyncSender<Result<(), String>>) -> Result<()> {
     if std::env::var("XDG_SESSION_TYPE").is_ok_and(|kind| kind == "wayland") {
-        anyhow::bail!("Wayland 桌面暂不支持文件发送浮窗");
+        anyhow::bail!("Wayland 桌面暫時不支援檔案傳送浮動視窗");
     }
-    let (connection, screen) = x11rb::connect(None).context("连接 X11 显示失败")?;
+    let (connection, screen) = x11rb::connect(None).context("連線 X11 顯示失敗")?;
     let root = connection.setup().roots[screen].root;
     connection.xfixes_query_version(5, 0)?.reply()?;
     let selection = connection
@@ -344,20 +344,20 @@ impl crate::ui::App for Window {
             egui::StrokeKind::Inside,
         );
         let title = if hovered {
-            "松开加入待发送队列".to_owned()
+            "鬆開加入待傳送佇列".to_owned()
         } else if pending {
-            "正在处理…".to_owned()
+            "正在處理…".to_owned()
         } else if let Some(status) = &model.status {
             status.clone()
         } else if !model.items.is_empty() {
-            format!("待发送 · {} 项", model.items.len())
+            format!("待傳送 · {} 項", model.items.len())
         } else {
-            "拖入文件或文件夹".to_owned()
+            "拖入檔案或資料夾".to_owned()
         };
         let caption = if model.items.len() > rows {
-            "可滚动查看 · 点击发送后开始传输"
+            "可捲動查看 · 按一下傳送後開始傳輸"
         } else {
-            "可继续拖入 · 点击发送后开始传输"
+            "可繼續拖入 · 按一下傳送後開始傳輸"
         };
         // Only the header moves the window; rows and buttons keep their input.
         let header = egui::Rect::from_min_size(rect.min, egui::vec2(rect.width(), 64.));
@@ -447,14 +447,14 @@ impl crate::ui::App for Window {
             egui::vec2(half, 28.),
         );
         if ui
-            .put(clear, egui::Button::new("清空队列"))
-            .on_disabled_hover_text("正在处理…")
+            .put(clear, egui::Button::new("清空佇列"))
+            .on_disabled_hover_text("正在處理…")
             .clicked()
             && enabled
         {
             action = Some(ActionKind::Clear);
         }
-        let label = format!("发送 ({})", model.items.len());
+        let label = format!("傳送 ({})", model.items.len());
         if ui
             .add_enabled_ui(model.can_send && enabled, |ui| {
                 ui.put(send, crate::ui::controls::primary(&label))

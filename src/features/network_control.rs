@@ -84,11 +84,11 @@ impl NetworkControl {
             state.notice_until = None;
         }
         state.view.unavailable_reason = if !state.connected {
-            Some("媒体通道连接后可切换")
+            Some("媒體通道連線後可切換")
         } else if state.forced {
-            Some("本次连接要求使用中转")
+            Some("這次連線要求使用轉送")
         } else if !state.has_turns && !state.view.relay_enabled {
-            Some("本次会话未提供高速中转线路")
+            Some("這次工作階段未提供高速轉送連線路徑")
         } else {
             None
         };
@@ -110,26 +110,26 @@ impl NetworkControl {
         {
             anyhow::ensure!(
                 table.allows("relay_connection", None),
-                "当前账号权益不支持手动切换中转"
+                "目前帳號會員權益不支援手動切換轉送"
             );
         }
         if state.view.pending {
-            bail!("正在切换线路");
+            bail!("正在切換連線路徑");
         }
         if !state.connected {
-            bail!("媒体通道尚未连接");
+            bail!("媒體通道尚未連線");
         }
         if state.forced && !relay {
-            bail!("本次连接要求使用中转");
+            bail!("這次連線要求使用轉送");
         }
         if relay && !state.has_turns {
-            bail!("本次会话未提供高速中转线路");
+            bail!("這次工作階段未提供高速轉送連線路徑");
         }
         if state
             .last_request
             .is_some_and(|at| at.elapsed() < Duration::from_secs(5))
         {
-            bail!("切换过于频繁，请稍后再试");
+            bail!("切換過於頻繁，請稍後再試");
         }
         state.last_request = Some(Instant::now());
         state.view.pending = true;
@@ -155,7 +155,7 @@ impl NetworkControl {
         state.view.pending = relay;
         state.waiting_since = relay.then(Instant::now);
         if !relay {
-            state.view.notice = Some("已恢复自动选路");
+            state.view.notice = Some("已恢復自動選路");
             state.notice_until = Some(Instant::now() + Duration::from_secs(3));
         }
     }
@@ -168,12 +168,12 @@ impl NetworkControl {
         if relay {
             state.view.pending = false;
             state.waiting_since = None;
-            state.view.notice = Some("已切换到中转");
+            state.view.notice = Some("已切換到轉送");
             state.view.error = None;
             state.notice_until = Some(Instant::now() + Duration::from_secs(3));
         } else if state.view.pending && start.elapsed() >= Duration::from_secs(3) {
             state.view.pending = false;
-            state.view.error = Some("尚未切换到中转，当前线路仍在使用".into());
+            state.view.error = Some("尚未切換到轉送，目前連線路徑仍在使用".into());
         }
     }
 

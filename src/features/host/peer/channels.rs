@@ -380,7 +380,7 @@ pub(super) async fn send_setting_response(target: &ReportTarget, bytes: Vec<u8>)
         .text
         .as_ref()
         .and_then(std::sync::Weak::upgrade)
-        .ok_or_else(|| anyhow::anyhow!("画面设置回执通道尚未就绪"))?;
+        .ok_or_else(|| anyhow::anyhow!("畫面設定確認回覆通道尚未準備好"))?;
     // Do not cancel a reliable SCTP message midway through fragment enqueue.
     Ok(channel.send_text_bytes(&Bytes::from(bytes)).await?)
 }

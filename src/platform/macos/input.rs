@@ -103,7 +103,7 @@ fn delivered(ok: bool, expected: Console) -> Result<()> {
         Permission::Accessibility.status() == Status::Allowed,
         "請在「隱私權與安全性 → 輔助使用」允許 OpenUUYC 操作 Mac"
     );
-    bail!("macOS 無法建立鍵鼠事件")
+    bail!("macOS 無法建立鍵盤與滑鼠事件")
 }
 pub(crate) fn pointer() -> Result<(i32, i32)> {
     let (mut x, mut y) = (0, 0);

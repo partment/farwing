@@ -33,7 +33,7 @@ impl Watcher {
                     super::refresh();
                 }
             })
-            .context("启动快捷键设置读取线程")?;
+            .context("啟動快速鍵設定讀取執行緒")?;
         let owner = Arc::new(Owner {
             stop,
             thread: Some(thread),

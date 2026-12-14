@@ -12,13 +12,13 @@ pub(crate) fn input_rate_warning(ctx: &egui::Context, hz: u32, bounds: egui::Rec
         egui::Id::new("mouse-polling-warning"),
     ));
     let title = painter.layout(
-        format!("鼠标输入频率较高 · 约 {} Hz", hz),
+        format!("滑鼠輸入頻率較高 · 約 {} Hz", hz),
         egui::FontId::proportional(theme::BODY),
         theme::AMBER,
         width - margin * 2.0,
     );
     let body = painter.layout(
-        "高回报率可能增加 CPU 负担和远程输入延迟。可在“高级设置 → 鼠标模式”中开启发送节流。".into(),
+        "高回報率可能增加 CPU 負擔和遠端輸入延遲。可在「進階設定 → 滑鼠模式」中開啟限制回報頻率。".into(),
         egui::FontId::proportional(theme::COMPACT_TEXT),
         theme::TEXT,
         width - margin * 2.0,

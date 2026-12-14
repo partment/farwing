@@ -45,16 +45,16 @@ async fn attach_room(
         let answered = AtomicBool::new(false);
         Arc::new(move |event| {
             let (step, title, detail) = match event {
-                NegotiationEvent::OfferCreated { .. } => (6, "建立媒体通道", "正在发送本机连接信息".to_owned()),
-                NegotiationEvent::OfferSent => (6, "等待远端响应", "正在等待被控端准备画面并确认连接".to_owned()),
+                NegotiationEvent::OfferCreated { .. } => (6, "建立媒體通道", "正在傳送本機連線資訊".to_owned()),
+                NegotiationEvent::OfferSent => (6, "等待遠端回應", "正在等待被控端準備畫面並確認連線".to_owned()),
                 NegotiationEvent::LocalCandidateSent { .. } if answered.load(Ordering::Relaxed) => return,
-                NegotiationEvent::LocalCandidateSent { count } => (6, "协商连接线路", format!("已发送 {count} 条本机候选线路")),
+                NegotiationEvent::LocalCandidateSent { count } => (6, "協商連線方式", format!("已傳送 {count} 條本機候選連線路徑")),
                 NegotiationEvent::AnswerInstalled { .. } => {
                     answered.store(true, Ordering::Relaxed);
-                    (7, "连接远端", "已收到被控端响应，正在验证线路".to_owned())
+                    (7, "連線遠端", "已收到被控端回應，正在驗證連線路徑".to_owned())
                 }
-                NegotiationEvent::RemoteCandidateInstalled { count } => (7, "连接远端", format!("已收到 {count} 条远端候选线路")),
-                NegotiationEvent::Connected => (7, "媒体通道已连接", "正在准备接收远端画面".to_owned()),
+                NegotiationEvent::RemoteCandidateInstalled { count } => (7, "連線遠端", format!("已收到 {count} 條遠端候選連線路徑")),
+                NegotiationEvent::Connected => (7, "媒體通道已連線", "正在準備接收遠端畫面".to_owned()),
             };
             report(ConnectionProgress::working(step, title, detail));
         }) as Arc<dyn Fn(NegotiationEvent) + Send + Sync>
@@ -74,9 +74,9 @@ async fn attach_room(
                 public_bitrate_limit_mbps,
             },
         ))
-        .map_err(|_| anyhow!("设备房间已结束，无法再开会话"))?;
+        .map_err(|_| anyhow!("裝置房間已結束，無法再開工作階段"))?;
     cancellable(cancel, async {
-        receiver.await.context("房间会话请求中断")?
+        receiver.await.context("房間工作階段請求中斷")?
     })
     .await
 }
@@ -161,7 +161,7 @@ async fn await_media_startup<T>(
 ) -> Result<T> {
     tokio::select! {
         biased;
-        result = ended => Err(result.err().unwrap_or_else(|| anyhow!("设备连接已结束"))),
+        result = ended => Err(result.err().unwrap_or_else(|| anyhow!("裝置連線已結束"))),
         result = startup => result,
     }
 }
@@ -283,7 +283,7 @@ impl ControllerConnection {
                     .map_err(|error| {
                         if force_join {
                             error.context(
-                                "接管请求未确认成功，未自动重试；请检查设备状态后重新确认",
+                                "接管請求未確認成功，未自動再試一次。請檢查裝置狀態後重新確認",
                             )
                         } else {
                             error
@@ -350,7 +350,7 @@ impl ControllerConnection {
         let screen = snapshot
             .screens
             .first()
-            .context("被控端尚未提供显示器列表")?;
+            .context("被控端尚未提供顯示器清單")?;
         handle.set_screen_capture(screen.id, true).await?;
         handle.set_viewing_enabled(true);
         Ok(())
@@ -362,7 +362,7 @@ impl ControllerConnection {
         handle.set_video_enabled(false).await?;
         self.forwarder.start_audio();
         handle.audio().start()?;
-        self.performance_monitor().set_decoder("仅音频");
+        self.performance_monitor().set_decoder("僅音訊");
         Ok(())
     }
     /// 这条连接的 peer 是否还连着（用于自测：另一路会话关掉后本路是否还在）。
@@ -393,7 +393,7 @@ impl ControllerConnection {
             }
         })
         .await
-        .context("端口转发协议握手未完成")?;
+        .context("連接埠轉送通訊協定握手未完成")?;
         self.port_mapping_transport().wait_ready().await
     }
     pub fn stream_control_handle(&self) -> StreamControlHandle {
@@ -498,7 +498,7 @@ impl ControllerConnection {
             {
                 anyhow::ensure!(
                     table.allows("multi_channel", None),
-                    "当前账号权益不支持同时连接多台设备"
+                    "目前帳號會員權益不支援同時連線多台裝置"
                 );
             }
             crate::features::stream_control::constrain_initial(
@@ -538,10 +538,10 @@ impl ControllerConnection {
                 report_progress(
                     reporter,
                     4,
-                    "连接信令服务",
-                    "正在完成 TLS、WebSocket、Engine.IO 与 Socket.IO 房间握手",
+                    "連線信令服務",
+                    "正在完成 TLS、WebSocket、Engine.IO 與 Socket.IO 房間握手",
                 );
-                let room = room.context("缺少房间凭据")?;
+                let room = room.context("缺少房間認證資料")?;
                 let signal = SignalSession::connect_cancellable(
                     room,
                     SignalRole::Controller,
@@ -552,8 +552,8 @@ impl ControllerConnection {
                 report_progress(
                     reporter,
                     4,
-                    "信令通道已连接",
-                    "Socket.IO 房间验证完成，保活与断线重连密钥已就绪",
+                    "信令通道已連線",
+                    "Socket.IO 房間驗證完成，保持連線與斷線後重新連線金鑰已準備好",
                 );
                 let (sender, receiver) = tokio::sync::mpsc::unbounded_channel();
                 let task = tokio::spawn(signal.keep_alive_room(receiver, expiration.take()));
@@ -565,7 +565,7 @@ impl ControllerConnection {
             5,
             "控制握手",
             format!(
-                "正在探测并上报解码能力；帧率上限 {} FPS，{}",
+                "正在探測並回報解碼能力。影格率上限 {} FPS，{}",
                 profile.stream_fps,
                 profile.codec.label()
             ),
@@ -636,8 +636,8 @@ impl ControllerConnection {
         let route = peer
             .selected_route_details()
             .await
-            .unwrap_or_else(|| "安全媒体通道已连接，候选对详情尚未发布".to_owned());
-        report_progress(reporter, 8, "连接线路已选定", route);
+            .unwrap_or_else(|| "安全媒體通道已連線，候選對詳細資料尚未發布".to_owned());
+        report_progress(reporter, 8, "連線方式已選定", route);
         peer.stream_control_handle()
             .network_control()
             .connected(true);
@@ -693,16 +693,16 @@ impl ControllerConnection {
         report_progress(
             reporter,
             9,
-            "等待视频轨道",
-            "安全媒体通道已建立，正在等待远端发布桌面视频轨道",
+            "等待視訊軌道",
+            "安全媒體通道已建立，正在等待遠端發布桌面視訊軌道",
         );
         let (video, codec) = self.select_video_track().await?;
         report_progress(
             reporter,
             10,
-            "视频轨道已协商",
+            "視訊軌道已協商",
             format!(
-                "{} · RTP PT {} · SSRC {} · 轨道 {}",
+                "{} · RTP PT {} · SSRC {} · 軌道 {}",
                 match codec {
                     VideoCodec::H264 => "H.264/AVC",
                     VideoCodec::H265 => "H.265/HEVC",
@@ -734,13 +734,13 @@ impl ControllerConnection {
         report_progress(
             reporter,
             11,
-            "初始化视频解码器",
+            "初始化視訊解碼器",
             format!(
-                "正在打开 {} {} 解码路径，实际画面尺寸以收到的码流为准",
+                "正在開啟 {} {} 解碼路徑，實際畫面尺寸以收到的位元流為準",
                 if hardware_decode {
-                    "平台硬件优先"
+                    "平台硬體優先"
                 } else {
-                    "软件"
+                    "軟體"
                 },
                 match codec {
                     VideoCodec::H264 => "H.264",
@@ -767,14 +767,14 @@ impl ControllerConnection {
         report_progress(
             reporter,
             11,
-            "视频解码器已就绪",
+            "視訊解碼器已準備好",
             format!(
                 "{} · {}",
                 performance.snapshot().decoder,
                 if hardware_decode {
-                    "允许平台硬解，失败时由解码层报告实际后端"
+                    "允許平台硬體解碼，失敗時由解碼層回報實際後端"
                 } else {
-                    "已按用户设置禁用硬解优先"
+                    "已按使用者設定停用硬體解碼優先"
                 }
             ),
         );
@@ -788,8 +788,8 @@ impl ControllerConnection {
         report_progress(
             reporter,
             12,
-            "同步首个完整画面",
-            "已启动 RTP 接收，正在发送 PLI 并等待参数集、完整关键帧与首帧解码",
+            "同步首個完整畫面",
+            "已啟動 RTP 接收，正在傳送 PLI 並等待參數集、完整關鍵影格與首影格解碼",
         );
         self.peer.request_keyframe(video.ssrc).await?;
         let keyframe_ready = self
@@ -798,19 +798,19 @@ impl ControllerConnection {
             .await;
         viewer.ensure_running()?;
         if !keyframe_ready {
-            tracing::warn!("PLI 后 2 秒内未识别到完整参数集和关键帧，已继续等待后续关键帧");
+            tracing::warn!("PLI 後 2 秒內未辨識到完整參數集和關鍵影格，已繼續等待後續關鍵影格");
             report_progress(
                 reporter,
                 12,
-                "继续等待关键帧",
-                "远端尚未在 2 秒内返回完整关键帧；接收链保持运行并继续请求恢复",
+                "繼續等待關鍵影格",
+                "遠端尚未在 2 秒內返回完整關鍵影格。接收鏈保持執行並繼續請求恢復",
             );
         } else {
             report_progress(
                 reporter,
                 12,
-                "首个完整画面已到达",
-                "参数集与关键帧已通过接收门禁，播放器可以开始显示",
+                "首個完整畫面已到達",
+                "參數集與關鍵影格已通過接收門禁，播放器可以開始顯示",
             );
         }
         let summary = PlaybackSummary {
@@ -822,7 +822,7 @@ impl ControllerConnection {
             },
             payload_type: video.payload_type,
             requested_keyframe: true,
-            player: "原生窗口",
+            player: "原生視窗",
         };
 
         Ok((viewer, summary))

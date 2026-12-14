@@ -28,7 +28,7 @@ fn parse(push: &Value) -> Result<Option<Command>> {
     let data = push
         .get("data")
         .filter(|v| v.is_object())
-        .ok_or_else(|| anyhow::anyhow!("电源请求缺少对象数据"))?;
+        .ok_or_else(|| anyhow::anyhow!("電源請求缺少物件資料"))?;
     if kind == Some("device_reboot") {
         return Ok(Some(Command {
             action: Action::Reboot,
@@ -42,15 +42,15 @@ fn parse(push: &Value) -> Result<Option<Command>> {
     let need_response = match data.get("need_response") {
         Some(Value::Bool(v)) => *v,
         None => false,
-        _ => anyhow::bail!("电源回执标记无效"),
+        _ => anyhow::bail!("電源確認回覆標記無效"),
     };
     let call_id = match data.get("call_id") {
         Some(Value::String(s)) if !s.is_empty() && s.len() <= 128 => Some(s.clone()),
         None => None,
         Some(Value::String(s)) if s.is_empty() => None,
-        _ => anyhow::bail!("电源请求标识无效"),
+        _ => anyhow::bail!("電源請求識別碼無效"),
     };
-    ensure!(!need_response || call_id.is_some(), "电源请求缺少回执标识");
+    ensure!(!need_response || call_id.is_some(), "電源請求缺少確認回覆識別碼");
     Ok(Some(Command {
         action: Action::Shutdown,
         call_id,
@@ -156,7 +156,7 @@ impl Request {
         let mut s = super::lock(&self.owner.0);
         ensure!(
             s.binding == self.binding && s.epoch == self.epoch && s.busy && !s.committed,
-            "电源请求已取消"
+            "電源請求已取消"
         );
         s.committed = true;
         Ok(())
@@ -164,7 +164,7 @@ impl Request {
     pub fn execute(&self, client: &HostClient) -> Result<()> {
         ensure!(
             client.is_active() && client.host.power_permitted(),
-            "远程电源许可已撤销"
+            "遠端電源授權已撤銷"
         );
         self.claim()?;
         let result = crate::platform::system_power::execute(self.command.action);
@@ -200,7 +200,7 @@ impl Inbox {
         tokio::select! {
             request=self.receiver.recv()=>match request{Some(request)=>Event::Prepare(request),None=>std::future::pending().await},
             result=async {match &mut self.preparing{Some(task)=>task.await,None=>std::future::pending().await}}=>{
-                self.preparing=None;Event::Ready(result.map_err(|e|anyhow::anyhow!("电源准备任务中断：{e}")).and_then(|r|r))
+                self.preparing=None;Event::Ready(result.map_err(|e|anyhow::anyhow!("電源準備工作中斷：{e}")).and_then(|r|r))
             }
         }
     }
@@ -210,8 +210,8 @@ impl Inbox {
         }
         self.preparing = Some(tokio::spawn(async move {
             let ended = client.ended();
-            tokio::select! {biased; _=ended.cancelled()=>anyhow::bail!("账号已退出"),
-                result=tokio::time::timeout(Duration::from_secs(15),prepare(request,&client))=>result.map_err(|_|anyhow::anyhow!("电源准备超时，未执行"))?
+            tokio::select! {biased; _=ended.cancelled()=>anyhow::bail!("帳號已結束"),
+                result=tokio::time::timeout(Duration::from_secs(15),prepare(request,&client))=>result.map_err(|_|anyhow::anyhow!("電源準備逾時，未執行"))?
             }
         }));
     }
@@ -237,10 +237,10 @@ async fn prepare(request: Request, client: &HostClient) -> Result<Request> {
     let ready = if permitted {
         tokio::task::spawn_blocking(crate::platform::system_power::probe)
             .await
-            .map_err(|_| anyhow::anyhow!("读取关机权限失败"))
+            .map_err(|_| anyhow::anyhow!("讀取關機權限失敗"))
             .and_then(|r| r)
     } else {
-        Err(anyhow::anyhow!("本机未允许远程关机和重启"))
+        Err(anyhow::anyhow!("本機未允許遠端關機和重新啟動"))
     };
     if request.command.need_response && request.valid() && client.is_active() {
         client
@@ -258,7 +258,7 @@ async fn prepare(request: Request, client: &HostClient) -> Result<Request> {
     ready?;
     ensure!(
         request.valid() && client.is_active() && client.host.power_permitted(),
-        "远程电源许可已撤销"
+        "遠端電源授權已撤銷"
     );
     Ok(request)
 }

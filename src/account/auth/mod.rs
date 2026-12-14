@@ -20,10 +20,10 @@ pub(crate) fn enroll_resident() -> Result<()> {
     ensure_resident_owner()?;
     let identity = KeyringIdentityStore::new()?
         .load_existing()?
-        .context("尚未建立本机身份")?;
+        .context("尚未建立本機身分")?;
     let session = KeyringSessionStore::new()?
         .load()?
-        .context("请先登录账号")?;
+        .context("請先登入帳號")?;
     SecretEntry::new(SERVICE, IDENTITY_ACCOUNT)?.enroll()?;
     SecretEntry::new(SERVICE, SESSION_ACCOUNT)?.enroll()?;
     SecretEntry::new(SERVICE, generation::ACCOUNT)?.enroll()?;
@@ -41,7 +41,7 @@ fn ensure_resident_owner() -> Result<()> {
     use crate::platform::host_service::vault;
     anyhow::ensure!(
         vault::owner()? == Some(vault::sid(std::process::id())?),
-        "服务未登记到当前 Windows 用户"
+        "服務未登記到目前 Windows 使用者"
     );
     Ok(())
 }
@@ -215,7 +215,7 @@ impl NativeIdentity {
                 && self
                     .machine_guid
                     .eq_ignore_ascii_case(&hardware.machine_guid),
-            "本机身份与注册记录不一致，需要明确重新注册，未覆盖原身份或登录信息"
+            "本機身分與註冊記錄不一致，需要明確重新註冊，未覆蓋原身分或登入資訊"
         );
         Ok(WindowsDeviceInitRequest {
             name: self.name.clone().unwrap_or_else(|| hardware.name.clone()),
@@ -249,7 +249,7 @@ impl NativeIdentity {
 
     fn validate_schema(&self) -> Result<()> {
         if self.schema != IDENTITY_SCHEMA {
-            bail!("本机设备注册记录需要重新建立，未修改现有账号登录");
+            bail!("本機裝置註冊記錄需要重新增立，未修改現有帳號登入");
         }
         Uuid::parse_str(&self.client_id).context("saved client_id is not a UUID")?;
         if self.system_id.is_empty() || self.machine_guid.is_empty() {
@@ -456,7 +456,7 @@ fn session_store_lock() -> Result<std::fs::File> {
 
 fn credential_store_lock(filename: &str) -> Result<std::fs::File> {
     let base = crate::platform::paths::local_app_data()
-        .context("用户数据目录不可用，无法协调登录态存储")?;
+        .context("使用者資料夾不可用，無法協調登入狀態儲存")?;
 
     let directory = if crate::platform::host_service::vault::applies()? {
         crate::platform::host_service::vault::root()?

@@ -165,7 +165,7 @@ impl Negotiated {
         if choices.is_empty() {
             tracing::warn!(local=?local_wire.video_codec_capability,remote=?remote.video_codec_capability,
                 decoders=?decoders,intersection=?dual.frame_quality_capability,"host media capability intersection empty");
-            anyhow::bail!("没有共同的画面编码/解码能力");
+            anyhow::bail!("沒有共同的畫面編碼/解碼能力");
         }
         Ok(Self {
             choices,
@@ -377,7 +377,7 @@ impl Negotiated {
             }
         }
         let (choice, fps, row_maximum, color) =
-            selected.ok_or_else(|| anyhow::anyhow!("请求的画面格式没有共同能力"))?;
+            selected.ok_or_else(|| anyhow::anyhow!("請求的畫面格式沒有共同能力"))?;
         config.color = color;
         config.format = choice.capability.format;
         let maximum = choice.maximum_for(config.requested_maximum);

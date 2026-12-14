@@ -150,7 +150,7 @@ pub(crate) async fn receive_session(
     bytes: &[u8],
     control: bool,
 ) -> Result<Received> {
-    anyhow::ensure!(session.authorization().requested(), "被控许可已失效");
+    anyhow::ensure!(session.authorization().requested(), "被控授權已失效");
     if bytes.first() == Some(&b'{') {
         return Ok(Received::default());
     }
@@ -181,7 +181,7 @@ pub(crate) async fn receive_session(
                 19 => {
                     // 官方 sendAutoLockWhenClose：value 2 开、1 关。
                     let Some(PbSimpleActionParams::Value(value @ (1 | 2))) = &action.params else {
-                        anyhow::bail!("无效的远程结束后锁屏设置");
+                        anyhow::bail!("無效的連線結束後鎖定螢幕設定");
                     };
                     let enable = *value == 2;
                     session.set_auto_lock(enable).await?;
@@ -199,14 +199,14 @@ pub(crate) async fn receive_session(
                 };
                 anyhow::ensure!(
                     action.action == 7 || args.get("scene").is_none_or(|v| v.as_str() == Some("")),
-                    "不支持的采集重启场景"
+                    "不支援的擷取重新啟動場景"
                 );
                 let id = args
                     .get("screen_id")
                     .map(|v| {
                         v.as_i64()
                             .and_then(|id| i32::try_from(id).ok())
-                            .context("无效屏幕标识")
+                            .context("無效螢幕識別碼")
                     })
                     .transpose()?
                     .unwrap_or(-1);
@@ -260,7 +260,7 @@ pub(crate) async fn receive_session(
                     );
                     // 不能提供终端的主机先说明原因；否则答案就是本机的授权。
                     let refusal = crate::features::host::terminal::unavailable().or_else(|| {
-                        (!session.authorization().terminal_allowed()).then_some("本机未允许终端")
+                        (!session.authorization().terminal_allowed()).then_some("本機未允許終端機")
                     });
                     let allowed = refusal.is_none();
                     let resp = CheckEnvResp::result(refusal);
@@ -318,7 +318,7 @@ pub(crate) async fn receive_session(
                             .rename(owner, request.session_id, &request.new_name)
                             .map_err(|error| error.to_string())
                     } else {
-                        Err("本机未允许终端".to_owned())
+                        Err("本機未允許終端機".to_owned())
                     };
                     let (code, detail) = match &result {
                         Ok(()) => (0, String::new()),
@@ -362,7 +362,7 @@ pub(crate) async fn receive_session(
                     ));
                 }
                 Some(PbRpcRequestPayload::UserEntitlementSync(request)) => {
-                    anyhow::ensure!(header.is_some(), "权益同步缺少请求头");
+                    anyhow::ensure!(header.is_some(), "會員權益同步缺少請求頭");
                     let result = session.update_entitlements(
                         &request.entitlement_data,
                         request.current_server_time,
@@ -440,7 +440,7 @@ pub(crate) async fn receive_session(
                     let result = async {
                         anyhow::ensure!(
                             create.virtual_display_count == 1,
-                            "每次只能添加一块虚拟屏"
+                            "每次只能新增一塊虛擬螢幕"
                         );
                         let resolutions = create
                             .local_resolution
@@ -468,7 +468,7 @@ pub(crate) async fn receive_session(
                 }
                 Some(PbRpcRequestPayload::RemoveVirtualDisplay(remove)) => {
                     let result = async {
-                        let id = *remove.screen_id.first().context("缺少待删除屏幕")?;
+                        let id = *remove.screen_id.first().context("缺少待刪除螢幕")?;
                         session.remove_virtual(id).await
                     }
                     .await;
@@ -487,9 +487,9 @@ pub(crate) async fn receive_session(
                 Some(PbRpcRequestPayload::EnterSuperScreen(enter)) => {
                     let mut code = 502;
                     let result = async {
-                        anyhow::ensure!(matches!(enter.reason, 1 | 2), "无效超级屏原因");
-                        let size = enter.resolution.context("缺少超级屏尺寸")?;
-                        anyhow::ensure!(size.width > 0 && size.height > 0, "无效超级屏尺寸");
+                        anyhow::ensure!(matches!(enter.reason, 1 | 2), "無效超級螢幕原因");
+                        let size = enter.resolution.context("缺少超級螢幕尺寸")?;
+                        anyhow::ensure!(size.width > 0 && size.height > 0, "無效超級螢幕尺寸");
                         let dpi = if enter.dpi_scale <= 0 {
                             0
                         } else {
@@ -499,9 +499,9 @@ pub(crate) async fn receive_session(
                             let fps = enter
                                 .enter_fps
                                 .as_ref()
-                                .context("缺少超级屏帧率")?
+                                .context("缺少超級螢幕影格率")?
                                 .fps_count;
-                            anyhow::ensure!((1..=144).contains(&fps), "无效超级屏帧率");
+                            anyhow::ensure!((1..=144).contains(&fps), "無效超級螢幕影格率");
                         }
                         code = 501;
                         // The official controller omits manual/FPS expansion
@@ -511,7 +511,7 @@ pub(crate) async fn receive_session(
                         // and QuitSuperScreen are deliberately independent.
                         anyhow::ensure!(
                             session.authorization().display_expansion_allowed(),
-                            "本次会话不允许手动进入超级屏或通过超级屏提高帧率"
+                            "這次工作階段不允許手動進入超級螢幕或透過超級螢幕提高影格率"
                         );
                         session
                             .enter_super(size.width as u32, size.height as u32, dpi, true)
@@ -570,7 +570,7 @@ pub(crate) async fn receive_session(
                             PbRpcResponsePayload::CaptureSetting(PbCaptureSettingResponse {
                                 errors: vec![PbError {
                                     error_code: -2,
-                                    error_message: "正在更新，暂时无法修改画面设置".into(),
+                                    error_message: "正在更新，暫時無法修改畫面設定".into(),
                                     ..Default::default()
                                 }],
                             }),
@@ -763,7 +763,7 @@ async fn apply_setting(
         session
             .start_configured(info.screen, config)
             .await
-            .context("启动指定显示器采集失败")?;
+            .context("啟動指定顯示器擷取失敗")?;
         return Ok(errors);
     }
     let index = session
@@ -778,7 +778,7 @@ async fn apply_setting(
                 })
                 .flatten()
         })
-        .context("显示器尚未开始采集")?;
+        .context("顯示器尚未開始擷取")?;
     let size = if setting.resolution_type == 3 {
         Some((info.initial.width, info.initial.height))
     } else if setting.resolution_width > 0 && setting.resolution_height > 0 {
@@ -789,14 +789,14 @@ async fn apply_setting(
     } else {
         None
     };
-    anyhow::ensure!((0..=4).contains(&setting.resolution_type), "无效分辨率策略");
+    anyhow::ensure!((0..=4).contains(&setting.resolution_type), "無效解析度策略");
     anyhow::ensure!(
         (setting.resolution_width > 0) == (setting.resolution_height > 0),
-        "不完整的分辨率参数"
+        "不完整的解析度參數"
     );
     anyhow::ensure!(
         setting.screen_id != EXISTING_SESSION_TRACKS || (size.is_none() && setting.dpi_scale == 0),
-        "显示设置需要具体屏幕标识"
+        "顯示設定需要具體螢幕識別碼"
     );
     let mut proposed = info.screen.clone();
     if let Some((width, height)) = size {
@@ -853,23 +853,23 @@ async fn apply_setting(
         session
             .displays
             .resolution_choice(
-                info.screen.identity.clone().context("缺少显示目标身份")?,
+                info.screen.identity.clone().context("缺少顯示目標身分")?,
                 setting.resolution_type,
             )
             .await?;
     }
     if setting.dpi_scale != 0 {
-        let target = info.target.clone().context("缺少DPI显示目标")?;
+        let target = info.target.clone().context("缺少DPI顯示目標")?;
         let dpi = if setting.dpi_scale == -1 {
             target.dpi.as_ref().context("DPI不可用")?.recommended
         } else {
-            u32::try_from(setting.dpi_scale).context("无效DPI")?
+            u32::try_from(setting.dpi_scale).context("無效DPI")?
         };
         session.displays.set_dpi(target, dpi).await?;
     }
     session.refresh()?;
     let screen = session.info(current_id)?.screen;
-    anyhow::ensure!(session.authorization().requested(), "被控许可已失效");
+    anyhow::ensure!(session.authorization().requested(), "被控授權已失效");
     let entitlement_quality_limit = session.entitlement_quality_limit();
     let slot = &session.slots[session.active_slot(current_id).unwrap_or(index)];
     let mut config = lock(&slot.config);

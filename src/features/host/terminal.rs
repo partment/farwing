@@ -57,7 +57,7 @@ pub(crate) mod local;
 pub(crate) mod local {
     /// 这个平台能不能把会话接到本机终端里。
     pub(crate) const SUPPORTED: bool = false;
-    pub(crate) const UNSUPPORTED: &str = "本机终端接入暂只支持 Linux";
+    pub(crate) const UNSUPPORTED: &str = "本機終端機連入暫只支援 Linux";
     pub(crate) fn serve(_table: std::sync::Arc<std::sync::Mutex<super::Sessions>>) {}
     pub(crate) fn run_client(
         _session: Option<&str>,
@@ -346,17 +346,17 @@ pub(crate) struct LocalOutput {
 /// Why a session operation was refused.
 #[derive(Debug, thiserror::Error, PartialEq, Eq)]
 pub(crate) enum SessionError {
-    #[error("终端会话不存在")]
+    #[error("終端機工作階段不存在")]
     Gone,
-    #[error("终端会话名无效")]
+    #[error("終端機工作階段名無效")]
     InvalidName,
-    #[error("终端会话名已存在")]
+    #[error("終端機工作階段名已存在")]
     DuplicateName,
-    #[error("终端会话名过长")]
+    #[error("終端機工作階段名過長")]
     NameTooLong,
-    #[error("终端会话数已达上限")]
+    #[error("終端機工作階段數已達上限")]
     TooMany,
-    #[error("输入过快，这段输入未送达终端")]
+    #[error("輸入過快，這段輸入未送達終端機")]
     InputOverflow,
     /// 这台机器不能为本地用户开 shell，附带原因（平台没有本机接入，
     /// 或以 root/SYSTEM 运行）。
@@ -1235,7 +1235,7 @@ pub(crate) fn end_all() {
 pub(crate) fn unavailable() -> Option<&'static str> {
     crate::platform::terminal::unavailable().or_else(|| {
         crate::platform::host_service::resident::managed()
-            .then_some("无人值守模式以 SYSTEM 身份运行，不提供终端")
+            .then_some("無人操作模式以 SYSTEM 身分執行，不提供終端機")
     })
 }
 
@@ -1436,7 +1436,7 @@ pub(crate) fn bind(
                     frames.push((
                         handle,
                         FrameType::Error,
-                        reply_payload(1, "本机已收回对这个本机终端会话的访问", handle),
+                        reply_payload(1, "本機已收回對這個本機終端機工作階段的存取", handle),
                     ));
                     frames.push((handle, FrameType::Exit, b"{}".to_vec()));
                 }
@@ -1569,14 +1569,14 @@ async fn handle_frame(
                 outgoing.push((
                     FrameType::OpenResp,
                     frame.session,
-                    reply(1, "本机未允许终端", frame.session),
+                    reply(1, "本機未允許終端機", frame.session),
                 ));
             }
             FrameType::KillSessionReq => {
                 outgoing.push((
                     FrameType::KillSessionResp,
                     frame.session,
-                    reply(1, "本机未允许终端", frame.session),
+                    reply(1, "本機未允許終端機", frame.session),
                 ));
             }
             FrameType::ListSessionsReq => {
@@ -1720,12 +1720,12 @@ async fn handle_frame(
                     Some(true) => json!({
                         "success": false,
                         "code": 1,
-                        "message": "本机已锁屏，不支持远程解锁",
+                        "message": "本機已鎖定螢幕，不支援遠端解鎖",
                     }),
                     None => json!({
                         "success": false,
                         "code": 1,
-                        "message": "无法确认本机是否锁屏，不支持远程解锁",
+                        "message": "無法確認本機是否鎖定螢幕，不支援遠端解鎖",
                     }),
                 };
                 outgoing.push((
@@ -2579,27 +2579,27 @@ mod tests {
             .open("acct", 1, 1, shell(), None, 80, 24)
             .expect("open");
         let opened = sessions.listing("acct");
-        assert_ne!(opened, empty, "开一个 shell 列表就变了");
+        assert_ne!(opened, empty, "開一個 shell 清單就變了");
         // 敲键只动活动时间，主控的列表页用不上。
         sessions.write("acct", 1, b"\n").expect("write");
-        assert_eq!(sessions.listing("acct"), opened, "输入不算变化");
+        assert_eq!(sessions.listing("acct"), opened, "輸入不算變化");
         sessions.rename("acct", 1, "renamed").expect("rename");
         let renamed = sessions.listing("acct");
-        assert_ne!(renamed, opened, "改名算变化");
+        assert_ne!(renamed, opened, "改名算變化");
         // 别的登录的 shell、没获准看见的本机 shell 都不该透出来。
         sessions
             .open("other", 1, 2, shell(), None, 80, 24)
             .expect("other login");
         sessions.create_local(None).expect("local");
-        assert_eq!(sessions.listing("acct"), renamed, "这些主控都看不见");
+        assert_eq!(sessions.listing("acct"), renamed, "這些主控都看不見");
         // 本机接入授权只改可见性，不碰表，也得算变化。
         assert_ne!(
             sessions.listing(Owner::new("acct", true)),
             renamed,
-            "授权后本机 shell 出现"
+            "授權後本機 shell 出現"
         );
         sessions.kill("acct", 1).expect("kill").finish();
-        assert_ne!(sessions.listing("acct"), renamed, "结束一个 shell 也算变化");
+        assert_ne!(sessions.listing("acct"), renamed, "結束一個 shell 也算變化");
         sessions.kill_all().finish();
     }
 

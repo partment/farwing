@@ -1087,7 +1087,7 @@ fn decode_output(
     }
     let output::VisibleRect { width, height, .. } = visible;
     let image = Image::create_from(surface, format, coded, coded).map_err(|error| {
-        tracing::debug!(%error, "vaCreateImage 失败");
+        tracing::debug!(%error, "vaCreateImage 失敗");
         DecodeError::HardwareFailure
     })?;
     Ok(Output::Cpu(Frame {

@@ -242,7 +242,7 @@ pub(crate) fn shortcut_row(
         .interact(keys, ui.id().with((id, "binding")), Sense::click())
         .on_hover_cursor(egui::CursorIcon::PointingHand);
     response.widget_info(|| {
-        egui::WidgetInfo::labeled(egui::WidgetType::Button, true, format!("修改{label}快捷键"))
+        egui::WidgetInfo::labeled(egui::WidgetType::Button, true, format!("修改{label}快速鍵"))
     });
     if recording || response.hovered() {
         painter.rect_filled(
@@ -261,7 +261,7 @@ pub(crate) fn shortcut_row(
         painter.text(
             keys.center() + vec2(0.0, -7.0),
             Align2::CENTER_CENTER,
-            pending.unwrap_or("请按快捷键"),
+            pending.unwrap_or("請按快速鍵"),
             FontId::proportional(theme::SMALL),
             TEXT,
         );
@@ -269,7 +269,7 @@ pub(crate) fn shortcut_row(
             keys.center() + vec2(0.0, 9.0),
             Align2::CENTER_CENTER,
             if pending.is_some() {
-                "松开按键完成 · Esc 取消"
+                "鬆開按鍵完成 · Esc 取消"
             } else {
                 "Esc 取消"
             },
@@ -309,7 +309,7 @@ pub(crate) fn shortcut_row(
         painter.text(
             keys.center(),
             Align2::CENTER_CENTER,
-            "未绑定",
+            "未設定",
             FontId::proportional(theme::SMALL),
             MUTED,
         );
@@ -317,7 +317,7 @@ pub(crate) fn shortcut_row(
     let clear_response = ui
         .scope_builder(egui::UiBuilder::new().max_rect(clear), |ui| {
             ui.add_enabled_ui(binding.is_some(), |ui| {
-                close_button(ui, "解绑快捷键", COMPACT_HEIGHT)
+                close_button(ui, "解除綁定快速鍵", COMPACT_HEIGHT)
             })
             .inner
         })
@@ -334,9 +334,9 @@ pub(crate) fn shortcut_row(
         ShortcutRowAction::None
     };
     response.on_hover_text(if recording {
-        "按 Esc 取消录入"
+        "按 Esc 取消錄入"
     } else {
-        binding.unwrap_or("点击设置快捷键")
+        binding.unwrap_or("按一下設定快速鍵")
     });
     ui.advance_cursor_after_rect(rect);
     action
@@ -399,7 +399,7 @@ pub fn connection_details_header(ui: &mut egui::Ui, elapsed: &str) -> bool {
     ui.painter().text(
         rect.left_center() + vec2(12.0, 0.0),
         egui::Align2::LEFT_CENTER,
-        "连接详情",
+        "連線詳細資料",
         egui::FontId::proportional(theme::COMPACT_TEXT),
         TEXT,
     );
@@ -412,7 +412,7 @@ pub fn connection_details_header(ui: &mut egui::Ui, elapsed: &str) -> bool {
     );
     let close_rect =
         egui::Rect::from_min_max(egui::pos2(rect.right() - 94.0, rect.top()), rect.max);
-    ui.put(close_rect, quiet_button("收起详情")).clicked()
+    ui.put(close_rect, quiet_button("收合詳細資料")).clicked()
 }
 
 pub fn connection_stage_row(
@@ -557,7 +557,7 @@ pub fn viewer_device_button(ui: &mut egui::Ui, label: &str) -> egui::Response {
         ],
         Stroke::new(1.0, MUTED),
     ));
-    response.on_hover_text("切换在线设备")
+    response.on_hover_text("切換上線裝置")
 }
 
 pub fn viewer_caption_separator(ui: &egui::Ui, center: egui::Pos2) {
@@ -575,7 +575,7 @@ pub fn device_menu_header(ui: &mut egui::Ui, busy: bool) -> bool {
     ui.painter().text(
         rect.left_center() + vec2(10.0, 0.0),
         egui::Align2::LEFT_CENTER,
-        "切换设备",
+        "切換裝置",
         egui::FontId::proportional(theme::SMALL),
         MUTED,
     );
@@ -608,7 +608,7 @@ pub fn device_menu_header(ui: &mut egui::Ui, busy: bool) -> bool {
         vec![end + vec2(-3.0, -1.0), end, end + vec2(-1.0, 3.0)],
         stroke,
     ));
-    response.on_hover_text("刷新设备列表").clicked()
+    response.on_hover_text("重新整理裝置清單").clicked()
 }
 
 pub fn device_menu_row(
@@ -746,7 +746,7 @@ pub fn dialog_frame() -> egui::Frame {
 /// Release text is displayed locally; it never loads remote images or HTML.
 pub(crate) fn release_notes(ui: &mut egui::Ui, notes: &str) {
     if notes.trim().is_empty() {
-        ui.label(RichText::new("此版本未提供更新说明，可前往发布页查看。").color(MUTED));
+        ui.label(RichText::new("此版本未提供更新說明，可前往發布頁查看。").color(MUTED));
         return;
     }
     for line in notes.lines() {
@@ -812,9 +812,9 @@ pub(crate) fn visibility_button(ui: &mut egui::Ui, visible: &mut bool) -> egui::
             egui::WidgetType::Button,
             ui.is_enabled(),
             if *visible {
-                "隐藏验证码"
+                "隱藏驗證碼"
             } else {
-                "显示验证码"
+                "顯示驗證碼"
             },
         )
     });
@@ -890,7 +890,7 @@ pub fn back_button_ink(ui: &mut egui::Ui, label: &str, ink: Option<Color32>) -> 
         text,
         color,
     );
-    response.on_hover_text("返回上一页（Esc）")
+    response.on_hover_text("返回上一頁（Esc）")
 }
 
 pub fn paint_close(painter: &egui::Painter, rect: egui::Rect, color: Color32) {
@@ -1134,9 +1134,9 @@ pub fn screen_tab(
     if let Some(close) = close {
         closed = close.clicked();
         close.widget_info(|| {
-            egui::WidgetInfo::labeled(egui::WidgetType::Button, ui.is_enabled(), "关闭虚拟屏")
+            egui::WidgetInfo::labeled(egui::WidgetType::Button, ui.is_enabled(), "關閉虛擬螢幕")
         });
-        response = response.union(close.on_hover_text("关闭虚拟屏"));
+        response = response.union(close.on_hover_text("關閉虛擬螢幕"));
     }
     (response, closed)
 }
@@ -1161,7 +1161,7 @@ pub fn screen_add(ui: &mut egui::Ui, enabled: bool) -> egui::Response {
         ui.painter()
             .line_segment([center - vec2(0.0, 4.5), center + vec2(0.0, 4.5)], stroke);
         response.widget_info(|| {
-            egui::WidgetInfo::labeled(egui::WidgetType::Button, enabled, "添加虚拟屏")
+            egui::WidgetInfo::labeled(egui::WidgetType::Button, enabled, "新增虛擬螢幕")
         });
         response
     })
@@ -1329,9 +1329,9 @@ pub fn setting_row(
     let cancel = close_button(
         &mut actions,
         &if edited {
-            format!("撤销{label}修改")
+            format!("撤銷{label}修改")
         } else {
-            "停止等待，不会撤回已发送的修改".into()
+            "停止等待，不會撤回已傳送的修改".into()
         },
         COMPACT_HEIGHT,
     )
@@ -1347,7 +1347,7 @@ pub fn setting_row(
             egui::WidgetInfo::labeled(
                 egui::WidgetType::Button,
                 actions.is_enabled(),
-                format!("应用{label}"),
+                format!("套用{label}"),
             )
         });
         let center = response.rect.center();
@@ -1359,7 +1359,7 @@ pub fn setting_row(
             ],
             Stroke::new(1.6, ACCENT),
         );
-        response.on_hover_text(format!("应用{label}")).clicked()
+        response.on_hover_text(format!("套用{label}")).clicked()
     } else {
         actions.add_sized(
             vec2(COMPACT_HEIGHT, COMPACT_HEIGHT),

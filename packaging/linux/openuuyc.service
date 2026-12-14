@@ -11,7 +11,7 @@
 # 便携运行（没装包）时这份单元不存在，程序会按当前可执行文件在
 # ~/.config/systemd/user/ 里自己写一份同名单元，内容与这里一致。
 [Unit]
-Description=OpenUUYC 远程被控
+Description=OpenUUYC 遠端被控
 PartOf=graphical-session.target
 After=graphical-session.target xdg-desktop-portal.service
 # 程序不在时（例如已卸载，只剩这份写在 ~/.config 里的单元）跳过这次启动：

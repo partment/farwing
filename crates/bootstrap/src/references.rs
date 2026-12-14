@@ -29,7 +29,7 @@ fn value(key: &str, name: &str) -> Result<Option<String>> {
         return Ok(None);
     }
     result.ok()?;
-    ensure!(bytes <= 65536, "启动引用长度无效");
+    ensure!(bytes <= 65536, "啟動引用長度無效");
     let mut text = vec![0u16; (bytes as usize).div_ceil(2)];
     unsafe {
         RegGetValueW(
@@ -91,7 +91,7 @@ pub(super) fn live() -> Result<Vec<String>> {
         let end = buffer
             .iter()
             .position(|v| *v == 0)
-            .context("快捷方式目标无效")?;
+            .context("捷徑目標無效")?;
         values.push(String::from_utf16(&buffer[..end])?.to_ascii_lowercase());
     }
     Ok(values)

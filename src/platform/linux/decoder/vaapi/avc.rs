@@ -928,7 +928,7 @@ fn decode_output(
     let output::VisibleRect { width, height, .. } = readback.visible;
     let image = Image::create_from(surface, readback.format, readback.coded, readback.coded)
         .map_err(|error| {
-            tracing::debug!(%error, "vaCreateImage 失败");
+            tracing::debug!(%error, "vaCreateImage 失敗");
             DecodeError::HardwareFailure
         })?;
     Ok(Output::Cpu(Frame {
@@ -956,7 +956,7 @@ mod crop_tests {
             .expect("VA-API decode")
         {
             Output::Cpu(frame) => frame,
-            Output::DmaBuf(_) => panic!("这个测试要的是 CPU 那一路"),
+            Output::DmaBuf(_) => panic!("這個測試要的是 CPU 那一路"),
         };
         assert_eq!((frame.width, frame.height), (1920, 1080));
         let plane = 1920 * 1080;

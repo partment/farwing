@@ -67,19 +67,19 @@ fn is_executable(path: &std::path::Path) -> bool {
 pub(crate) fn open(args: Vec<OsString>) -> Result<()> {
     #[cfg(target_os = "linux")]
     {
-        let (program, prefix) = terminal_emulator().context("找不到可用的终端模拟器")?;
+        let (program, prefix) = terminal_emulator().context("找不到可用的終端機模擬器")?;
         let mut command = Command::new(&program);
         command.args(prefix);
         command.args(args);
         let mut child = command
             .spawn()
-            .with_context(|| format!("启动 {program} 失败"))?;
+            .with_context(|| format!("啟動 {program} 失敗"))?;
         std::thread::Builder::new()
             .name("terminal emulator".into())
             .spawn(move || {
                 let _ = child.wait();
             })
-            .context("无法等待终端模拟器退出")?;
+            .context("無法等待終端機模擬器結束")?;
         Ok(())
     }
     #[cfg(windows)]
@@ -94,7 +94,7 @@ pub(crate) fn open(args: Vec<OsString>) -> Result<()> {
         Command::new("cmd.exe")
             .raw_arg(format!("/C start \"\" cmd.exe /C \"{line}\""))
             .spawn()
-            .context("启动默认终端失败")?;
+            .context("啟動預設終端機失敗")?;
         Ok(())
     }
     #[cfg(target_os = "macos")]
@@ -111,7 +111,7 @@ pub(crate) fn open(args: Vec<OsString>) -> Result<()> {
         Command::new("osascript")
             .args(["-e", &script])
             .spawn()
-            .context("启动 Terminal.app 失败")?;
+            .context("啟動 Terminal.app 失敗")?;
         Ok(())
     }
 }

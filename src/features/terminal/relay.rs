@@ -85,8 +85,8 @@ fn prepare_directory(path: &std::path::Path) -> Result<()> {
 
 fn write_endpoint(endpoint: &Endpoint) -> Result<()> {
     use std::io::Write;
-    let path = endpoint_path().context("没有可用的运行时目录")?;
-    let directory = path.parent().context("运行时目录无效")?;
+    let path = endpoint_path().context("沒有可用的執行時資料夾")?;
+    let directory = path.parent().context("執行時資料夾無效")?;
     prepare_directory(directory)?;
     let temporary = path.with_extension("json.tmp");
     let mut options = std::fs::OpenOptions::new();
@@ -164,7 +164,7 @@ pub(crate) async fn shutdown_all() {
 async fn serve(client: std::sync::Arc<AuthenticatedClient>, stop: CancellationToken) -> Result<()> {
     let listener = TcpListener::bind(("127.0.0.1", 0))
         .await
-        .context("监听本机终端控制通道失败")?;
+        .context("監聽本機終端機控制通道失敗")?;
     let port = listener.local_addr()?.port();
     let token = uuid::Uuid::new_v4().to_string();
     let endpoint = Endpoint {
@@ -204,7 +204,7 @@ impl Resolver {
         match self {
             Self::Gui(client) => service::start_for(std::sync::Arc::clone(client), device_id).await,
             Self::Private(handle) => {
-                ensure!(handle.target == device_id, "这台设备的终端服务没有运行");
+                ensure!(handle.target == device_id, "這台裝置的終端機服務沒有執行");
                 Ok(handle.clone())
             }
         }
@@ -220,23 +220,23 @@ async fn handle_connection(stream: TcpStream, resolver: Resolver, token: String)
         limited
             .read_line(&mut line)
             .await
-            .context("读取终端控制请求失败")?;
+            .context("讀取終端機控制請求失敗")?;
     }
-    ensure!(line.ends_with('\n'), "终端控制请求过长或不完整");
+    ensure!(line.ends_with('\n'), "終端機控制請求過長或不完整");
     let request: serde_json::Value =
-        serde_json::from_str(line.trim()).context("终端控制请求不是 JSON")?;
+        serde_json::from_str(line.trim()).context("終端機控制請求不是 JSON")?;
     if request.get("token").and_then(serde_json::Value::as_str) != Some(token.as_str()) {
         let _ = write_json(
             &mut write_half,
-            &serde_json::json!({"ok": false, "message": "令牌无效"}),
+            &serde_json::json!({"ok": false, "message": "權杖無效"}),
         )
         .await;
-        bail!("终端控制令牌无效");
+        bail!("終端機控制權杖無效");
     }
     let device_id = request
         .get("device_id")
         .and_then(serde_json::Value::as_str)
-        .context("终端控制请求缺少设备")?;
+        .context("終端機控制請求缺少裝置")?;
     let handle = resolver.handle(device_id).await?;
     match request
         .get("action")
@@ -278,8 +278,8 @@ async fn handle_connection(stream: TcpStream, resolver: Resolver, token: String)
             } = attach;
             let attached = tokio::time::timeout(Duration::from_secs(45), ready)
                 .await
-                .context("等待对端打开终端超时")?
-                .context("终端服务已停止")?;
+                .context("等待遠端開啟終端機逾時")?
+                .context("終端機服務已停止")?;
             let attached = match attached {
                 Ok(attached) => attached,
                 Err(message) => {
@@ -303,7 +303,7 @@ async fn handle_connection(stream: TcpStream, resolver: Resolver, token: String)
             .await?;
             bridge(reader, write_half, input, output).await?;
         }
-        other => bail!("未知的终端控制操作：{other}"),
+        other => bail!("未知的終端機控制操作：{other}"),
     }
     Ok(())
 }
@@ -396,11 +396,11 @@ pub(crate) async fn read_frame(
 ) -> std::io::Result<(u8, Vec<u8>)> {
     let mut header = [0u8; 5];
     reader.read_exact(&mut header).await?;
-    let length = u32::from_le_bytes(header[1..].try_into().expect("四字节"));
+    let length = u32::from_le_bytes(header[1..].try_into().expect("四位元組"));
     if length > MAX_FRAME {
         return Err(std::io::Error::new(
             ErrorKind::InvalidData,
-            "终端通道帧过大",
+            "終端機通道影格過大",
         ));
     }
     let mut payload = vec![0u8; length as usize];
@@ -426,7 +426,7 @@ impl PrivateRelay {
 pub(crate) async fn start_private(handle: service::Handle) -> Result<PrivateRelay> {
     let listener = TcpListener::bind(("127.0.0.1", 0))
         .await
-        .context("监听本机终端控制通道失败")?;
+        .context("監聽本機終端機控制通道失敗")?;
     let port = listener.local_addr()?.port();
     let token = uuid::Uuid::new_v4().to_string();
     let stop = CancellationToken::new();

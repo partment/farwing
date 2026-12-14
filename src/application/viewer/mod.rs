@@ -120,7 +120,7 @@ impl ConnectionProgress {
     pub(crate) fn updating(started: Instant) -> Self {
         Self {
             state: ConnectionProgressState::Updating(started),
-            ..Self::working(1, "等待被控端更新完成", "正在等待更新完成并恢复画面")
+            ..Self::working(1, "等待被控端更新完成", "正在等待更新完成並恢復畫面")
         }
     }
 
@@ -137,7 +137,7 @@ impl ConnectionProgress {
     pub fn ready(detail: impl Into<String>) -> Self {
         Self {
             step: CONNECTION_PROGRESS_STEPS,
-            title: "连接完成".to_owned(),
+            title: "連線完成".to_owned(),
             detail: detail.into(),
             state: ConnectionProgressState::Ready,
             background: None,
@@ -147,7 +147,7 @@ impl ConnectionProgress {
     pub fn failed(detail: impl Into<String>) -> Self {
         Self {
             step: 0,
-            title: "无法建立连接".to_owned(),
+            title: "無法建立連線".to_owned(),
             detail: detail.into(),
             state: ConnectionProgressState::Failed,
             background: None,
@@ -239,7 +239,7 @@ pub(super) struct ConnectionProgressApp {
 
 impl ConnectionProgressApp {
     pub(super) fn new(alias: String, receiver: std_mpsc::Receiver<ConnectionProgress>) -> Self {
-        let current = ConnectionProgress::working(1, "准备连接", "正在读取本地会话和设备配置");
+        let current = ConnectionProgress::working(1, "準備連線", "正在讀取本機工作階段和裝置設定");
         Self {
             alias,
             receiver,
@@ -299,8 +299,8 @@ impl ConnectionProgressApp {
     fn draw_failure_actions(&mut self, ui: &mut egui::Ui, failed: bool) {
         if failed && self.retry.is_some() {
             let label = self.retry_seconds().map_or_else(
-                || "立即重试".to_owned(),
-                |seconds| format!("立即重试（{seconds} 秒）"),
+                || "立即再試一次".to_owned(),
+                |seconds| format!("立即再試一次（{seconds} 秒）"),
             );
             if ui.add(crate::ui::controls::primary(&label)).clicked() {
                 self.request_retry(RetryRequest::Retry);
@@ -310,9 +310,9 @@ impl ConnectionProgressApp {
         }
         if ui
             .add(crate::ui::controls::secondary(if failed {
-                "关闭窗口"
+                "關閉視窗"
             } else {
-                "取消连接"
+                "取消連線"
             }))
             .clicked()
         {
@@ -593,7 +593,7 @@ impl NativeViewerSession {
         // issued immediately after resume, before the worker has run again.
         idle.wait_for(|idle| *idle >= epoch)
             .await
-            .context("软件解码器未能停止")?;
+            .context("軟體解碼器未能停止")?;
         Ok(())
     }
 

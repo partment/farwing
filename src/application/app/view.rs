@@ -55,20 +55,19 @@ enum Page {
 impl Page {
     fn title(self) -> &'static str {
         match self {
-            Self::Mine => "我的设备",
-            Self::Assist => "远程协助",
-            Self::Favorites => "收藏设备",
-            Self::Management => "全部设备",
-            Self::DeviceDetails => "设备详情",
-            Self::Settings if cfg!(target_os = "macos") => "連線設定",
-            Self::Settings => "连接设置",
-            Self::Diagnostics => "本机诊断",
-            Self::Shortcuts => "快捷键设置",
+            Self::Mine => "我的裝置",
+            Self::Assist => "遠端協助",
+            Self::Favorites => "常用裝置",
+            Self::Management => "全部裝置",
+            Self::DeviceDetails => "裝置詳細資料",
+            Self::Settings => "連線設定",
+            Self::Diagnostics => "本機診斷",
+            Self::Shortcuts => "快速鍵設定",
             Self::Notifications => "通知設定",
-            Self::Logs => "日志设置",
-            Self::Plugins => "插件管理",
-            Self::TerminalSessions => "终端会话",
-            Self::About => "关于",
+            Self::Logs => "記錄設定",
+            Self::Plugins => "外掛程式管理",
+            Self::TerminalSessions => "終端機工作階段",
+            Self::About => "關於",
         }
     }
 }
@@ -412,10 +411,10 @@ fn nav_item(
 
 fn presence_text(state: &PresenceState) -> (&'static str, Color32) {
     match state {
-        PresenceState::Connecting => ("本机正在上线", MUTED),
-        PresenceState::Online => ("本机在线", GREEN),
-        PresenceState::Reconnecting => ("本机正在重连", AMBER),
-        PresenceState::Offline => ("本机离线", MUTED),
+        PresenceState::Connecting => ("本機正在上線", MUTED),
+        PresenceState::Online => ("本機已上線", GREEN),
+        PresenceState::Reconnecting => ("本機正在重新連線", AMBER),
+        PresenceState::Offline => ("本機離線", MUTED),
     }
 }
 
@@ -576,8 +575,12 @@ fn login_surface(
                 Stroke::new(1.0, LINE),
             );
             for (method, center_x, heading) in [
-                (LoginMethod::Qr, card.center().x - 192.0, "扫码登录"),
-                (LoginMethod::Phone, card.center().x + 192.0, "短信登录"),
+                (
+                    LoginMethod::Qr,
+                    card.center().x - 192.0,
+                    "掃描 QR Code 登入",
+                ),
+                (LoginMethod::Phone, card.center().x + 192.0, "簡訊登入"),
             ] {
                 let column = egui::Rect::from_min_max(
                     egui::pos2(center_x - 160.0, card.top() + 104.0),
@@ -637,9 +640,9 @@ fn qr_form(
             .add_enabled(
                 enabled,
                 login_button(if texture.is_some() {
-                    "刷新二维码"
+                    "重新整理 QR Code"
                 } else {
-                    "重试登录"
+                    "重新登入"
                 })
                 .fill(BLUE)
                 .stroke(Stroke::NONE)
@@ -652,7 +655,7 @@ fn qr_form(
     }
     ui.add_space(12.0);
     let message = error.unwrap_or(if status.is_empty() {
-        "使用 UU 远程手机端扫码"
+        "使用 手機上的 UU 遠端掃描 QR Code"
     } else {
         status
     });
@@ -757,9 +760,9 @@ impl DeviceCenterApp {
                         ui.add(egui::Spinner::new().size(14.0));
                         ui.label(
                             RichText::new(if mounted.is_some() {
-                                "正在结束挂载…"
+                                "正在結束掛載…"
                             } else {
-                                "正在挂载远端文件…"
+                                "正在掛載遠端檔案…"
                             })
                             .size(theme::SMALL)
                             .color(MUTED),
@@ -767,7 +770,7 @@ impl DeviceCenterApp {
                         return;
                     }
                     let Some(path) = mounted else { return };
-                    ui.label(RichText::new("远端文件已挂载").strong().size(theme::SMALL));
+                    ui.label(RichText::new("遠端檔案已掛載").strong().size(theme::SMALL));
                     ui.add_space(8.0);
                     let shown = path.display().to_string();
                     ui.add(
@@ -805,12 +808,12 @@ impl DeviceCenterApp {
                             .collect::<Vec<_>>()
                             .join("、");
                         let suffix = if uploads.len() > 2 {
-                            format!(" 等 {} 个文件", uploads.len())
+                            format!(" 等 {} 個檔案", uploads.len())
                         } else {
                             String::new()
                         };
                         ui.label(
-                            RichText::new(format!("正在传回被控端：{shown}{suffix}"))
+                            RichText::new(format!("正在傳回被控端：{shown}{suffix}"))
                                 .size(theme::SMALL)
                                 .color(theme::AMBER),
                         );
@@ -819,14 +822,14 @@ impl DeviceCenterApp {
                     } else if let Some(error) = upload_error {
                         ui.add_space(12.0);
                         ui.label(
-                            RichText::new(format!("上次传回被控端失败：{error}"))
+                            RichText::new(format!("上次傳回被控端失敗：{error}"))
                                 .size(theme::SMALL)
                                 .color(theme::RED),
                         );
                     }
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         // 非模态：不弹确认框，点了直接卸载。
-                        if ui.add(crate::ui::controls::secondary("结束")).clicked() {
+                        if ui.add(crate::ui::controls::secondary("結束")).clicked() {
                             self.unmount_file_transfer_fuse();
                         }
                     });
@@ -916,7 +919,7 @@ impl DeviceCenterApp {
         if nav_item(
             ui,
             Icon::Monitor,
-            "我的设备",
+            "我的裝置",
             Some(count),
             self.center_ui.page == Page::Mine
                 || (self.center_ui.page == Page::DeviceDetails
@@ -927,7 +930,7 @@ impl DeviceCenterApp {
         if nav_item(
             ui,
             Icon::Monitor,
-            "全部设备",
+            "全部裝置",
             self.catalog.as_ref().map(|c| c.groups.entries().count()),
             self.center_ui.page == Page::Management
                 || (self.center_ui.page == Page::DeviceDetails
@@ -937,22 +940,22 @@ impl DeviceCenterApp {
         }
         let terminals = crate::features::host::terminal::running();
         ui.add_space(14.0);
-        ui.label(RichText::new("本机被控").small().color(MUTED));
+        ui.label(RichText::new("遠端存取").small().color(MUTED));
         if nav_item(
             ui,
             Icon::Terminal,
-            "终端会话",
+            "終端機工作階段",
             (terminals > 0).then_some(terminals),
             self.center_ui.page == Page::TerminalSessions,
         ) {
             self.center_ui.page = Page::TerminalSessions;
         }
         ui.add_space(14.0);
-        ui.label(RichText::new("远程协助").small().color(MUTED));
+        ui.label(RichText::new("遠端協助").small().color(MUTED));
         if nav_item(
             ui,
             Icon::Assist,
-            "开始协助",
+            "提供協助",
             None,
             self.center_ui.page == Page::Assist,
         ) {
@@ -962,7 +965,7 @@ impl DeviceCenterApp {
         if nav_item(
             ui,
             Icon::Star,
-            "收藏设备",
+            "常用裝置",
             self.assist.lists.as_ref().map(|l| l.favorites.len()),
             self.center_ui.page == Page::Favorites,
         ) {
@@ -1002,7 +1005,7 @@ impl DeviceCenterApp {
         if nav_item(
             ui,
             Icon::Plugins,
-            "插件管理",
+            "外掛程式管理",
             None,
             self.center_ui.page == Page::Plugins,
         ) {
@@ -1011,7 +1014,7 @@ impl DeviceCenterApp {
         if nav_item(
             ui,
             Icon::Logs,
-            "日志设置",
+            "記錄設定",
             None,
             self.center_ui.page == Page::Logs,
         ) {
@@ -1020,7 +1023,7 @@ impl DeviceCenterApp {
         if nav_item(
             ui,
             Icon::Diagnostics,
-            "本机诊断",
+            "本機診斷",
             None,
             self.center_ui.page == Page::Diagnostics,
         ) {
@@ -1029,7 +1032,7 @@ impl DeviceCenterApp {
         if nav_item(
             ui,
             Icon::Info,
-            "关于",
+            "關於",
             None,
             self.center_ui.page == Page::About,
         ) {
@@ -1046,9 +1049,9 @@ impl DeviceCenterApp {
             .hline(left..=right, bounds.top(), Stroke::new(1.0, LINE));
 
         let account = if self.logout_pending {
-            "正在退出账号…"
+            "正在登出…"
         } else if self.account_name.trim().is_empty() {
-            "已登录"
+            "已登入"
         } else {
             &self.account_name
         };
@@ -1090,10 +1093,9 @@ impl DeviceCenterApp {
             let response = ui
                 .interact(exit, ui.id().with("account-logout"), Sense::click())
                 .on_hover_cursor(egui::CursorIcon::PointingHand)
-                .on_hover_text("退出账号");
-            response.widget_info(|| {
-                egui::WidgetInfo::labeled(egui::WidgetType::Button, true, "退出账号")
-            });
+                .on_hover_text("登出");
+            response
+                .widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, "登出"));
             if response.hovered() {
                 ui.painter().rect_filled(exit, 5.0, SURFACE);
             }
@@ -1109,7 +1111,7 @@ impl DeviceCenterApp {
         }
 
         let (presence, color) = if self.host.as_ref().is_some_and(|h| h.status().connected) {
-            ("正在被控", GREEN)
+            ("正在接受遠端控制", GREEN)
         } else {
             presence_text(&self.presence)
         };
@@ -1137,16 +1139,16 @@ impl DeviceCenterApp {
         let current = format!("v{}", env!("CARGO_PKG_VERSION"));
         let (label, color, mut hint, destination) = match &self.updates.state {
             State::Checking => (
-                "检查中…".into(),
+                "檢查中…".into(),
                 MUTED,
-                format!("当前版本 {current}，正在检查更新…"),
+                format!("目前版本 {current}，正在檢查更新…"),
                 None,
             ),
             State::Current => (
                 current.clone(),
                 MUTED,
                 format!(
-                    "当前版本 {current}，已是最新{}，点击重新检查",
+                    "目前版本 {current}，已是最新{}，按一下重新檢查",
                     self.updates.release_label()
                 ),
                 None,
@@ -1155,7 +1157,7 @@ impl DeviceCenterApp {
                 current.clone(),
                 MUTED,
                 format!(
-                    "当前版本 {current} 高于 GitHub 最新{}，点击重新检查",
+                    "目前版本 {current} 高於 GitHub 最新{}，按一下重新檢查",
                     self.updates.release_label()
                 ),
                 None,
@@ -1164,7 +1166,7 @@ impl DeviceCenterApp {
                 current.clone(),
                 MUTED,
                 format!(
-                    "当前版本 {current}，暂无公开{}，点击重新检查",
+                    "目前版本 {current}，目前沒有公開{}，按一下重新檢查",
                     self.updates.release_label()
                 ),
                 None,
@@ -1172,13 +1174,13 @@ impl DeviceCenterApp {
             State::Disabled => (
                 current.clone(),
                 MUTED,
-                format!("当前版本 {current}\n本分支不检查上游的发布"),
+                format!("目前版本 {current}\n本分支不檢查上游的發布"),
                 None,
             ),
             State::Failed(error) => (
                 format!("{current} !"),
                 AMBER,
-                format!("当前版本 {current}\n检查更新失败：{error}\n点击重试"),
+                format!("目前版本 {current}\n檢查更新失敗：{error}\n按一下再試一次"),
                 None,
             ),
             State::Available {
@@ -1196,9 +1198,9 @@ impl DeviceCenterApp {
                     },
                     BLUE,
                     format!(
-                        "发现{} v{version}（当前 {current}）\n点击查看更新内容",
+                        "發現{} v{version}（目前 {current}）\n按一下查看更新內容",
                         if *prerelease {
-                            "测试版"
+                            "測試版"
                         } else {
                             "新版本"
                         }
@@ -1211,7 +1213,7 @@ impl DeviceCenterApp {
         let wait = self.updates.retry_wait();
         let enabled = !checking && (destination.is_some() || wait == 0);
         if !checking && destination.is_none() && wait > 0 {
-            hint.push_str(&format!("\n{wait} 秒后可重新检查"));
+            hint.push_str(&format!("\n{wait} 秒後可重新檢查"));
         }
         let mut job = egui::text::LayoutJob::simple_singleline(
             label,
@@ -1242,7 +1244,7 @@ impl DeviceCenterApp {
             )
             .on_hover_text(hint);
         response.widget_info(|| {
-            egui::WidgetInfo::labeled(egui::WidgetType::Button, enabled, "检查更新")
+            egui::WidgetInfo::labeled(egui::WidgetType::Button, enabled, "檢查更新")
         });
         let response = if enabled {
             response.on_hover_cursor(egui::CursorIcon::PointingHand)
@@ -1274,8 +1276,8 @@ impl DeviceCenterApp {
         crate::ui::controls::progress_notice(
             ui.ctx(),
             "device-operation-progress",
-            "设备操作",
-            self.mutation_pending.then_some("正在处理设备操作…"),
+            "裝置操作",
+            self.mutation_pending.then_some("正在處理…"),
         );
         if self.status.kind.is_alert() {
             let icon = match self.status.kind {
@@ -1298,7 +1300,7 @@ impl DeviceCenterApp {
         if self.viewers.active.len() > 1 {
             let mut close = None;
             ui.menu_button(
-                format!("观看窗口（{}）", self.viewers.active.len()),
+                format!("觀看視窗（{}）", self.viewers.active.len()),
                 |ui| {
                     for session in &self.viewers.active {
                         ui.horizontal(|ui| {
@@ -1308,7 +1310,7 @@ impl DeviceCenterApp {
                                     crate::ui::controls::secondary(&format!(
                                         "{} · {}",
                                         session.alias,
-                                        session.device_id.as_deref().unwrap_or("协助连接")
+                                        session.device_id.as_deref().unwrap_or("協助連線")
                                     )),
                                 )
                                 .clicked()
@@ -1320,9 +1322,9 @@ impl DeviceCenterApp {
                                 .add_enabled(
                                     !session.closing,
                                     crate::ui::controls::secondary(if session.closing {
-                                        "正在关闭"
+                                        "正在關閉"
                                     } else {
-                                        "断开"
+                                        "中斷連線"
                                     }),
                                 )
                                 .clicked()
@@ -1343,7 +1345,7 @@ impl DeviceCenterApp {
             if ui
                 .add_enabled(
                     self.viewers.active.iter().any(|s| !s.closing),
-                    crate::ui::controls::secondary("结束全部观看"),
+                    crate::ui::controls::secondary("結束全部觀看"),
                 )
                 .clicked()
             {
@@ -1360,7 +1362,7 @@ impl DeviceCenterApp {
         // Inline in the existing right-aligned header; never add a session row
         // above the device list or assistance form.
         if ui
-            .add_enabled(!closing, crate::ui::controls::secondary("结束观看"))
+            .add_enabled(!closing, crate::ui::controls::secondary("結束觀看"))
             .clicked()
         {
             if let Some(session) = self.viewers.active.iter_mut().find(|s| s.key == key) {
@@ -1369,9 +1371,9 @@ impl DeviceCenterApp {
             }
         }
         let text = if closing {
-            format!("正在关闭  {alias}")
+            format!("正在關閉  {alias}")
         } else {
-            format!("观看窗口已打开  ·  {alias}")
+            format!("觀看視窗已開啟  ·  {alias}")
         };
         ui.add_sized(
             [
@@ -1410,7 +1412,7 @@ impl DeviceCenterApp {
                 if ui
                     .add_enabled(
                         !self.login_running && !self.logout_pending && !self.has_viewers(),
-                        primary("刷新"),
+                        primary("重新整理"),
                     )
                     .clicked()
                 {
@@ -1450,19 +1452,19 @@ impl DeviceCenterApp {
             self.startup_settings(ui);
             self.host_settings(ui);
             self.device_card_settings(ui);
-            section(ui, "本机作为主控");
+            section(ui, "主控端設定");
             form_row(
                 ui,
-                "全屏悬浮球",
-                "触屏全屏时点右侧圆球展开操作栏",
+                "全螢幕浮動按鈕",
+                "使用觸控全螢幕時，點一下右側的圓形按鈕即可展開工具列。",
                 |ui| {
                     crate::ui::controls::switch(ui, &mut self.media.fullscreen_floating_ball);
                 },
             );
             form_row(
                 ui,
-                "设备窗口模式",
-                "仅影响新连接；现有观看窗口保持不变",
+                "裝置視窗模式",
+                "僅影響新連線。現有觀看視窗保持不變",
                 |ui| {
                     egui::ComboBox::from_id_salt("viewer-window-mode")
                         .width(238.0)
@@ -1481,27 +1483,32 @@ impl DeviceCenterApp {
                         });
                 },
             );
-            form_row(ui, "串流帧率", "以远端实际刷新率为准", |ui| {
-                egui::ComboBox::from_id_salt("center-fps")
-                    .width(238.0)
-                    .selected_text(self.media.frame_rate.label(self.local_display))
-                    .show_ui(ui, |ui| {
-                        for choice in FrameRateChoice::available(self.local_display) {
-                            ui.selectable_value(
-                                &mut self.media.frame_rate,
-                                choice,
-                                choice.label(self.local_display),
-                            );
-                        }
-                    });
-            });
             form_row(
                 ui,
-                "编码格式",
+                "串流影格率",
+                "以遠端實際更新率為準",
+                |ui| {
+                    egui::ComboBox::from_id_salt("center-fps")
+                        .width(238.0)
+                        .selected_text(self.media.frame_rate.label(self.local_display))
+                        .show_ui(ui, |ui| {
+                            for choice in FrameRateChoice::available(self.local_display) {
+                                ui.selectable_value(
+                                    &mut self.media.frame_rate,
+                                    choice,
+                                    choice.label(self.local_display),
+                                );
+                            }
+                        });
+                },
+            );
+            form_row(
+                ui,
+                "編碼格式",
                 if self.media.codec.restricted() {
-                    "已固定，可在高级限制中调整"
+                    "已固定，可在進階限制中調整"
                 } else {
-                    "不可用时自动回退；重连后生效"
+                    "無法使用時會自動改用其他選項。重新連線後生效。"
                 },
                 |ui| {
                     if self.media.codec.restricted() {
@@ -1520,8 +1527,8 @@ impl DeviceCenterApp {
             );
             form_row(
                 ui,
-                "解码器",
-                "仅影响本机播放；重连后生效",
+                "解碼器",
+                "僅影響本機播放。重新連線後生效",
                 |ui| {
                     if self.media.decoder.mode.hardware() {
                         self.media_inventory.draw(
@@ -1531,7 +1538,7 @@ impl DeviceCenterApp {
                             false,
                         );
                     } else {
-                        ui.label("仅软件解码");
+                        ui.label("僅軟體解碼");
                     }
                 },
             );
@@ -1545,7 +1552,7 @@ impl DeviceCenterApp {
             egui::CollapsingHeader::new(restriction)
                 .id_salt("controller-codec-limits")
                 .show(ui, |ui| {
-                    form_row(ui, "解码方式", "", |ui| {
+                    form_row(ui, "解碼方式", "", |ui| {
                         egui::ComboBox::from_id_salt("center-decoder")
                             .width(238.)
                             .selected_text(self.media.decoder.mode.label())
@@ -1587,17 +1594,17 @@ impl DeviceCenterApp {
             if cfg!(not(windows)) {
                 form_row(
                     ui,
-                    "解码零拷贝",
-                    "解码出来的画面直接交给显卡采样，不再经内存拷一遍",
+                    "零複製解碼",
+                    "讓顯示卡直接讀取解碼後的畫面，減少記憶體複製。",
                     |ui| {
-                        ui.checkbox(&mut self.media.zero_copy, "启用");
+                        ui.checkbox(&mut self.media.zero_copy, "啟用");
                     },
                 );
             }
             form_row(
                 ui,
-                "连接线路",
-                "自动模式支持直连与中转切换",
+                "連線方式",
+                "自動模式支援直連與轉送切換",
                 |ui| {
                     egui::ComboBox::from_id_salt("center-route")
                         .width(238.0)
@@ -1630,14 +1637,14 @@ impl DeviceCenterApp {
             && let Err(error) = self.viewer_window_mode.save()
         {
             self.viewer_window_mode = original_window_mode;
-            self.status = StatusMessage::error(format!("保存设备窗口模式失败：{error:#}"));
+            self.status = StatusMessage::error(format!("儲存裝置視窗模式失敗：{error:#}"));
         }
         if self.media != original_media {
             // 零拷贝开关是进程内生效的（解码器建池子时读），保存的同时就换过来。
             crate::media::preferences::set_decoder_zero_copy(self.media.zero_copy);
             if let Err(error) = crate::media::preferences::save(self.media) {
                 self.media = original_media;
-                self.status = StatusMessage::error(format!("保存编解码设置失败：{error:#}"));
+                self.status = StatusMessage::error(format!("儲存編解碼設定失敗：{error:#}"));
             }
         }
     }
@@ -1687,7 +1694,8 @@ impl DeviceCenterApp {
         match crate::session::controller::takeover::confirmation(ctx, &device) {
             Some(true) => {
                 if !self.is_viewing_target(&device.device_id) {
-                    self.status = StatusMessage::warning("设备已不在可观看清单中，请刷新后重试");
+                    self.status =
+                        StatusMessage::warning("裝置已不在可觀看清單中，請重新整理後再試一次");
                 } else if let Some(issue) = self.viewer_action_issue(&device) {
                     self.status = StatusMessage::warning(issue);
                 } else {
@@ -1721,9 +1729,9 @@ impl DeviceCenterApp {
                 cancel = crate::ui::controls::dialog_header(
                     ui,
                     if rename {
-                        "重命名设备"
+                        "重新命名裝置"
                     } else {
-                        "从账号移除设备？"
+                        "從帳號移除裝置？"
                     },
                     if rename {
                         crate::ui::controls::DialogIcon::Edit
@@ -1743,17 +1751,17 @@ impl DeviceCenterApp {
                 if rename {
                     ui.add_sized(
                         [ui.available_width(), theme::CONTROL_HEIGHT],
-                        singleline_input(&mut edit.alias).hint_text("设备名称"),
+                        singleline_input(&mut edit.alias).hint_text("裝置名稱"),
                     );
                     crate::ui::controls::observe_form_notice(
                         ui.ctx(),
                         "device-name-validation",
-                        "名称无效",
+                        "名稱無效",
                         crate::ui::controls::DialogIcon::Warning,
                         edit.alias
                             .chars()
                             .any(char::is_control)
-                            .then_some("名称不能包含换行或控制字符"),
+                            .then_some("名稱不能包含換行或控制字元"),
                     );
                     if let Some(catalog) = &self.catalog
                         && edit.device.device_id == catalog.groups.current_device_id
@@ -1765,16 +1773,16 @@ impl DeviceCenterApp {
                     }
                 } else {
                     if self.viewer_for_device(&edit.device.device_id).is_some() {
-                        ui.colored_label(AMBER, "当前观看将结束。");
+                        ui.colored_label(AMBER, "目前觀看將結束。");
                     }
                 }
                 let (accept, dismiss) = crate::ui::controls::dialog_actions(
                     ui,
                     Some(
                         crate::ui::controls::DialogAction::new(if rename {
-                            "保存名称"
+                            "儲存名稱"
                         } else {
-                            "确认移除"
+                            "確認移除"
                         })
                         .enabled(
                             !self.mutation_pending
@@ -1818,21 +1826,20 @@ impl DeviceCenterApp {
                 ui.set_width(520.0);
                 close = crate::ui::controls::dialog_header(
                     ui,
-                    "标签同步",
+                    "標籤同步",
                     crate::ui::controls::DialogIcon::Info,
                     true,
                 );
                 ui.add(
                     egui::Label::new(
-                        "把同步目录指到网盘、Syncthing 或 git 仓库里的同一个文件夹：每台机器只写自己的一份文件，\
-                         读取时按设备取最后写入的那份，不需要人工合并，也不会产生冲突副本。",
+                        "在各台電腦選擇同一個同步資料夾，可搭配雲端硬碟、Syncthing 或 Git 使用。每台電腦只寫入自己的檔案，讀取時會自動採用各裝置最新的標籤。",
                     )
                     .wrap(),
                 );
                 ui.add_space(12.0);
                 ui.add_sized(
                     [ui.available_width(), theme::CONTROL_HEIGHT],
-                    singleline_input(&mut draft).hint_text("同步目录，留空表示只存本机"),
+                    singleline_input(&mut draft).hint_text("同步資料夾，留空表示只存本機"),
                 );
                 ui.add_space(6.0);
                 let (writer, files, skipped, error, synced_at) = self
@@ -1859,24 +1866,24 @@ impl DeviceCenterApp {
                             .map(|elapsed| format!("，{} 秒前", elapsed.as_secs()))
                             .unwrap_or_default();
                         ui.label(
-                            RichText::new(format!("已读取 {files} 个文件{ago}"))
+                            RichText::new(format!("已讀取 {files} 個檔案{ago}"))
                                 .size(theme::TINY)
                                 .color(MUTED),
                         );
                     }
                 }
                 if skipped > 0 {
-                    ui.colored_label(AMBER, format!("跳过了 {skipped} 个无法读取的文件"));
+                    ui.colored_label(AMBER, format!("跳過了 {skipped} 個無法讀取的檔案"));
                 }
                 ui.label(
-                    RichText::new(format!("本机写入 {writer}.json"))
+                    RichText::new(format!("本機寫入 {writer}.json"))
                         .size(theme::TINY)
                         .color(MUTED),
                 );
                 let (accept, dismiss) = crate::ui::controls::dialog_actions(
                     ui,
-                    Some(crate::ui::controls::DialogAction::new("保存并同步").enabled(self.tags.is_some())),
-                    Some("关闭"),
+                    Some(crate::ui::controls::DialogAction::new("儲存並同步").enabled(self.tags.is_some())),
+                    Some("關閉"),
                 );
                 save = accept;
                 close |= dismiss;
@@ -1891,14 +1898,14 @@ impl DeviceCenterApp {
                         .as_ref()
                         .and_then(|store| store.report().error.clone());
                     self.status = match failure {
-                        Some(error) => StatusMessage::error(format!("标签同步失败：{error}")),
-                        None => StatusMessage::success("标签已同步"),
+                        Some(error) => StatusMessage::error(format!("標籤同步失敗：{error}")),
+                        None => StatusMessage::success("標籤已同步"),
                     };
                 }
                 Some(Err(error)) => {
-                    self.status = StatusMessage::error(format!("保存同步目录失败：{error:#}"))
+                    self.status = StatusMessage::error(format!("儲存同步資料夾失敗：{error:#}"))
                 }
-                None => self.status = StatusMessage::error("标签存储不可用"),
+                None => self.status = StatusMessage::error("標籤儲存不可用"),
             }
         } else if !close && !response.should_close() {
             self.tag_sync = Some(draft);
@@ -1939,7 +1946,7 @@ impl DeviceCenterApp {
                     ui.strong(self.startup_stage.title());
                     ui.with_layout(egui::Layout::right_to_left(Align::Center), |ui| {
                         ui.weak(format!(
-                            "步骤 {} / {}",
+                            "步驟 {} / {}",
                             current + 1,
                             StartupStage::ALL.len()
                         ));
@@ -1948,7 +1955,7 @@ impl DeviceCenterApp {
                 let detail = if self.startup_stage == StartupStage::Devices
                     && !ui.ctx().input(|i| i.focused)
                 {
-                    "窗口不在前台，设备清单刷新已暂停；返回窗口后继续加载。"
+                    "視窗不在前景，裝置清單重新整理已暫停。返回視窗後繼續載入。"
                 } else {
                     self.startup_stage.detail()
                 };
@@ -2004,9 +2011,9 @@ impl DeviceCenterApp {
                             } else if active {
                                 let elapsed = self.startup_stage_since.elapsed().as_secs();
                                 if elapsed >= 3 {
-                                    format!("进行中 · {elapsed} 秒")
+                                    format!("進行中 · {elapsed} 秒")
                                 } else {
-                                    "进行中".into()
+                                    "進行中".into()
                                 }
                             } else {
                                 "等待".into()
@@ -2028,13 +2035,13 @@ impl DeviceCenterApp {
             egui::CentralPanel::default()
                 .frame(egui::Frame::new().fill(BG).inner_margin(32))
                 .show(root, |ui| {
-                    if ui.add(crate::ui::controls::secondary("返回登录")).clicked() {
+                    if ui.add(crate::ui::controls::secondary("返回登入")).clicked() {
                         self.center_ui.guest_assist_open = false;
                     }
                     ui.add_space(24.0);
-                    ui.heading("远程协助");
+                    ui.heading("遠端協助");
                     ui.label(
-                        RichText::new("无需登录，将设备 ID 和验证码分享给协助你的人。")
+                        RichText::new("不需登入，將裝置 ID 和驗證碼分享給協助你的人。")
                             .color(MUTED),
                     );
                     ui.add_space(20.0);
@@ -2045,14 +2052,14 @@ impl DeviceCenterApp {
                             let status = host.status();
                             ui.add_space(12.0);
                             ui.label(if status.connected {
-                                "正在接受远程协助"
+                                "正在接受遠端協助"
                             } else if !host.assistance.settings().enabled {
-                                "尚未开启远程协助"
+                                "尚未開啟遠端協助"
                             } else {
                                 &status.message
                             });
                             if status.connected
-                                && ui.add(crate::ui::controls::secondary("断开连接")).clicked()
+                                && ui.add(crate::ui::controls::secondary("中斷連線")).clicked()
                             {
                                 host.disconnect();
                             }
@@ -2061,7 +2068,7 @@ impl DeviceCenterApp {
                             }
                         }
                     } else {
-                        ui.label("正在准备本机协助…");
+                        ui.label("正在準備本機協助…");
                     }
                 });
             return;
@@ -2071,7 +2078,7 @@ impl DeviceCenterApp {
             .show(root, |ui| {
                 ui.vertical_centered(|ui| {
                     if ui
-                        .add(crate::ui::controls::secondary("无需登录 · 接受远程协助"))
+                        .add(crate::ui::controls::secondary("不需登入 · 接受遠端協助"))
                         .clicked()
                     {
                         self.center_ui.guest_assist_open = true;
@@ -2136,7 +2143,7 @@ fn phone_form(
     let width = ui.available_width();
     ui.allocate_ui_with_layout(vec2(width, 0.0), egui::Layout::top_down(Align::Min), |ui| {
         ui.spacing_mut().item_spacing = vec2(8.0, 6.0);
-        ui.label(RichText::new("手机号").color(MUTED));
+        ui.label(RichText::new("手機號碼").color(MUTED));
         ui.add_enabled_ui(!busy, |ui| {
             ui.horizontal(|ui| {
                 ui.add_sized(
@@ -2152,7 +2159,7 @@ fn phone_form(
                         theme::CONTROL_HEIGHT,
                     ],
                     singleline_input(&mut phone.mobile)
-                        .hint_text("请输入手机号")
+                        .hint_text("請輸入手機號碼")
                         .char_limit(24),
                 );
             });
@@ -2163,7 +2170,7 @@ fn phone_form(
             phone.error = None;
         }
         ui.add_space(14.0);
-        ui.label(RichText::new("验证码").color(MUTED));
+        ui.label(RichText::new("驗證碼").color(MUTED));
         ui.horizontal(|ui| {
             ui.add_enabled_ui(!busy, |ui| {
                 let response = ui.add_sized(
@@ -2172,7 +2179,7 @@ fn phone_form(
                         theme::CONTROL_HEIGHT,
                     ],
                     singleline_input(&mut phone.code)
-                        .hint_text("6位短信验证码")
+                        .hint_text("6 位數簡訊驗證碼")
                         .char_limit(6),
                 );
                 if response.has_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)) {
@@ -2181,11 +2188,11 @@ fn phone_form(
             });
             let remaining = phone.remaining();
             let label = if phone.sending {
-                "发送中…".into()
+                "傳送中…".into()
             } else if remaining > 0 {
-                format!("{remaining}秒后重发")
+                format!("{remaining} 秒後可重新傳送")
             } else {
-                "获取验证码".into()
+                "取得驗證碼".into()
             };
             action.send = ui
                 .add_enabled(
@@ -2202,15 +2209,15 @@ fn phone_form(
                 ui.spacing_mut().interact_size.y = 20.0;
                 ui.checkbox(
                     &mut phone.agreed,
-                    RichText::new("我已阅读并同意").size(crate::ui::theme::SMALL),
+                    RichText::new("我已閱讀並同意").size(crate::ui::theme::SMALL),
                 );
                 ui.hyperlink_to(
-                    RichText::new("用户协议").size(crate::ui::theme::SMALL),
+                    RichText::new("使用者條款").size(crate::ui::theme::SMALL),
                     login::sms::TERMS_URL,
                 );
                 ui.label(RichText::new("和").size(crate::ui::theme::SMALL));
                 ui.hyperlink_to(
-                    RichText::new("隐私政策").size(crate::ui::theme::SMALL),
+                    RichText::new("隱私權政策").size(crate::ui::theme::SMALL),
                     login::sms::PRIVACY_URL,
                 );
             });
@@ -2221,9 +2228,9 @@ fn phone_form(
                 ui.add_sized(
                     [width, theme::CONTROL_HEIGHT],
                     login_button(if busy && !phone.sending {
-                        "正在登录…"
+                        "正在登入…"
                     } else {
-                        "登录"
+                        "登入"
                     })
                     .fill(BLUE)
                     .stroke(Stroke::NONE),
@@ -2235,7 +2242,7 @@ fn phone_form(
             crate::ui::controls::notice(
                 ui.ctx(),
                 "phone-login-result",
-                "登录提示",
+                "登入提示",
                 if phone.error.is_some() {
                     crate::ui::controls::DialogIcon::Error
                 } else {
@@ -2267,14 +2274,14 @@ impl DeviceCenterApp {
                 ui.set_width(410.0);
                 cancel = crate::ui::controls::dialog_header(
                     ui,
-                    "退出登录？",
+                    "登出？",
                     crate::ui::controls::DialogIcon::Warning,
                     true,
                 );
-                ui.label("当前连接将结束，本机设备也会从账号中移除。");
+                ui.label("目前連線將結束，本機裝置也會從帳號中移除。");
                 let (accept, dismiss) = crate::ui::controls::dialog_actions(
                     ui,
-                    Some(crate::ui::controls::DialogAction::new("退出登录").danger(true)),
+                    Some(crate::ui::controls::DialogAction::new("登出").danger(true)),
                     Some("取消"),
                 );
                 confirm = accept;
@@ -2285,7 +2292,7 @@ impl DeviceCenterApp {
             self.logout_pending = true;
             self.cancel_login();
             self.stop_viewer();
-            self.status = StatusMessage::info("正在结束观看并退出账号…");
+            self.status = StatusMessage::info("正在結束觀看並登出…");
         } else if cancel || response.should_close() {
             self.logout_confirmation = false;
         }

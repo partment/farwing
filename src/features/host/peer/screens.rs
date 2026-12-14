@@ -116,7 +116,7 @@ impl Inventory {
         tokio::select! {
             biased;
             _=cancel.cancelled()=>{let _=task.await;Ok(None)},
-            result=&mut task=>result.context("显示器库存读取任务中断").and_then(|r|r).map(Some),
+            result=&mut task=>result.context("顯示器庫存讀取工作中斷").and_then(|r|r).map(Some),
         }
     }
 }
@@ -336,13 +336,13 @@ impl Screens {
         if let Some(id) = current {
             return self.start(id).await;
         }
-        let index = *self.registered.first().context("没有可用的视频轨道")?;
+        let index = *self.registered.first().context("沒有可用的視訊軌道")?;
         self.slots[index].suspended = self.initial.clone();
         self.slots[index].awaiting_source = true;
         self.maintain_headless().await?;
         ensure!(
             self.slots.iter().any(|s| s.screen.is_some()),
-            "没有可用显示器，画面尚未恢复"
+            "沒有可用顯示器，畫面尚未恢復"
         );
         Ok(())
     }
@@ -420,9 +420,9 @@ impl Screens {
     /// 主控开关黑屏防护（官方 PrivateScreenType 2），被控端全局记住，之后每条被控连接都自动黑屏。
     /// 远程协助时被控端的人要看着屏幕，不开放。
     pub(crate) async fn set_privacy(&mut self, enable: bool, kind: i32) -> Result<()> {
-        ensure!(!self.lease.is_assistance(), "远程协助不开放黑屏防护");
+        ensure!(!self.lease.is_assistance(), "遠端協助不開放螢幕隱私保護");
         if enable {
-            ensure!(kind == 2, "被控端只支持黑屏防护");
+            ensure!(kind == 2, "被控端只支援螢幕隱私保護");
         }
         self.blackout(enable)?;
         let saved =
@@ -442,7 +442,7 @@ impl Screens {
             self.privacy = Some(crate::platform::privacy::Blackout::new()?);
         }
         #[cfg(target_os = "linux")]
-        ensure!(!enable, "此系统的被控端暂不支持黑屏防护");
+        ensure!(!enable, "此系統的被控端暫時不支援螢幕隱私保護");
         Ok(())
     }
     pub(crate) fn privacy_enabled(&self) -> bool {
@@ -454,7 +454,7 @@ impl Screens {
     /// 主控开关被控端静音（官方 SimpleAction 14/16），被控端为这台主控记住。远程协助时被控端的人
     /// 要听声音，不开放。
     pub(crate) async fn set_mute(&mut self, enable: bool) -> Result<()> {
-        ensure!(!self.lease.is_assistance(), "远程协助不开放被控端静音");
+        ensure!(!self.lease.is_assistance(), "遠端協助不開放遠端電腦靜音");
         let controller = self.lease.controller_id();
         if enable && self.mute.as_ref().is_none_or(|held| !held.active()) {
             let held = tokio::task::spawn_blocking(privacy::Hold::new).await??;
@@ -470,7 +470,7 @@ impl Screens {
     }
     /// 主控开关远程结束后锁屏（官方 SimpleAction 19），被控端全局记住。
     pub(crate) async fn set_auto_lock(&self, enable: bool) -> Result<()> {
-        ensure!(!self.lease.is_assistance(), "远程协助不开放远程结束后锁屏");
+        ensure!(!self.lease.is_assistance(), "遠端協助不開放連線結束後鎖定螢幕");
         #[cfg(target_os = "macos")]
         ensure!(
             !enable || crate::platform::privacy::lock_supported(),
@@ -609,7 +609,7 @@ impl Screens {
         let started = std::time::Instant::now();
         let inventory = Inventory::collect(&state.cancel, ModeList::Enumerate)
             .await?
-            .context("初始显示器枚举已取消")?;
+            .context("初始顯示器枚舉已取消")?;
         state.apply_inventory(inventory)?;
         tracing::debug!(
             elapsed_ms = started.elapsed().as_millis(),
@@ -719,7 +719,7 @@ impl Screens {
             .iter()
             .find(|s| s.screen.id == id)
             .cloned()
-            .context("显示器已不可用")
+            .context("顯示器已不可用")
     }
     pub(crate) fn active_slot(&self, id: i32) -> Option<usize> {
         self.slots
@@ -736,7 +736,7 @@ impl Screens {
         ensure!(
             indices.len() <= TRACK_COUNT
                 && indices.iter().all(|i| (0..TRACK_COUNT as i32).contains(i)),
-            "无效视频轨道池"
+            "無效視訊軌道池"
         );
         let mut registered: Vec<_> = indices.iter().map(|i| *i as usize).collect();
         registered.sort_unstable();
@@ -790,7 +790,7 @@ impl Screens {
     pub(crate) fn watch(&self, id: i32) -> Result<()> {
         let target = self
             .active_slot(id)
-            .with_context(|| format!("显示器 {id} 尚未挂到轨道上"))?;
+            .with_context(|| format!("顯示器 {id} 尚未掛到軌道上"))?;
         self.tune(Some(target));
         self.reports.current.store(id, Ordering::Release);
         self.reports.notify();
@@ -829,7 +829,7 @@ impl Screens {
     pub(crate) async fn start(&mut self, id: i32) -> Result<()> {
         ensure!(
             self.lease.requested() && !self.cancel.is_cancelled(),
-            "被控许可已失效"
+            "被控授權已失效"
         );
         let id = self.prepare_video().await?.unwrap_or(id);
         self.refresh()?;
@@ -865,7 +865,7 @@ impl Screens {
             .map(|(index, _)| index)
             .or_else(|| self.available_slot())
             .or_else(|| (self.registered.len() == 1).then(|| self.registered[0]))
-            .context("没有空闲的已登记视频轨道")?;
+            .context("沒有閒置的已登記視訊軌道")?;
         let config = if self.slots[index]
             .suspended
             .as_ref()
@@ -884,14 +884,14 @@ impl Screens {
     ) -> Result<()> {
         ensure!(
             self.lease.requested() && !self.cancel.is_cancelled(),
-            "被控许可已失效"
+            "被控授權已失效"
         );
         ensure!(
             self.registered.len() == 1 && self.deferred.is_none(),
-            "指定屏幕切换需要已准备的单视频轨道"
+            "指定螢幕切換需要已準備的單視訊軌道"
         );
         let index = self.registered[0];
-        ensure!(self.slots[index].screen.is_some(), "当前视频采集已停止");
+        ensure!(self.slots[index].screen.is_some(), "目前視訊擷取已停止");
         self.headless.choose(screen.id);
         self.start_at(index, screen, config).await
     }
@@ -902,7 +902,7 @@ impl Screens {
     pub(crate) async fn switch_source(&mut self, id: i32) -> Result<()> {
         ensure!(
             self.lease.requested() && !self.cancel.is_cancelled(),
-            "被控许可已失效"
+            "被控授權已失效"
         );
         let mut capturing = self
             .slots
@@ -910,7 +910,7 @@ impl Screens {
             .enumerate()
             .filter(|(_, slot)| slot.screen.is_some());
         let (Some((index, _)), None) = (capturing.next(), capturing.next()) else {
-            anyhow::bail!("只有一路画面时才能换源");
+            anyhow::bail!("只有一路畫面時才能換源");
         };
         self.refresh()?;
         let screen = self.info(id)?.screen;
@@ -927,7 +927,7 @@ impl Screens {
         config.entitlement_quality_limit = self.entitlement_quality_limit();
         ensure!(
             self.lease.requested() && !self.cancel.is_cancelled(),
-            "被控许可已失效"
+            "被控授權已失效"
         );
         let requested_format = config.format;
         self.slots[index]
@@ -944,7 +944,7 @@ impl Screens {
         self.stop_at(index).await;
         ensure!(
             self.lease.requested() && !self.cancel.is_cancelled(),
-            "被控许可已失效"
+            "被控授權已失效"
         );
         let slot = &mut self.slots[index];
         slot.suspended = None;
@@ -977,7 +977,7 @@ impl Screens {
             index,
             self.source_generation,
             slot.clock.clone(),
-            self.connection.upgrade().context("媒体连接已关闭")?,
+            self.connection.upgrade().context("媒體連線已關閉")?,
             slot.track.clone(),
             slot.sender.clone(),
             screen.clone(),
@@ -1027,7 +1027,7 @@ impl Screens {
         self.reports.notify();
     }
     pub(crate) async fn stop(&mut self, screen: i32) -> Result<()> {
-        ensure!(self.lease.requested(), "被控许可已失效");
+        ensure!(self.lease.requested(), "被控授權已失效");
         self.headless.stop(screen);
         self.stop_media(screen).await
     }
@@ -1116,7 +1116,7 @@ impl Screens {
         }
         if let Err(error) = self.maintain_headless().await {
             tracing::warn!(error=%format!("{error:#}"), "headless display recovery failed");
-            self.lease.fail(format!("显示器恢复失败：{error:#}"));
+            self.lease.fail(format!("顯示器恢復失敗：{error:#}"));
         }
         if fatal
             && self.headless.recovery.is_none()
@@ -1145,7 +1145,7 @@ impl Screens {
         }
         if let Err(error) = self.displays.close().await {
             self.lease
-                .recovery_failed(format!("显示恢复未完成：{error:#}"));
+                .recovery_failed(format!("顯示恢復未完成：{error:#}"));
             tracing::error!(%error,"display cleanup failed");
         }
     }

@@ -47,13 +47,13 @@ impl Sender {
     ) -> Result<Self> {
         ensure!(
             desc.MipLevels == 1 && desc.ArraySize == 1 && desc.SampleDesc.Count == 1,
-            "采集交付需要单层非多重采样纹理"
+            "擷取交付需要單層非多重取樣紋理"
         );
         unsafe {
             let adapter = source.cast::<IDXGIDevice>()?.GetAdapter()?;
             let mut allocator = None;
             D3D12CreateDevice(&adapter, D3D_FEATURE_LEVEL_11_0, &mut allocator)?;
-            let allocator: ID3D12Device = allocator.context("采集交付D3D12设备")?;
+            let allocator: ID3D12Device = allocator.context("擷取交付D3D12裝置")?;
             let context: ID3D11DeviceContext4 = source.GetImmediateContext()?.cast()?;
             let destination5 = destination.cast::<ID3D11Device5>()?;
             let mut slots = Vec::with_capacity(3);
@@ -100,8 +100,8 @@ impl Sender {
                     write,
                     read,
                     ready,
-                    remote_ready: remote_ready.context("采集交付目的fence")?,
-                    consumed: consumed.context("采集交付读取fence")?,
+                    remote_ready: remote_ready.context("擷取交付目的fence")?,
+                    consumed: consumed.context("擷取交付讀取fence")?,
                     value: AtomicU64::new(0),
                     leased: AtomicBool::new(false),
                     abandoned: AtomicBool::new(false),
@@ -125,7 +125,7 @@ impl Sender {
                     .slots
                     .iter()
                     .any(|slot| slot.failed.load(Ordering::Acquire)),
-                "采集交付fence失效"
+                "擷取交付fence失效"
             );
             let Some(index) = (0..self.slots.len())
                 .map(|i| (self.next + i) % self.slots.len())
@@ -145,7 +145,7 @@ impl Sender {
                 .value
                 .load(Ordering::Acquire)
                 .checked_add(1)
-                .context("采集交付fence编号溢出")?;
+                .context("擷取交付fence編號溢出")?;
             slot.value.store(value, Ordering::Release);
             slot.leased.store(true, Ordering::Release);
             slot.failed.store(true, Ordering::Release);
@@ -169,7 +169,7 @@ impl Sender {
 
 impl FrameLease {
     pub(crate) fn wait(&mut self) -> Result<()> {
-        ensure!(!self.waited, "采集交付重复等待");
+        ensure!(!self.waited, "擷取交付重複等待");
         unsafe {
             self.slot
                 .destination

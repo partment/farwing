@@ -115,7 +115,7 @@ fn listen(connection: &Connection) -> Result<()> {
                 .map_err(|e| format!("{e:#}"))
         })
         .clone()
-        .map_err(|e| anyhow::anyhow!("监听桌面通知操作失败：{e}"))
+        .map_err(|e| anyhow::anyhow!("監聽桌面通知操作失敗：{e}"))
 }
 
 /// The server may interpret a subset of HTML in the body.
@@ -132,12 +132,12 @@ pub(crate) struct Native {
 }
 impl Native {
     pub fn new() -> Result<Self> {
-        let connection = Connection::session().context("连接桌面会话总线失败")?;
+        let connection = Connection::session().context("連線桌面工作階段總線失敗")?;
         let proxy =
-            Proxy::new(&connection, SERVICE, PATH, SERVICE).context("桌面通知服务不可用")?;
+            Proxy::new(&connection, SERVICE, PATH, SERVICE).context("桌面通知服務不可用")?;
         let capabilities: Vec<String> = proxy
             .call("GetCapabilities", &())
-            .context("桌面通知服务没有响应")?;
+            .context("桌面通知服務沒有回應")?;
         // Without actions the notice still informs; the decision is then
         // made in the control center.
         let actions = capabilities.iter().any(|c| c == "actions");
@@ -181,7 +181,7 @@ impl Native {
             }
             anyhow::ensure!(
                 item.key.len() == 32 && item.key.bytes().all(|b| b.is_ascii_hexdigit()),
-                "无效的通知标识"
+                "無效的通知識別碼"
             );
             let open = Action::uri(
                 &item.key,
@@ -223,7 +223,7 @@ impl Native {
                         timeout,
                     ),
                 )
-                .context("显示桌面通知失败")?;
+                .context("顯示桌面通知失敗")?;
             opened()
                 .lock()
                 .unwrap_or_else(|p| p.into_inner())
@@ -240,7 +240,7 @@ impl Native {
                 .remove(&id);
             self.proxy
                 .call::<_, _, ()>("CloseNotification", &(id,))
-                .context("关闭桌面通知失败")?;
+                .context("關閉桌面通知失敗")?;
         }
         Ok(())
     }
@@ -267,7 +267,7 @@ impl Placement {
         let monitor = window
             .primary_monitor()
             .or_else(|| window.current_monitor())
-            .context("找不到用于放置通知的显示器")?;
+            .context("找不到用於放置通知的顯示器")?;
         placement.move_to(window, &monitor);
         Ok(placement)
     }
@@ -325,8 +325,8 @@ mod tests {
             .synchronize(&[Toast {
                 progress: None,
                 key: key.clone(),
-                title: "OpenUUYC 通知测试".into(),
-                body: "这是一条测试通知，3 秒后自动关闭。".into(),
+                title: "OpenUUYC 通知測試".into(),
+                body: "這是一條測試通知，3 秒後自動關閉。".into(),
                 expires_at: chrono::Utc::now().timestamp() + 10,
                 buttons: vec![ToastAction {
                     label: "查看".into(),

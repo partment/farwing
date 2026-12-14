@@ -36,8 +36,8 @@ impl Pane {
             use crate::features::file_transfer::storage::KnownFolder;
             [
                 ("桌面", KnownFolder::Desktop),
-                ("下载", KnownFolder::Downloads),
-                ("文档", KnownFolder::Documents),
+                ("下載", KnownFolder::Downloads),
+                ("文件", KnownFolder::Documents),
             ]
             .into_iter()
             .filter_map(|(name, id)| {
@@ -112,8 +112,8 @@ impl Pane {
             if remote && list.path == ":/" {
                 self.places = [
                     ("桌面", ["桌面", "desktop"]),
-                    ("下载", ["下载", "downloads"]),
-                    ("文档", ["文档", "documents"]),
+                    ("下載", ["下載", "downloads"]),
+                    ("文件", ["文件", "documents"]),
                 ]
                 .into_iter()
                 .filter_map(|(label, names)| {
@@ -223,7 +223,7 @@ pub(super) fn show(
     crate::ui::controls::observe_notice(
         ui.ctx(),
         ("file-directory", remote),
-        "读取目录失败",
+        "讀取資料夾失敗",
         crate::ui::controls::DialogIcon::Error,
         list.error.as_deref(),
     );
@@ -249,14 +249,14 @@ pub(super) fn show(
     ui.painter().text(
         title.left_center(),
         egui::Align2::LEFT_CENTER,
-        if remote { "远端" } else { "本机" },
+        if remote { "遠端" } else { "本機" },
         egui::FontId::proportional(theme::SECTION),
         theme::TEXT,
     );
     files::text(
         ui,
         Rect::from_min_max(title.min + vec2(44., 0.), title.max),
-        if remote { alias } else { "此电脑" },
+        if remote { alias } else { "此電腦" },
         theme::MUTED,
         false,
     );
@@ -274,7 +274,7 @@ pub(super) fn show(
         ui,
         slot(0),
         Icon::Back,
-        "后退 · Alt+←",
+        "返回 · Alt+←",
         nav_enabled && p.history_index > 0,
     )
     .clicked()
@@ -285,7 +285,7 @@ pub(super) fn show(
         ui,
         slot(1),
         Icon::Forward,
-        "前进 · Alt+→",
+        "前進 · Alt+→",
         nav_enabled && p.history_index + 1 < p.history.len(),
     )
     .clicked()
@@ -296,7 +296,7 @@ pub(super) fn show(
         ui,
         slot(2),
         Icon::Up,
-        "上级目录 · Backspace",
+        "上級資料夾 · Backspace",
         nav_enabled && p.path != ":/",
     )
     .clicked()
@@ -310,14 +310,14 @@ pub(super) fn show(
         nav.min + vec2(3. * step, 0.),
         search_rect.left_bottom() - vec2(theme::FILES_NAV_GAP, 0.),
     );
-    if files::icon_at(ui, search_rect, Icon::Search, "筛选文件 · Ctrl+F", true).clicked() {
+    if files::icon_at(ui, search_rect, Icon::Search, "篩選檔案 · Ctrl+F", true).clicked() {
         p.searching = !p.searching;
         p.focus_search = p.searching;
         if !p.searching {
             p.search.clear();
         }
     }
-    if files::icon_at(ui, refresh_rect, Icon::Refresh, "刷新 · F5", nav_enabled).clicked() {
+    if files::icon_at(ui, refresh_rect, Icon::Refresh, "重新整理 · F5", nav_enabled).clicked() {
         action = Some(Action::Browse(p.path.clone()));
     }
     if p.editing {
@@ -344,7 +344,7 @@ pub(super) fn show(
             p.address = p.path.clone();
         }
         edit.on_hover_text(&p.path);
-        let crumbs = breadcrumbs(&p.path, if remote { alias } else { "此电脑" });
+        let crumbs = breadcrumbs(&p.path, if remote { alias } else { "此電腦" });
         let content = address_rect.shrink(theme::FILES_PATH_INSET);
         let widths = crumbs
             .iter()
@@ -414,13 +414,13 @@ pub(super) fn show(
         let input = Rect::from_min_max(places.min, close.left_bottom() - vec2(4., 0.));
         let response = ui.put(
             input,
-            controls::singleline(&mut p.search, theme::COMPACT_HEIGHT).hint_text("筛选当前文件夹"),
+            controls::singleline(&mut p.search, theme::COMPACT_HEIGHT).hint_text("篩選目前資料夾"),
         );
         if p.focus_search {
             response.request_focus();
             p.focus_search = false;
         }
-        if files::icon_at(ui, close, Icon::Close, "关闭筛选", true).clicked()
+        if files::icon_at(ui, close, Icon::Close, "關閉篩選", true).clicked()
             || (response.has_focus() && ui.input(|i| i.key_pressed(Key::Escape)))
         {
             p.searching = false;
@@ -450,7 +450,7 @@ pub(super) fn show(
     if files::button_at(
         ui,
         create,
-        "新建文件夹",
+        "新增資料夾",
         enabled && p.path != ":/",
         ButtonStyle::Secondary,
     )
@@ -458,16 +458,16 @@ pub(super) fn show(
     {
         action = Some(Action::Create);
     }
-    if files::button_at(ui, rename, "重命名", single, ButtonStyle::Quiet).clicked() {
+    if files::button_at(ui, rename, "重新命名", single, ButtonStyle::Quiet).clicked() {
         action = one.cloned().map(Action::Rename);
     }
-    if files::button_at(ui, delete, "删除", single, ButtonStyle::Quiet).clicked() {
+    if files::button_at(ui, delete, "刪除", single, ButtonStyle::Quiet).clicked() {
         action = one.cloned().map(Action::Delete);
     }
     if files::button_at(
         ui,
         transfer,
-        if remote { "← 下载" } else { "上传 →" },
+        if remote { "← 下載" } else { "上傳 →" },
         enabled && connected && !p.selection.is_empty(),
         if remote {
             ButtonStyle::Secondary
@@ -486,7 +486,7 @@ pub(super) fn show(
     files::panel(ui, table, *active == remote);
     let header = Rect::from_min_size(table.min + vec2(1., 1.), vec2(table.width() - 2., 30.));
     for (index, col) in files::file_columns(header).iter().enumerate() {
-        let label = ["名称", "修改时间", "大小"][index];
+        let label = ["名稱", "修改時間", "大小"][index];
         let label = if p.sort == index {
             format!("{label} {}", if p.descending { "↓" } else { "↑" })
         } else {
@@ -632,26 +632,26 @@ pub(super) fn show(
         });
     });
     if list.busy {
-        files::empty(ui, body, "正在读取…");
+        files::empty(ui, body, "正在讀取…");
     } else if list.error.is_some() {
-        files::empty(ui, body, "无法读取目录");
+        files::empty(ui, body, "無法讀取資料夾");
     } else if p.visible.is_empty() {
         files::empty(
             ui,
             body,
             if p.search.is_empty() {
-                "文件夹为空"
+                "資料夾為空"
             } else {
-                "没有匹配的文件"
+                "沒有相符的檔案"
             },
         );
     }
     let footer = Rect::from_min_max(pos2(inner.left(), inner.bottom() - 24.), inner.max);
     let status = if p.selection.is_empty() {
-        format!("{} 个项目", p.visible.len())
+        format!("{} 個項目", p.visible.len())
     } else {
         format!(
-            "{} 个项目 · 已选择 {} 个",
+            "{} 個項目 · 已選擇 {} 個",
             p.visible.len(),
             p.selection.len()
         )

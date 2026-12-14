@@ -415,20 +415,20 @@ impl StreamControlHandle {
         }
         let mut s = lock(&self.shared);
         if s.annotation.toggling() {
-            bail!("正在切换批注状态");
+            bail!("正在切換標註狀態");
         }
         if s.annotation.enabled == enable && !s.annotation.uncertain {
             return Ok(());
         }
         if enable && s.annotation.uncertain {
-            bail!("请先关闭批注清理未确认状态，再重新开启");
+            bail!("請先關閉標註清理未確認狀態，再重新開啟");
         }
         self.annotation_toggle_locked(&mut s, enable)
     }
     fn annotation_toggle_locked(&self, s: &mut StreamControlState, enable: bool) -> Result<()> {
         ensure_ready(s)?;
         if enable && !annotation_supported(s) {
-            bail!("当前设备不支持批注，或能力配置尚未就绪");
+            bail!("目前裝置不支援標註，或能力設定尚未準備好");
         }
         let native_token = if enable {
             s.annotation_extension
@@ -457,7 +457,7 @@ impl StreamControlHandle {
             if let Pending::Toggle(enable) = p.effect {
                 s.annotation.enabled = !enable;
             }
-            s.annotation.uncertain(format!("批注发送未完成：{error}"));
+            s.annotation.uncertain(format!("標註傳送未完成：{error}"));
         }
     }
     pub(crate) fn annotation_begin(
@@ -491,19 +491,19 @@ impl StreamControlHandle {
         let mut s = lock(&self.shared);
         ensure_ready(&s)?;
         if !s.annotation.enabled || s.annotation.toggling() || s.annotation.uncertain {
-            bail!("批注尚未就绪");
+            bail!("標註尚未準備好");
         }
         if s.annotation.drawing.is_some()
             || s.annotation.live_shape.is_some()
             || s.annotation.editing.is_some()
             || s.annotation.board_edit.is_some()
         {
-            bail!("当前笔迹操作尚未完成");
+            bail!("目前筆跡操作尚未完成");
         }
         if !s.annotation.owners.contains(&owner)
             || !s.screens.iter().any(|v| v.id == screen && screen >= 0)
         {
-            bail!("批注屏幕已变化");
+            bail!("標註螢幕已變化");
         }
         if points.is_empty()
             || !points.iter().all(|p| p.valid())
@@ -511,7 +511,7 @@ impl StreamControlHandle {
             || style.width <= 0.0
             || style.width > 64.0
         {
-            bail!("批注参数无效");
+            bail!("標註參數無效");
         }
         let a = &mut s.annotation;
         if !transient
@@ -524,13 +524,13 @@ impl StreamControlHandle {
                     + points.len()
                     > MAX_POINTS)
         {
-            bail!("批注已达到本次会话容量，请先清空");
+            bail!("標註已達到這次工作階段容量，請先清空");
         }
         let id = a.next_id;
         a.next_id = a
             .next_id
             .checked_add(1)
-            .ok_or_else(|| anyhow!("请重新开启批注"))?;
+            .ok_or_else(|| anyhow!("請重新開啟標註"))?;
         a.drawing = Some(Drawing {
             owner,
             stroke: Stroke {
@@ -579,7 +579,7 @@ impl StreamControlHandle {
         style: Style,
     ) -> Result<()> {
         if points.is_empty() || points.len() > 64 || !points.iter().all(|p| p.valid()) {
-            bail!("指示光标坐标无效");
+            bail!("指示游標座標無效");
         }
         {
             let mut s = lock(&self.shared);
@@ -624,7 +624,7 @@ impl StreamControlHandle {
         options: LaserOptions,
     ) -> Result<()> {
         if !(LASER_TAIL_MIN..=LASER_TAIL_MAX).contains(&options.tail_ms) {
-            bail!("激光笔拖尾长度超出范围");
+            bail!("激光筆拖尾長度超出範圍");
         }
         if !point.valid() {
             return Ok(());
@@ -677,7 +677,7 @@ impl StreamControlHandle {
             || stored + points.len() > MAX_POINTS
             || !points.iter().all(|p| p.valid())
         {
-            bail!("形状坐标或容量超出范围");
+            bail!("形狀座標或容量超出範圍");
         }
         if let Some(shape) = &mut s.annotation.live_shape {
             if shape.owner == owner && shape.finish.is_none() && shape.stroke.points != points {
@@ -709,7 +709,7 @@ impl StreamControlHandle {
             .any(|screen| screen.id == shape.stroke.screen)
         {
             s.annotation
-                .uncertain("批注屏幕已移除，形状绘制已结束".into());
+                .uncertain("標註螢幕已移除，形狀繪製已結束".into());
             return;
         }
         // Refresh the desired laser snapshot even while the previous replace is
@@ -825,7 +825,7 @@ impl StreamControlHandle {
                     d.stroke.points.push(point);
                 } else {
                     d.finished = true;
-                    s.annotation.error = Some("已达到笔迹容量，当前一笔已结束".into());
+                    s.annotation.error = Some("已達到筆跡容量，目前一筆已結束".into());
                 }
             }
         }
@@ -847,7 +847,7 @@ impl StreamControlHandle {
             .is_some_and(|d| !s.screens.iter().any(|v| v.id == d.stroke.screen))
         {
             s.annotation
-                .uncertain("批注屏幕已移除，当前绘制已结束".into());
+                .uncertain("標註螢幕已移除，目前繪製已結束".into());
             return;
         }
         if let Some(d) = &s.annotation.drawing {
@@ -878,7 +878,7 @@ impl StreamControlHandle {
                 s.annotation.enabled = !enable;
             }
             s.annotation
-                .uncertain("批注操作未收到确认，请关闭后重新开启".into());
+                .uncertain("標註操作未收到確認，請關閉後重新開啟".into());
         }
         self.flush_annotation(&mut s);
         self.drive_live_shape(&mut s);
@@ -894,7 +894,7 @@ impl StreamControlHandle {
     fn annotation_history(&self, redo: bool) -> Result<()> {
         let mut s = lock(&self.shared);
         if s.annotation.uncertain {
-            bail!("当前笔迹状态未确认，请先清空");
+            bail!("目前筆跡狀態未確認，請先清空");
         }
         let edit = if redo {
             s.annotation.redo.last()
@@ -918,7 +918,7 @@ impl StreamControlHandle {
     pub(crate) fn annotation_erase(&self, id: u32) -> Result<()> {
         let mut s = lock(&self.shared);
         if s.annotation.uncertain {
-            bail!("当前笔迹状态未确认，请先清空");
+            bail!("目前筆跡狀態未確認，請先清空");
         }
         if let Some(stroke) = s.annotation.strokes.iter().find(|v| v.id == id).cloned() {
             self.edit_annotation(&mut s, Edit::Remove(stroke), Direction::Forward)?;
@@ -942,7 +942,7 @@ impl StreamControlHandle {
     ) -> Result<()> {
         ensure_ready(s)?;
         if !s.annotation.enabled || s.annotation.busy() {
-            bail!("请等待当前批注操作完成");
+            bail!("請等待目前標註操作完成");
         }
         if s.annotation.native_token.is_some() {
             return self.edit_native(s, edit, direction);
@@ -982,7 +982,7 @@ impl StreamControlHandle {
             return Ok(());
         }
         if requests.len() > MAX_PENDING {
-            bail!("本次操作包含的笔迹过多，请清空后继续");
+            bail!("這次操作包含的筆跡過多，請清空後繼續");
         }
         s.annotation.editing = Some(Editing {
             clears_boards: matches!(&edit, Edit::Clear(_)) && s.annotation.uncertain,

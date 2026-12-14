@@ -23,13 +23,13 @@ pub(crate) enum TaskState {
 impl TaskState {
     pub fn label(self) -> &'static str {
         match self {
-            Self::Queued => "等待传输",
-            Self::Running => "传输中",
-            Self::Paused => "已暂停",
-            Self::Failed => "失败",
+            Self::Queued => "等待傳輸",
+            Self::Running => "傳輸中",
+            Self::Paused => "已暫停",
+            Self::Failed => "失敗",
             Self::Done => "已完成",
             Self::Cancelled => "已取消",
-            Self::Skipped => "已跳过",
+            Self::Skipped => "已跳過",
         }
     }
 }
@@ -170,7 +170,7 @@ impl Handle {
         self.service
             .commands
             .try_send(c)
-            .map_err(|_| anyhow::anyhow!("操作队列已满，请稍后再试"))
+            .map_err(|_| anyhow::anyhow!("操作佇列已滿，請稍後再試"))
     }
 }
 pub(super) struct Repository {
@@ -352,14 +352,14 @@ async fn connect(
         .my_binded_devices
         .iter()
         .find(|d| d.device_id == device.device_id)
-        .context("设备已不在当前账号中")?;
+        .context("裝置已不在目前帳號中")?;
     ensure!(
         matches!(d.platform, 1 | 4)
             && d.device_id != client.device_id()
             && d.is_connected()
             && d.controllable
             && d.controlled_support,
-        "设备当前不允许文件连接"
+        "裝置目前不允許檔案連線"
     );
     let policy = client.feature_catalog().policy(d.platform, &d.version_name);
     ControllerConnection::connect_files(client, d, policy, options, stop, approval).await
@@ -440,7 +440,7 @@ async fn run(
                 }
                 if !c.stream_control_handle().file_transfer().supported() {
                     let _ = c.close().await;
-                    anyhow::bail!("被控端不支持当前文件传输协议");
+                    anyhow::bail!("被控端不支援目前檔案傳輸通訊協定");
                 }
                 Ok(c)
             };
@@ -497,7 +497,7 @@ async fn run(
             wire = None;
             let mut s = lock(&state);
             s.connected = false;
-            s.error = Some("被控端已关闭连接权限，传输已暂停".into());
+            s.error = Some("被控端已關閉連線權限，傳輸已暫停".into());
         }
         if alive.as_ref().is_some_and(|a| a.is_finished()) {
             let result = alive.take().unwrap().await;
@@ -514,8 +514,8 @@ async fn run(
             s.connected = false;
             s.remote.busy = false;
             s.error = Some(match result {
-                Ok(Err(e)) => format!("连接已结束：{e}"),
-                _ => "连接已结束，任务已暂停".into(),
+                Ok(Err(e)) => format!("連線已結束：{e}"),
+                _ => "連線已結束，工作已暫停".into(),
             });
         }
         let finished = running
@@ -526,7 +526,7 @@ async fn run(
         for key in finished {
             if let Some((_, t)) = running.remove(&key) {
                 if let Err(e) = t.await {
-                    let message = format!("文件工作线程已停止：{e}");
+                    let message = format!("檔案工作執行緒已停止：{e}");
                     if let Some(mut record) = repo.get(&key) {
                         record.state = TaskState::Failed;
                         record.error = Some(message.clone());
@@ -614,7 +614,7 @@ async fn run(
                     pause_all(&repo, &mut running).await?;
                 }
                 Command::ResumeAll => {
-                    ensure!(wire.is_some(), "请先连接设备");
+                    ensure!(wire.is_some(), "請先連線裝置");
                     let mut records = lock(&repo.records);
                     let mut next = records.clone();
                     for r in &mut next {
@@ -660,7 +660,7 @@ async fn run(
                     }
                 }
                 Command::Browse(remote, path) => {
-                    ensure!(!path.contains('\0') && path.len() < 65536, "目录路径无效");
+                    ensure!(!path.contains('\0') && path.len() < 65536, "資料夾路徑無效");
                     let token = if remote {
                         remote_query.cancel();
                         remote_query = stop.child_token();
@@ -686,7 +686,7 @@ async fn run(
                         let result = if remote {
                             match w {
                                 Some(w) => tasks::directory(w, path, token.clone()).await,
-                                None => Err(anyhow::anyhow!("文件连接未就绪")),
+                                None => Err(anyhow::anyhow!("檔案連線尚未準備好")),
                             }
                         } else {
                             tokio::task::spawn_blocking(move || local_list(&path))
@@ -715,17 +715,17 @@ async fn run(
                     });
                 }
                 Command::Add(records) => {
-                    ensure!(wire.is_some(), "请先连接设备");
+                    ensure!(wire.is_some(), "請先連線裝置");
                     ensure!(
                         lock(&repo.records).len() + records.len() <= 256,
-                        "传输记录已满"
+                        "傳輸記錄已滿"
                     );
                     for r in records {
                         ensure!(
                             matches!(r.policy, 1..=3)
                                 && !r.source.is_empty()
                                 && !r.destination.is_empty(),
-                            "传输参数无效"
+                            "傳輸參數無效"
                         );
                         ensure!(
                             !lock(&repo.records)
@@ -737,7 +737,7 @@ async fn run(
                                         old.state,
                                         TaskState::Queued | TaskState::Running | TaskState::Paused
                                     )),
-                            "同一传输任务已经存在，请继续或取消原任务"
+                            "同一傳輸工作已經存在，請繼續或取消原工作"
                         );
                         repo.save(&r)?;
                     }
@@ -754,12 +754,12 @@ async fn run(
                     }
                 }
                 Command::Resume(key) => {
-                    ensure!(wire.is_some(), "请先重新连接设备");
-                    ensure!(!running.contains_key(&key), "任务正在停止，请稍后继续");
-                    let mut r = repo.get(&key).context("任务不存在")?;
+                    ensure!(wire.is_some(), "請先重新連線裝置");
+                    ensure!(!running.contains_key(&key), "工作正在停止，請稍後繼續");
+                    let mut r = repo.get(&key).context("工作不存在")?;
                     ensure!(
                         matches!(r.state, TaskState::Paused | TaskState::Failed),
-                        "任务不可继续"
+                        "工作不可繼續"
                     );
                     r.state = TaskState::Queued;
                     r.error = None;
@@ -770,7 +770,7 @@ async fn run(
                         c.cancel();
                         t.await?;
                     }
-                    let mut r = repo.get(&key).context("任务不存在")?;
+                    let mut r = repo.get(&key).context("工作不存在")?;
                     if !matches!(
                         r.state,
                         TaskState::Done | TaskState::Cancelled | TaskState::Skipped
@@ -783,7 +783,7 @@ async fn run(
                             } else if r.started {
                                 let w = wire
                                     .as_ref()
-                                    .context("请连接设备后取消，以清理远端临时文件")?;
+                                    .context("請連線裝置後取消，以清理遠端臨時檔案")?;
                                 tasks::operation(
                                     w.clone(),
                                     Req::ClearSendTemp(ClearSendTemp {
@@ -799,7 +799,7 @@ async fn run(
                         r.state = TaskState::Cancelled;
                         r.error = cleanup
                             .err()
-                            .map(|e| format!("已取消；临时文件清理未完成：{e:#}"));
+                            .map(|e| format!("已取消。臨時檔案清理未完成：{e:#}"));
                         repo.save(&r)?;
                     } else {
                         let mut records = lock(&repo.records);
@@ -814,7 +814,7 @@ async fn run(
                     }
                 }
                 c @ (Command::Create(..) | Command::Rename(..) | Command::Delete(..)) => {
-                    ensure!(!lock(&state).operation_busy, "请等待文件操作完成");
+                    ensure!(!lock(&state).operation_busy, "請等待檔案操作完成");
                     lock(&state).operation_busy = true;
                     let repo = repo.clone();
                     let w = wire.clone();
@@ -873,7 +873,7 @@ async fn pause_all(
     let mut failure = None;
     for (key, (_, task)) in running.drain() {
         if let Err(error) = task.await {
-            let message = format!("文件工作线程已停止：{error}");
+            let message = format!("檔案工作執行緒已停止：{error}");
             if let Some(mut record) = repo.get(&key) {
                 record.state = TaskState::Failed;
                 record.error = Some(message.clone());
@@ -934,7 +934,7 @@ pub(super) fn local_list(path: &str) -> Result<Vec<FileEntry>> {
         #[cfg(not(windows))]
         let mut entries = vec![FileEntry {
             entry_type: 3,
-            name: "文件系统 (/)".into(),
+            name: "檔案系統 (/)".into(),
             full_path: "/".into(),
             icon_type: "disk".into(),
             ..Default::default()
@@ -983,7 +983,7 @@ pub(super) fn local_list(path: &str) -> Result<Vec<FileEntry>> {
                     .unwrap_or_default()
             },
         });
-        ensure!(entries.len() <= storage::MAX_FILES, "目录项目过多");
+        ensure!(entries.len() <= storage::MAX_FILES, "資料夾項目過多");
     }
     entries.sort_by(|a, b| {
         (a.entry_type >= 4, a.name.to_lowercase()).cmp(&(b.entry_type >= 4, b.name.to_lowercase()))
@@ -999,19 +999,19 @@ async fn manage(c: Command, wire: Option<Arc<Transport>>, stop: CancellationToke
     };
     if kind < 2 {
         let n = storage::safe_relative(&name)?;
-        ensure!(n.components().count() == 1, "请输入单个文件名");
+        ensure!(n.components().count() == 1, "請輸入單個檔名");
     }
     if kind != 0 {
         ensure!(
             !path.trim_end_matches(['\\', '/']).is_empty()
                 && path.trim_end_matches(['\\', '/']) != ":"
                 && !path.trim_end_matches(['\\', '/']).ends_with(':'),
-            "不能修改或删除磁盘根目录"
+            "不能修改或刪除磁碟根資料夾"
         );
     }
     if remote {
         if kind == 0 {
-            tasks::create_directory(wire.context("文件连接未就绪")?, path, name, stop).await?;
+            tasks::create_directory(wire.context("檔案連線尚未準備好")?, path, name, stop).await?;
             return Ok(());
         }
         let req = match kind {
@@ -1021,7 +1021,7 @@ async fn manage(c: Command, wire: Option<Arc<Transport>>, stop: CancellationToke
             1 => {
                 let parent = path
                     .rsplit_once(['\\', '/'])
-                    .context("不能重命名远端根目录")?
+                    .context("不能重新命名遠端根資料夾")?
                     .0;
                 Req::Rename(FileRename {
                     new_name: join_remote(parent, &name),
@@ -1035,17 +1035,17 @@ async fn manage(c: Command, wire: Option<Arc<Transport>>, stop: CancellationToke
                 recursive: true,
             }),
         };
-        tasks::operation(wire.context("文件连接未就绪")?, req, stop)
+        tasks::operation(wire.context("檔案連線尚未準備好")?, req, stop)
             .await
             .map(|_| ())
     } else {
         tokio::task::spawn_blocking(move || -> Result<()> {
-            ensure!(!stop.is_cancelled(), "文件操作已取消，未执行");
+            ensure!(!stop.is_cancelled(), "檔案操作已取消，未執行");
             let p = PathBuf::from(path);
             let parent = storage::canonical_dir(if kind == 0 {
                 &p
             } else {
-                p.parent().context("不能操作磁盘根目录")?
+                p.parent().context("不能操作磁碟根資料夾")?
             })?;
             let relative = if kind == 0 {
                 storage::safe_relative(&name)?
@@ -1053,17 +1053,17 @@ async fn manage(c: Command, wire: Option<Arc<Transport>>, stop: CancellationToke
                 storage::safe_relative(
                     p.file_name()
                         .and_then(|n| n.to_str())
-                        .context("文件名无效")?,
+                        .context("檔名無效")?,
                 )?
             };
             let _locks = storage::parents(&parent, &relative, false)?;
             let target = parent.join(&relative);
-            ensure!(!stop.is_cancelled(), "文件操作已取消，未执行");
+            ensure!(!stop.is_cancelled(), "檔案操作已取消，未執行");
             match kind {
                 0 => std::fs::create_dir(target)?,
                 1 => {
-                    ensure!(!parent.join(&name).exists(), "目标名称已经存在");
-                    ensure!(!stop.is_cancelled(), "文件操作已取消，未执行");
+                    ensure!(!parent.join(&name).exists(), "目標名稱已經存在");
+                    ensure!(!stop.is_cancelled(), "檔案操作已取消，未執行");
                     std::fs::rename(target, parent.join(name))?;
                 }
                 2 => std::fs::remove_file(target)?,

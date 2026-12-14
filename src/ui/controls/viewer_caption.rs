@@ -24,7 +24,7 @@ pub(crate) fn viewer_fullscreen_handle(ui: &mut egui::Ui) -> (egui::Response, eg
         egui::StrokeKind::Outside,
     );
     response.widget_info(|| {
-        egui::WidgetInfo::labeled(egui::WidgetType::Button, ui.is_enabled(), "展开全屏操作栏")
+        egui::WidgetInfo::labeled(egui::WidgetType::Button, ui.is_enabled(), "展開全螢幕工具列")
     });
     (response, hit_rect)
 }
@@ -98,10 +98,10 @@ pub(crate) fn viewer_caption_button(
                 ui.is_enabled(),
                 match icon {
                     ViewerCaptionIcon::Minimize => "最小化",
-                    ViewerCaptionIcon::Fullscreen => "全屏",
-                    ViewerCaptionIcon::ExitFullscreen => "退出全屏",
-                    ViewerCaptionIcon::Close => "关闭",
-                    _ => "窗口操作",
+                    ViewerCaptionIcon::Fullscreen => "全螢幕",
+                    ViewerCaptionIcon::ExitFullscreen => "結束全螢幕",
+                    ViewerCaptionIcon::Close => "關閉",
+                    _ => "視窗操作",
                 },
             )
         });

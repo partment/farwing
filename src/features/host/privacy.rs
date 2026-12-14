@@ -22,12 +22,12 @@ use isolated::{default_speaker, lock_screen, set_speaker_mute, speaker_changes};
 
 #[cfg(target_os = "linux")]
 fn default_speaker() -> Result<Option<(String, bool)>> {
-    anyhow::bail!("此系统的被控端暂不支持静音")
+    anyhow::bail!("此系統的被控端暫時不支援靜音")
 }
 
 #[cfg(target_os = "linux")]
 fn set_speaker_mute(_: &str, _: bool) -> Result<()> {
-    anyhow::bail!("此系统的被控端暂不支持静音")
+    anyhow::bail!("此系統的被控端暫時不支援靜音")
 }
 
 #[cfg(windows)]
@@ -38,7 +38,7 @@ fn lock_screen() -> Result<()> {
 
 #[cfg(target_os = "linux")]
 fn lock_screen() -> Result<()> {
-    anyhow::bail!("此系统的被控端暂不支持远程结束后锁屏")
+    anyhow::bail!("此系統的被控端暫時不支援連線結束後鎖定螢幕")
 }
 
 // 旧记录只有一台设备，未静音时为 null。
@@ -258,7 +258,7 @@ fn follow_speaker(stop: std::sync::mpsc::Receiver<()>) {
 }
 
 fn mute() -> Result<()> {
-    let (device, muted) = default_speaker()?.context("没有可静音的播放设备")?;
+    let (device, muted) = default_speaker()?.context("沒有可靜音的播放裝置")?;
     if muted {
         return Ok(());
     }
@@ -300,13 +300,13 @@ fn path() -> Result<PathBuf> {
         return Ok(crate::platform::host_service::vault::root()?.join("privacy.json"));
     }
     Ok(crate::platform::paths::local_app_data()
-        .context("本地配置目录不可用")?
+        .context("本機設定資料夾不可用")?
         .join("OpenUUYC/privacy.json"))
 }
 
 fn load() -> Result<Record> {
     match std::fs::read(path()?) {
-        Ok(bytes) => serde_json::from_slice(&bytes).context("被控端隐私设置记录损坏"),
+        Ok(bytes) => serde_json::from_slice(&bytes).context("被控端隱私權設定記錄損壞"),
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(Record::default()),
         Err(error) => Err(error.into()),
     }
@@ -317,7 +317,7 @@ fn update(change: impl FnOnce(&mut Record)) -> Result<()> {
     let path = path()?;
     let mut record = load()?;
     change(&mut record);
-    std::fs::create_dir_all(path.parent().context("被控端隐私设置路径无效")?)?;
+    std::fs::create_dir_all(path.parent().context("被控端隱私權設定路徑無效")?)?;
     let temporary = path.with_extension("tmp");
     let mut file = std::fs::File::create(&temporary)?;
     file.write_all(&serde_json::to_vec(&record)?)?;

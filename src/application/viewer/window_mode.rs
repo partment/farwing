@@ -13,8 +13,8 @@ pub(crate) enum ViewerWindowMode {
 impl ViewerWindowMode {
     pub(crate) const fn label(self) -> &'static str {
         match self {
-            Self::Shared => "共享观看窗口",
-            Self::Separate => "每台设备独立窗口",
+            Self::Shared => "分享觀看視窗",
+            Self::Separate => "每台裝置獨立視窗",
         }
     }
 
@@ -44,13 +44,13 @@ impl ViewerWindowMode {
             }
             Err(error) => return Err(error.into()),
         };
-        let saved: Preferences = serde_json::from_slice(&bytes).context("读取观看窗口设置失败")?;
+        let saved: Preferences = serde_json::from_slice(&bytes).context("讀取觀看視窗設定失敗")?;
         Ok(saved.window_mode)
     }
 
     fn save_to(self, path: &Path) -> Result<()> {
         use std::io::Write;
-        let parent = path.parent().context("观看窗口设置目录无效")?;
+        let parent = path.parent().context("觀看視窗設定資料夾無效")?;
         std::fs::create_dir_all(parent)?;
         let temporary = parent.join(format!(".viewer-preferences-{}.tmp", uuid::Uuid::new_v4()));
         let result = (|| -> Result<()> {
@@ -69,7 +69,7 @@ impl ViewerWindowMode {
         if result.is_err() {
             let _ = std::fs::remove_file(&temporary);
         }
-        result.context("保存观看窗口设置失败")
+        result.context("儲存觀看視窗設定失敗")
     }
 }
 

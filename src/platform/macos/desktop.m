@@ -259,9 +259,9 @@ bool fw_wallpaper_pixels(const uint8_t *bytes, size_t count, uint8_t *rgba, uint
 
 // A TTC file contains multiple regional variants and weights. Return the
 // selected face as well as its URL so egui doesn't silently use face zero.
-bool fw_cjk_font(char *path, size_t capacity, uint32_t *index) {
+bool fw_cjk_font(char *path, size_t capacity, uint32_t *index, uint32_t *fallback) {
     @autoreleasepool {
-        NSString *name = @"PingFangSC-Regular";
+        NSString *name = @"PingFangTC-Regular";
         CTFontRef font = CTFontCreateWithName((__bridge CFStringRef)name, 14, NULL);
         if (!font)
             return false;
@@ -271,16 +271,17 @@ bool fw_cjk_font(char *path, size_t capacity, uint32_t *index) {
             return false;
         NSArray *faces =
             CFBridgingRelease(CTFontManagerCreateFontDescriptorsFromURL((__bridge CFURLRef)url));
+        *index = *fallback = UINT32_MAX;
         for (NSUInteger i = 0; i < faces.count; ++i) {
             CTFontDescriptorRef face = (__bridge CTFontDescriptorRef)faces[i];
             NSString *faceName =
                 CFBridgingRelease(CTFontDescriptorCopyAttribute(face, kCTFontNameAttribute));
-            if ([name isEqualToString:faceName]) {
+            if ([name isEqualToString:faceName])
                 *index = (uint32_t)i;
-                return true;
-            }
+            if ([faceName isEqualToString:@"PingFangSC-Regular"])
+                *fallback = (uint32_t)i;
         }
-        return false;
+        return *index != UINT32_MAX || *fallback != UINT32_MAX;
     }
 }
 
@@ -416,6 +417,22 @@ void *fw_tray(FWTrayCallback callback) {
                                                      andSelector:@selector(reopen:withReplyEvent:)
                                                    forEventClass:kCoreEventClass
                                                       andEventID:kAEReopenApplication];
+
+    NSMenu *applicationMenu = NSApp.mainMenu.itemArray.firstObject.submenu;
+    for (NSMenuItem *item in applicationMenu.itemArray) {
+        if (item.action == @selector(orderFrontStandardAboutPanel:))
+            item.title = @"關於 OpenUUYC";
+        else if (item.action == @selector(hide:))
+            item.title = @"隱藏 OpenUUYC";
+        else if (item.action == @selector(hideOtherApplications:))
+            item.title = @"隱藏其他應用程式";
+        else if (item.action == @selector(unhideAllApplications:))
+            item.title = @"全部顯示";
+        else if (item.action == @selector(terminate:))
+            item.title = @"結束 OpenUUYC";
+        else if (item.submenu && item.submenu == NSApp.servicesMenu)
+            item.title = @"服務";
+    }
     return (__bridge_retained void *)tray;
 }
 void fw_tray_active(void *p, bool active) {

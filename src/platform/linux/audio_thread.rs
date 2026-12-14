@@ -12,5 +12,5 @@ pub(crate) fn initialize() -> Result<()> {
 
 /// 上面那一步的结果，日志里跟着一起打。Windows 报的是公寓类型。
 pub(crate) fn description() -> String {
-    "没有 COM 公寓（非 Windows 平台）".to_owned()
+    "沒有 COM 公寓（非 Windows 平台）".to_owned()
 }

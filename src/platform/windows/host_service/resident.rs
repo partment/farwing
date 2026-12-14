@@ -68,7 +68,7 @@ pub(crate) fn call(request: Request) -> Result<Reply> {
                 {
                     ()
                 }
-                Ok(None) => anyhow::bail!("被控后台尚未启动"),
+                Ok(None) => anyhow::bail!("被控背景尚未啟動"),
                 Err(error) => return Err(error),
             }
             std::thread::sleep(Duration::from_millis(50));
@@ -89,7 +89,7 @@ pub(crate) fn call(request: Request) -> Result<Reply> {
 pub(crate) async fn request(request: Request) -> Result<Reply> {
     tokio::task::spawn_blocking(move || call(request))
         .await
-        .context("被控后台请求中断")?
+        .context("被控背景請求中斷")?
 }
 
 /// A missing pipe is not proof that the host has stopped. Check SCM before
@@ -101,7 +101,7 @@ pub(crate) async fn pause_for_exit() -> Result<()> {
         }
         match call(Request::Pause) {
             Ok(Reply::Done) => Ok(()),
-            Ok(_) => anyhow::bail!("结束被控后台返回无效响应"),
+            Ok(_) => anyhow::bail!("結束被控背景返回無效回應"),
             Err(error) => match super::install::running() {
                 Ok(false) => Ok(()),
                 _ => Err(error),
@@ -109,7 +109,7 @@ pub(crate) async fn pause_for_exit() -> Result<()> {
         }
     })
     .await
-    .context("被控后台退出请求中断")?
+    .context("被控背景結束請求中斷")?
 }
 
 fn authorize(pipe: &Pipe) -> Result<()> {
@@ -121,7 +121,7 @@ fn authorize(pipe: &Pipe) -> Result<()> {
     let sid = vault::sid(pid)?;
     ensure!(
         sid == "S-1-5-18" || Some(sid) == vault::owner()?,
-        "该 Windows 用户无权管理被控服务"
+        "該 Windows 使用者無權管理被控服務"
     );
     Ok(())
 }
@@ -180,7 +180,7 @@ pub(crate) fn supervise(running: impl Fn() -> bool + Sync) -> Result<()> {
         result.and(
             server
                 .join()
-                .map_err(|_| anyhow::anyhow!("后台控制线程异常"))?,
+                .map_err(|_| anyhow::anyhow!("背景控制執行緒異常"))?,
         )
     })
 }
@@ -249,7 +249,7 @@ fn control_connection(
                                 .checked()?,
                             Reply::Done
                         ),
-                        "新版执行进程尚未就绪"
+                        "新版執行處理程序尚未準備好"
                     );
                     crate::platform::windows::components::migration::finish_machine(&target)
                         .map(Reply::Migration)
@@ -284,7 +284,7 @@ fn control_connection(
                 request => {
                     ensure!(
                         !paused.load(Ordering::Acquire),
-                        "被控后台已退出，请重新打开程序"
+                        "被控背景已結束，請重新開啟程式"
                     );
                     if forward
                         .as_ref()
@@ -321,14 +321,14 @@ fn wait_for_session(
     loop {
         ensure!(
             running() && !paused.load(Ordering::Acquire),
-            "后台启动等待已取消"
+            "背景啟動等待已取消"
         );
         let pid = child.load(Ordering::Acquire);
         if pid != 0 {
             match Pipe::client(SESSION) {
                 Ok(Some(pipe)) => {
                     if child.load(Ordering::Acquire) == pid {
-                        ensure!(pipe.peer_pid(false)? == pid, "被控后台进程身份不匹配");
+                        ensure!(pipe.peer_pid(false)? == pid, "被控背景處理程序身分不相符");
                         if waited {
                             tracing::info!(
                                 pid,
@@ -354,7 +354,7 @@ fn wait_for_session(
         }
         ensure!(
             started.elapsed() < Duration::from_secs(10),
-            "等待本机被控后台就绪超时，请检查服务状态"
+            "等待遠端存取背景準備完成逾時，請檢查服務狀態"
         );
         waited = true;
         // Poll readiness only: no RPC has been sent, and no side effect is replayed.
@@ -431,7 +431,7 @@ fn boot_pause(value: Option<bool>) -> Result<bool> {
             };
             ensure!(
                 result.is_ok() || result == windows::Win32::Foundation::ERROR_FILE_NOT_FOUND,
-                "无法读取本次开机退出状态"
+                "無法讀取這次開機結束狀態"
             );
             Ok(value != 0)
         }
@@ -444,7 +444,7 @@ fn boot_pause(value: Option<bool>) -> Result<bool> {
 pub(crate) fn run(parent: u32) -> Result<()> {
     ensure!(
         vault::sid(std::process::id())? == "S-1-5-18",
-        "无人值守进程只能由系统服务启动"
+        "無人操作處理程序只能由系統服務啟動"
     );
     super::install::verify_running(parent)?;
     process::verify_image(parent)?;
@@ -522,7 +522,7 @@ pub(crate) fn run(parent: u32) -> Result<()> {
                     let alive = &alive;
                     workers.push(workers_scope.spawn(move || {
                         let result = (|| -> Result<()> {
-                            ensure!(pipe.peer_pid(true)? == parent, "后台命令不属于服务进程");
+                            ensure!(pipe.peer_pid(true)? == parent, "背景指令不屬於服務處理程序");
                             while alive() {
                                 if !pipe.available()? {
                                     continue;
@@ -553,8 +553,8 @@ pub(crate) fn run(parent: u32) -> Result<()> {
         stop.cancel();
         displays
             .join()
-            .map_err(|_| anyhow::anyhow!("显示维护线程异常"))?;
-        result.and(io.join().map_err(|_| anyhow::anyhow!("后台命令线程异常"))?)
+            .map_err(|_| anyhow::anyhow!("顯示維護執行緒異常"))?;
+        result.and(io.join().map_err(|_| anyhow::anyhow!("背景指令執行緒異常"))?)
     })
 }
 type Incoming = tokio::sync::mpsc::Receiver<(Request, tokio::sync::oneshot::Sender<Reply>)>;
@@ -569,7 +569,7 @@ async fn run_account(mut incoming: Incoming, running: &impl Fn() -> bool) -> Res
                 ) {
                     Reply::Done
                 } else {
-                    Reply::Error("本机尚未授权常驻被控".into())
+                    Reply::Error("本機尚未授權常駐被控".into())
                 };
                 let _ = reply.send(result);
             } else if incoming.is_closed() {
@@ -616,7 +616,7 @@ async fn run_authorized_account(
             }
             if let Some((request, reply)) = command {
                 if paused()? && !matches!(&request,Request::Pause|Request::Quiescent|Request::DeploymentReady) {
-                    let _=reply.send(Reply::Error("被控后台已暂停".into()));
+                    let _=reply.send(Reply::Error("被控背景已暫停".into()));
                     continue;
                 }
                 let result: Result<Reply> = match request {
@@ -638,12 +638,12 @@ async fn run_authorized_account(
                         while !(super::activity::idle() && super::user_backend::idle().unwrap_or(false)) && std::time::Instant::now()<deadline {
                             tokio::time::sleep(Duration::from_millis(20)).await;
                         }
-                        if super::activity::idle() && super::user_backend::idle()? {Ok(Reply::Done)}else{Err(anyhow::anyhow!("会话资源尚未排空"))}
+                        if super::activity::idle() && super::user_backend::idle()? {Ok(Reply::Done)}else{Err(anyhow::anyhow!("工作階段資源尚未排空"))}
                     },
                     Request::Quiescent => {
                         if client.as_ref().is_none_or(|c|c.host.status().connection.is_none())
                             && preparation.is_none() && initializers.is_empty() && super::activity::idle() && super::user_backend::idle()? {Ok(Reply::Done)}
-                        else{Err(anyhow::anyhow!("后台仍有活动会话"))}
+                        else{Err(anyhow::anyhow!("背景仍有活動工作階段"))}
                     },
                     Request::PrepareUpdate => {
                         if let Some(current)=&client {current.host.prepare_update().await.map(|_|Reply::Done)} else {Ok(Reply::Done)}
@@ -675,7 +675,7 @@ async fn run_authorized_account(
                         .map(|_| Reply::Done),
                     request => {
                         async {
-                            let current = client.as_ref().context("后台尚未恢复账号")?;
+                            let current = client.as_ref().context("背景尚未恢復帳號")?;
                             let account = current.generation();
                             match request {
                                 Request::Snapshot { ui, device_cursor } => {
@@ -706,17 +706,17 @@ async fn run_authorized_account(
                                     capabilities: current.host.capabilities().map(|v| (*v).clone()),
                                 })))},
                                 Request::Assist { account: expected, action } => {
-                                    ensure!(expected == account, "账号已改变");
+                                    ensure!(expected == account, "帳號已改變");
                                     current.host.assistance.act(action)?;
                                     Ok(Reply::Done)
                                 },
-                                Request::RefreshWol => {ensure!(!current.is_guest(), "请先登录");current.host.wol.refresh();Ok(Reply::Done)},
+                                Request::RefreshWol => {ensure!(!current.is_guest(), "請先登入");current.host.wol.refresh();Ok(Reply::Done)},
                                 Request::WolSetup { account: expected, action } => {
-                                    ensure!(expected == account && !current.is_guest(), "账号已改变或未登录");
+                                    ensure!(expected == account && !current.is_guest(), "帳號已改變或未登入");
                                     current.host.wol_setup.act(action)?;
                                     Ok(Reply::Done)
                                 },
-                                Request::RefreshPublication => {ensure!(!current.is_guest(), "请先登录");crate::account::reporting::REFRESH.notify_one();Ok(Reply::Done)},
+                                Request::RefreshPublication => {ensure!(!current.is_guest(), "請先登入");crate::account::reporting::REFRESH.notify_one();Ok(Reply::Done)},
                                 Request::Settings {
                                     account: expected,
                                     allowed,
@@ -734,7 +734,7 @@ async fn run_authorized_account(
                                     wol,
                                     device_policies,
                                 } => {
-                                    ensure!(expected == account, "账号已改变");
+                                    ensure!(expected == account, "帳號已改變");
                                     encoding.validate()?;
                                     if let Some(device)=&audio_device {device.validate()?;}
                                     current.host.set_encoding_settings(encoding)?;
@@ -758,22 +758,22 @@ async fn run_authorized_account(
                                     Ok(Reply::Done)
                                 }
                                 Request::Disconnect { account: expected, session } => {
-                                    ensure!(expected == account, "账号已改变");
-                                    ensure!(current.host.disconnect_session(&session), "该连接已结束或已更换");
+                                    ensure!(expected == account, "帳號已改變");
+                                    ensure!(current.host.disconnect_session(&session), "該連線已結束或已更換");
                                     Ok(Reply::Done)
                                 }
                                 Request::Retry { account: expected } => {
-                                    ensure!(expected == account, "账号已改变");
+                                    ensure!(expected == account, "帳號已改變");
                                     current.host.retry();
                                     Ok(Reply::Done)
                                 }
                                 Request::Retire { account: expected } => {
-                                    ensure!(expected == account, "账号已改变");
+                                    ensure!(expected == account, "帳號已改變");
                                     blocked = account;
                                     current.retire();
                                     Ok(Reply::Done)
                                 }
-                                _ => anyhow::bail!("后台命令无效"),
+                                _ => anyhow::bail!("背景指令無效"),
                             }
                         }
                         .await

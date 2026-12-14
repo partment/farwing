@@ -11,7 +11,7 @@ pub(super) async fn run_rule(
 ) {
     let result=async {
         rule.validate()?;
-        let socket=Arc::new(UdpSocket::bind(SocketAddr::new(rule.local_addr,rule.local_port)).await.context("无法监听 UDP 端口")?);
+        let socket=Arc::new(UdpSocket::bind(SocketAddr::new(rule.local_addr,rule.local_port)).await.context("無法監聽 UDP 連接埠")?);
         lock(&stats).listening=true;
         let mut flows=HashMap::<SocketAddr,mpsc::Sender<Bytes>>::new();
         let mut jobs=JoinSet::new();
@@ -88,21 +88,21 @@ async fn association(
         biased;
         _=stop.cancelled()=>Ok(()),
         result=async {
-            transport.handshake(&rule,stream,&mut incoming).await.context("UDP 需要支持此功能的 OpenUUYC 被控端")?;
+            transport.handshake(&rule,stream,&mut incoming).await.context("UDP 需要支援此功能的 OpenUUYC 被控端")?;
             lock(&stats).error=None;
             loop {
                 tokio::select! {
                     _=tokio::time::sleep(Duration::from_secs(60))=>return Ok(()),
                     packet=packets.recv()=>{
-                        let packet=packet.context("UDP 监听已关闭")?;
+                        let packet=packet.context("UDP 監聽已關閉")?;
                         let size=packet.len();
                         transport.send(rule.id,stream,18,packet).await?;
                         lock(&stats).sent+=size as u64;
                     },
                     message=incoming.recv()=>{
-                        let message=message.context("UDP 通道已关闭")?;
+                        let message=message.context("UDP 通道已關閉")?;
                         if message.frame.kind==19 {return Ok(());}
-                        ensure!(message.frame.kind==18 && message.frame.payload.len()<=65_507,"无效 UDP 数据报");
+                        ensure!(message.frame.kind==18 && message.frame.payload.len()<=65_507,"無效 UDP 封包");
                         socket.send_to(&message.frame.payload,source).await?;
                         lock(&stats).received+=message.frame.payload.len() as u64;
                     }

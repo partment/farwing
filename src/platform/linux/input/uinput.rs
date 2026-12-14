@@ -184,7 +184,7 @@ impl Device {
             .read(true)
             .write(true)
             .open("/dev/uinput")
-            .context("无法打开 /dev/uinput（需要 udev 规则授予的写权限）")?;
+            .context("無法開啟 /dev/uinput（需要 udev 規則授予的寫權限）")?;
         let device = Self { file };
         capabilities(&device)?;
         let mut setup = UinputSetup {
@@ -198,12 +198,12 @@ impl Device {
             ff_effect_id: 0,
         };
         let bytes = name.as_bytes();
-        ensure!(bytes.len() < UINPUT_MAX_NAME_SIZE, "设备名过长");
+        ensure!(bytes.len() < UINPUT_MAX_NAME_SIZE, "裝置名過長");
         setup.name[..bytes.len()].copy_from_slice(bytes);
-        ioctl(device.raw(), UI_DEV_SETUP, &mut setup).context("UI_DEV_SETUP 失败")?;
+        ioctl(device.raw(), UI_DEV_SETUP, &mut setup).context("UI_DEV_SETUP 失敗")?;
         // Safe because the argument is unused for a `_IO` request.
         if unsafe { libc::ioctl(device.raw(), UI_DEV_CREATE) } < 0 {
-            bail!("创建虚拟输入设备失败：{}", std::io::Error::last_os_error());
+            bail!("建立虛擬輸入裝置失敗：{}", std::io::Error::last_os_error());
         }
         Ok(device)
     }
@@ -213,23 +213,23 @@ impl Device {
     }
 
     fn event_type(&self, type_: u16) -> Result<()> {
-        ioctl_value(self.raw(), UI_SET_EVBIT, u32::from(type_)).context("设置事件类型失败")
+        ioctl_value(self.raw(), UI_SET_EVBIT, u32::from(type_)).context("設定事件類型失敗")
     }
 
     fn key(&self, code: u16) -> Result<()> {
-        ioctl_value(self.raw(), UI_SET_KEYBIT, u32::from(code)).context("设置按键能力失败")
+        ioctl_value(self.raw(), UI_SET_KEYBIT, u32::from(code)).context("設定按鍵能力失敗")
     }
 
     fn relative(&self, axis: u16) -> Result<()> {
-        ioctl_value(self.raw(), UI_SET_RELBIT, u32::from(axis)).context("设置相对轴失败")
+        ioctl_value(self.raw(), UI_SET_RELBIT, u32::from(axis)).context("設定相對軸失敗")
     }
 
     fn led(&self, led: u16) -> Result<()> {
-        ioctl_value(self.raw(), UI_SET_LEDBIT, u32::from(led)).context("设置指示灯失败")
+        ioctl_value(self.raw(), UI_SET_LEDBIT, u32::from(led)).context("設定指示燈失敗")
     }
 
     fn property(&self, property: u32) -> Result<()> {
-        ioctl_value(self.raw(), UI_SET_PROPBIT, property).context("设置设备属性失败")
+        ioctl_value(self.raw(), UI_SET_PROPBIT, property).context("設定裝置屬性失敗")
     }
 
     fn absolute(&self, axis: u16, maximum: i32, resolution: i32) -> Result<()> {
@@ -242,14 +242,14 @@ impl Device {
             },
             ..Default::default()
         };
-        ioctl_value(self.raw(), UI_SET_ABSBIT, u32::from(axis)).context("设置绝对轴失败")?;
-        ioctl(self.raw(), UI_ABS_SETUP, &mut setup).context("设置绝对轴范围失败")
+        ioctl_value(self.raw(), UI_SET_ABSBIT, u32::from(axis)).context("設定絕對軸失敗")?;
+        ioctl(self.raw(), UI_ABS_SETUP, &mut setup).context("設定絕對軸範圍失敗")
     }
 
     /// 绝对指针：`ABS_X`/`ABS_Y` 的范围固定为 `0..=AXIS_MAX`，合成器把它按
     /// 比例映射到自己全部输出的外接矩形上。
     fn open_absolute() -> Result<Self> {
-        Self::create("OpenUUYC 虚拟绝对鼠标", |device| {
+        Self::create("OpenUUYC 虛擬絕對滑鼠", |device| {
             device.event_type(EV_KEY)?;
             for button in [BTN_LEFT, BTN_RIGHT, BTN_MIDDLE, BTN_SIDE, BTN_EXTRA] {
                 device.key(button)?;
@@ -262,7 +262,7 @@ impl Device {
             // are a fraction of the whole desk.
             device.property(INPUT_PROP_POINTER)
         })
-        .context("创建虚拟绝对鼠标失败")
+        .context("建立虛擬絕對滑鼠失敗")
     }
 
     /// Writes a run of events and closes it with a report, which is what makes
@@ -292,7 +292,7 @@ impl Device {
         };
         let written = unsafe { libc::write(self.raw(), bytes.as_ptr().cast(), bytes.len()) };
         if written < 0 {
-            bail!("写入输入事件失败：{}", std::io::Error::last_os_error());
+            bail!("寫入輸入事件失敗：{}", std::io::Error::last_os_error());
         }
         Ok(())
     }
@@ -327,7 +327,7 @@ pub(super) struct Touchscreen {
 
 impl Touchscreen {
     fn create() -> Result<Self> {
-        let device = Device::create("OpenUUYC 虚拟触摸屏", |device| {
+        let device = Device::create("OpenUUYC 虛擬觸控螢幕", |device| {
             device.event_type(EV_KEY)?;
             device.key(BTN_TOUCH)?;
             device.event_type(EV_ABS)?;
@@ -341,7 +341,7 @@ impl Touchscreen {
             // 直接设备：坐标落在某一块输出上，而不是像鼠标那样在整张桌子上。
             device.property(INPUT_PROP_DIRECT)
         })
-        .context("创建虚拟触摸屏失败")?;
+        .context("建立虛擬觸控螢幕失敗")?;
         Ok(Self {
             device,
             contacts: Contacts::default(),
@@ -456,7 +456,7 @@ impl Contacts {
                         .used
                         .iter()
                         .position(|used| !used)
-                        .context("虚拟触摸屏的触点已经用满")?;
+                        .context("虛擬觸控螢幕的觸點已經用滿")?;
                     self.used[slot] = true;
                     // 新触点要一个新的 tracking id；抬起时把那个槽位的 id 写回 -1。
                     let contact = Contact {
@@ -733,9 +733,9 @@ impl Injector {
     pub(super) fn open() -> Result<Self> {
         ensure!(
             std::path::Path::new("/dev/uinput").exists(),
-            "/dev/uinput 不存在（内核缺少 uinput 模块）"
+            "/dev/uinput 不存在（核心缺少 uinput 模組）"
         );
-        let keyboard = Device::create("OpenUUYC 虚拟键盘", |device| {
+        let keyboard = Device::create("OpenUUYC 虛擬鍵盤", |device| {
             device.event_type(EV_KEY)?;
             // 键盘键（`evdev` 能映射到的都在 256 以下）之外什么也不声明：声明
             // BTN_TOUCH、BTN_TOOL_* 或手柄那一段会让 udev 与 libinput 把这台设备
@@ -749,8 +749,8 @@ impl Injector {
             }
             Ok(())
         })
-        .context("创建虚拟键盘失败")?;
-        let relative = Device::create("OpenUUYC 虚拟鼠标", |device| {
+        .context("建立虛擬鍵盤失敗")?;
+        let relative = Device::create("OpenUUYC 虛擬滑鼠", |device| {
             device.event_type(EV_KEY)?;
             for button in [BTN_LEFT, BTN_RIGHT, BTN_MIDDLE, BTN_SIDE, BTN_EXTRA] {
                 device.key(button)?;
@@ -761,16 +761,16 @@ impl Injector {
             }
             device.property(INPUT_PROP_DIRECT)
         })
-        .context("创建虚拟鼠标失败")?;
+        .context("建立虛擬滑鼠失敗")?;
         // 绝对定位另建一台设备，越早建越好：合成器接手它要几百毫秒。轴范围
         // 固定，用不用它由引擎按合成器布局决定。
         let absolute = match Absolute::create() {
             Ok(absolute) => {
-                tracing::info!("虚拟绝对指针已就绪，绝对定位按合成器布局解算");
+                tracing::info!("虛擬絕對指標已準備好，絕對定位按合成器設定解算");
                 Some(absolute)
             }
             Err(error) => {
-                tracing::warn!(%error, "虚拟绝对指针不可用，绝对定位改用相对移动");
+                tracing::warn!(%error, "虛擬絕對指標不可用，絕對定位改用相對移動");
                 None
             }
         };
@@ -778,11 +778,11 @@ impl Injector {
         // 一块从来收不到触点的触摸屏什么也不影响，所以它和设备一起常驻。
         let touchscreen = match Touchscreen::create() {
             Ok(touchscreen) => {
-                tracing::info!("虚拟触摸屏已就绪，控制器用平板触摸模式时由合成器派发多点触摸");
+                tracing::info!("虛擬觸控螢幕已準備好，控制器用平板觸控模式時由合成器派發多點觸控");
                 Some(touchscreen)
             }
             Err(error) => {
-                tracing::warn!(%error, "没有虚拟触摸屏，触摸退回单指模拟");
+                tracing::warn!(%error, "沒有虛擬觸控螢幕，觸控退回單指模擬");
                 None
             }
         };
@@ -790,11 +790,11 @@ impl Injector {
         // X Test, where the spare-keycode trick already covers any character.
         let virtual_keyboard = match virtual_keyboard::Keyboard::connect() {
             Ok(keyboard) => {
-                tracing::info!("文字输入走 zwp_virtual_keyboard（可输入任意字符）");
+                tracing::info!("文字輸入走 zwp_virtual_keyboard（可輸入任意字元）");
                 Some(keyboard)
             }
             Err(error) => {
-                tracing::debug!(%error, "没有虚拟键盘协议，文字输入退回本地布局");
+                tracing::debug!(%error, "沒有虛擬鍵盤通訊協定，文字輸入退回本機設定");
                 None
             }
         };
@@ -827,9 +827,9 @@ impl Injector {
     /// contacts are going out as touches or as a pointer with a button held.
     pub(super) fn label(&self) -> &'static str {
         if self.touchscreen.is_some() {
-            "uinput · 系统级虚拟输入（含多点触摸屏）"
+            "uinput · 系統級虛擬輸入（含多點觸控螢幕）"
         } else {
-            "uinput · 系统级虚拟输入"
+            "uinput · 系統級虛擬輸入"
         }
     }
 
@@ -847,7 +847,7 @@ impl Injector {
     }
 
     pub(super) fn key(&mut self, key: u16, down: bool) -> Result<()> {
-        let code = evdev(key).with_context(|| format!("不支持的按键 {key:#04x}"))?;
+        let code = evdev(key).with_context(|| format!("不支援的按鍵 {key:#04x}"))?;
         if down && let Some(lock) = Lock::from_virtual_key(key) {
             self.leds ^= led_bit(lock);
         }
@@ -862,7 +862,7 @@ impl Injector {
             3 => BTN_RIGHT,
             8 => BTN_SIDE,
             9 => BTN_EXTRA,
-            other => bail!("不支持的鼠标按键 {other}"),
+            other => bail!("不支援的滑鼠按鍵 {other}"),
         };
         self.relative.send(&[(EV_KEY, code, i32::from(down))])
     }
@@ -879,7 +879,7 @@ impl Injector {
     /// 移到合成器全局空间里的一点，由合成器按 `bounds`（它全部输出的外接
     /// 矩形）解算。设备写入失败就不再用它，之后的绝对定位回到相对移动。
     pub(super) fn aim(&mut self, x: i32, y: i32, bounds: Desktop) -> Result<()> {
-        let absolute = self.absolute.as_mut().context("虚拟绝对指针不可用")?;
+        let absolute = self.absolute.as_mut().context("虛擬絕對指標不可用")?;
         let result = absolute.aim(x, y, bounds);
         match &result {
             Ok(()) => {
@@ -888,7 +888,7 @@ impl Injector {
                 self.position = (x, y);
             }
             Err(error) => {
-                tracing::warn!(%error, "虚拟绝对指针写入失败，停用并改用相对移动");
+                tracing::warn!(%error, "虛擬絕對指標寫入失敗，停用並改用相對移動");
                 self.absolute = None;
             }
         }
@@ -961,7 +961,7 @@ impl Injector {
     /// 把上面的触点全部抬起；之后的触摸退回单指模拟，日志也只记这一次。
     fn keep_touchscreen(&mut self, result: Result<()>) -> Result<()> {
         if let Err(error) = &result {
-            tracing::warn!(%error, "虚拟触摸屏写入失败，停用它，触摸退回单指模拟");
+            tracing::warn!(%error, "虛擬觸控螢幕寫入失敗，停用它，觸控退回單指模擬");
             self.touchscreen = None;
         }
         result
@@ -1043,7 +1043,7 @@ impl Injector {
                     if let Some(Err(error)) = other {
                         // Half a text may already be through; typing it again
                         // from the top beats dropping the rest of it.
-                        tracing::warn!(%error, "虚拟键盘输入失败，改用本地布局");
+                        tracing::warn!(%error, "虛擬鍵盤輸入失敗，改用本機設定");
                     }
                 }
             }
@@ -1085,27 +1085,27 @@ impl Injector {
     /// as if a keyboard had sent them, so only the characters that layout
     /// produces can be typed.
     fn type_locally(&mut self, text: &str, permitted: impl Fn() -> bool) -> Result<()> {
-        ensure!(us_layout(), "本地键盘布局不是 us，uinput 无法按字符输入");
+        ensure!(us_layout(), "本機鍵盤設定不是 us，uinput 無法按字元輸入");
         let caps = self.toggled(Lock::Caps).unwrap_or(false);
         // Caps Lock changes the case of letters, so it is off while typing.
         if caps {
-            let code = evdev(0x14).context("缺少 Caps Lock 键")?;
+            let code = evdev(0x14).context("缺少 Caps Lock 鍵")?;
             self.keyboard
                 .send(&[(EV_KEY, code, 1), (EV_KEY, code, 0)])?;
             let _ = self.toggled(Lock::Caps);
         }
         let result = (|| -> Result<()> {
-            let shift = evdev(0xa0).context("缺少 Shift 键")?;
+            let shift = evdev(0xa0).context("缺少 Shift 鍵")?;
             let mut previous = None;
             for c in text.chars() {
-                ensure!(permitted(), "文字输入已取消");
+                ensure!(permitted(), "文字輸入已取消");
                 let after_cr = previous == Some('\r');
                 previous = Some(c);
                 if c == '\n' && after_cr {
                     continue;
                 }
                 let (code, shifted) =
-                    us_key(c).with_context(|| format!("本地 us 布局无法输入字符 {c:?}"))?;
+                    us_key(c).with_context(|| format!("本機 us 設定無法輸入字元 {c:?}"))?;
                 let mut events = Vec::with_capacity(4);
                 if shifted {
                     events.push((EV_KEY, shift, 1));
@@ -1123,7 +1123,7 @@ impl Injector {
             Ok(())
         })();
         if caps {
-            let code = evdev(0x14).context("缺少 Caps Lock 键")?;
+            let code = evdev(0x14).context("缺少 Caps Lock 鍵")?;
             let _ = self.keyboard.send(&[(EV_KEY, code, 1), (EV_KEY, code, 0)]);
         }
         result
@@ -1136,7 +1136,7 @@ impl Injector {
         if let Some(absolute) = &mut self.absolute
             && let Err(error) = absolute.flush()
         {
-            tracing::warn!(%error, "虚拟绝对指针写入失败，停用并改用相对移动");
+            tracing::warn!(%error, "虛擬絕對指標寫入失敗，停用並改用相對移動");
             self.absolute = None;
             return Err(error);
         }
@@ -1551,7 +1551,7 @@ mod tests {
                 let (sx, sy) = compositor(rotation, point);
                 assert!(
                     (sx - x).abs() < 1e-6 && (sy - y).abs() < 1e-6,
-                    "{rotation:?}: 屏幕 ({x}, {y}) 报成面板 {point:?}，合成器又算回 ({sx}, {sy})"
+                    "{rotation:?}: 螢幕 ({x}, {y}) 報成面板 {point:?}，合成器又算回 ({sx}, {sy})"
                 );
             }
         }
@@ -1627,7 +1627,7 @@ mod tests {
     #[test]
     fn the_us_table_covers_every_ascii_printable_character() {
         for c in ' '..='~' {
-            assert!(us_key(c).is_some(), "{c:?} 没有对应的按键");
+            assert!(us_key(c).is_some(), "{c:?} 沒有對應的按鍵");
         }
         assert_eq!(us_key('a'), Some((30, false)));
         assert_eq!(us_key('A'), Some((30, true)));

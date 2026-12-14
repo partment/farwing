@@ -98,7 +98,7 @@ fn open_display() -> Option<Rc<Display>> {
         if vendor == PCI_VENDOR_NVIDIA
             && let Ok(named) = Display::open_drm_display_with_driver(&path, Some(c"nvidia"))
         {
-            tracing::debug!(path, "VA-API 按 NVIDIA 驱动名重试成功");
+            tracing::debug!(path, "VA-API 按 NVIDIA 驅動程式名再試一次成功");
             return Some(named);
         }
     }
@@ -112,7 +112,7 @@ fn device() -> Result<(Rc<Display>, u16)> {
             let vendor = display_node().map_or(0, |(_, vendor)| vendor);
             match open_display() {
                 Some(display) => Ok((display, vendor)),
-                None => Err("没有可用的 VA-API 设备".to_owned()),
+                None => Err("沒有可用的 VA-API 裝置".to_owned()),
             }
         });
         match opened {
@@ -189,15 +189,15 @@ mod tests {
         })
         .unwrap();
         let Ok(entrypoints) = display.query_config_entrypoints(VAProfile::VAProfileNone) else {
-            println!("没有 VAProfileNone");
+            println!("沒有 VAProfileNone");
             return;
         };
         println!(
-            "VAProfileNone 支持：{}",
+            "VAProfileNone 支援：{}",
             if entrypoints.contains(&VAEntrypoint::VAEntrypointVideoProc) {
                 "VideoProc"
             } else {
-                "（没有 VideoProc）"
+                "（沒有 VideoProc）"
             }
         );
         let mut attrs = vec![
@@ -222,7 +222,7 @@ mod tests {
             Ok(()) => {
                 let formats = attrs[0].value;
                 println!(
-                    "RTFormat 位图 {formats:#x}：YUV420 {}，RGB32 {}",
+                    "RTFormat 點陣圖 {formats:#x}：YUV420 {}，RGB32 {}",
                     formats & VA_RT_FORMAT_YUV420 != 0,
                     formats & VA_RT_FORMAT_RGB32 != 0
                 );

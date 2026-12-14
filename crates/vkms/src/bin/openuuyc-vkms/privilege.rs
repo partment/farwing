@@ -63,13 +63,13 @@ pub fn drop_all() {
     };
     if result != 0 {
         note(&format!(
-            "无法放掉能力：{}",
+            "無法放掉能力：{}",
             std::io::Error::last_os_error()
         ));
     }
     if !kept.is_empty() && bounding_set().is_some_and(|set| set != 0) {
         note(&format!(
-            "bounding 集合里仍留着 {} 项能力（没有 CAP_SETPCAP），effective/permitted 已清空",
+            "bounding 集合裡仍留著 {} 項能力（沒有 CAP_SETPCAP），effective/permitted 已清空",
             kept.len()
         ));
     }

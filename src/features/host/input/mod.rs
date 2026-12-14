@@ -264,7 +264,7 @@ impl Session {
         let thread = std::thread::Builder::new()
             .name("host-input".into())
             .spawn(move || run(state, rx))
-            .context("无法启动被控输入线程")?;
+            .context("無法啟動被控輸入執行緒")?;
         Ok(Self {
             receiver: Receiver { shared, tx },
             thread: Some(thread),
@@ -478,7 +478,7 @@ impl Receiver {
             gate.pending.clear();
             self.shared
                 .lease
-                .input_status(None, Some("输入暂时阻塞，正在释放并恢复".into()));
+                .input_status(None, Some("輸入暫時阻塞，正在釋放並恢復".into()));
         } else {
             gate.pending.push_back(item);
         }
@@ -658,7 +658,7 @@ fn run(shared: Arc<Shared>, rx: mpsc::Receiver<()>) {
                     Some(engine.backend()),
                     Some(match release {
                         Ok(()) => error.to_string(),
-                        Err(release) => format!("{error}；释放输入失败：{release}"),
+                        Err(release) => format!("{error}。釋放輸入失敗：{release}"),
                     }),
                 );
             } else {

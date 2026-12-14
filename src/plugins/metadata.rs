@@ -42,24 +42,24 @@ pub fn read(path: &Path) -> Result<Option<Vec<u8>>> {
         cache: &cache,
         budget: &budget,
     })
-    .context("无法读取动态库结构")?;
+    .context("無法讀取動態庫結構")?;
     let Some(section) = object.section_by_name(".oumeta") else {
         return Ok(None);
     };
-    ensure!(section.size() <= 128 * 1024, "插件内嵌清单段过大");
-    let data = section.data().context("无法读取插件内嵌清单")?;
+    ensure!(section.size() <= 128 * 1024, "外掛程式內嵌清單段過大");
+    let data = section.data().context("無法讀取外掛程式內嵌清單")?;
     ensure!(
         data.len() >= sdk::MANIFEST_HEADER && &data[..8] == sdk::MANIFEST_MAGIC,
-        "插件内嵌清单头无效"
+        "外掛程式內嵌清單頭無效"
     );
     ensure!(
         u32::from_le_bytes(data[8..12].try_into()?) == 1,
-        "插件内嵌清单版本不受支持"
+        "外掛程式內嵌清單版本不受支援"
     );
     let len = u32::from_le_bytes(data[12..16].try_into()?) as usize;
     ensure!(
         len <= sdk::MAX_MANIFEST_BYTES && len <= data.len() - sdk::MANIFEST_HEADER,
-        "插件内嵌清单长度无效"
+        "外掛程式內嵌清單長度無效"
     );
     Ok(Some(
         data[sdk::MANIFEST_HEADER..sdk::MANIFEST_HEADER + len].to_vec(),

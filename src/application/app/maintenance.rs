@@ -58,7 +58,7 @@ pub(crate) fn update(silent: bool, no_elevate: bool) -> Result<bool> {
         return Err(UpdateExit {
             code: 740,
             message:
-                "静默更新需要管理员权限；请在管理员终端运行，或移除 --no-elevate 以请求 UAC 授权"
+                "靜默更新需要管理員權限。請在管理員終端機執行，或移除 --no-elevate 以請求 UAC 授權"
                     .into(),
         }
         .into());
@@ -67,15 +67,15 @@ pub(crate) fn update(silent: bool, no_elevate: bool) -> Result<bool> {
     if !installed.is_file() {
         return Err(UpdateExit {
             code: 1605,
-            message: "尚未安装 OpenUUYC；update 仅更新已有安装".into(),
+            message: "尚未安裝 OpenUUYC。update 僅更新已有安裝".into(),
         }
         .into());
     }
-    deployment::verify_directory(installed.parent().context("安装路径无效")?)?;
+    deployment::verify_directory(installed.parent().context("安裝路徑無效")?)?;
     ensure!(
         host_service::vault::owner()?.as_deref()
             == Some(host_service::vault::sid(std::process::id())?.as_str()),
-        "请由安装此程序的 Windows 用户执行更新"
+        "請由安裝此程式的 Windows 使用者執行更新"
     );
     let _installer = super::instance::reserve_installer().map_err(|error| UpdateExit {
         code: 170,
@@ -88,7 +88,7 @@ pub(crate) fn update(silent: bool, no_elevate: bool) -> Result<bool> {
     }
     ensure!(
         !is_downgrade(Some(&deployment::installed_version()?)),
-        "已安装较新版本；请打开更新窗口明确确认降级"
+        "已安裝較新版本。請開啟更新視窗確認降級"
     );
     update_running(true)
 }
@@ -101,7 +101,7 @@ fn is_downgrade(installed: Option<&str>) -> bool {
 pub(crate) fn uninstall(parent: Option<u32>) -> Result<()> {
     if let Some(parent) = parent {
         use windows::Win32::{Foundation::*, System::Threading::*};
-        ensure!(parent != std::process::id(), "无效卸载交接");
+        ensure!(parent != std::process::id(), "無效解除安裝交接");
         match unsafe {
             OpenProcess(
                 PROCESS_SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION,
@@ -116,7 +116,7 @@ pub(crate) fn uninstall(parent: Option<u32>) -> Result<()> {
                     ensure!(
                         host_service::vault::sid(parent)?
                             == host_service::vault::sid(std::process::id())?,
-                        "卸载交接用户不匹配"
+                        "解除安裝交接使用者不相符"
                     );
                     Ok(())
                 })();
@@ -125,7 +125,7 @@ pub(crate) fn uninstall(parent: Option<u32>) -> Result<()> {
                 }
                 ensure!(
                     unsafe { WaitForSingleObject(handle.0, 30_000) } == WAIT_OBJECT_0,
-                    "等待原程序退出超时"
+                    "等待原程式結束逾時"
                 );
             }
             Err(error) if error.code() == ERROR_INVALID_PARAMETER.to_hresult() => (),
@@ -136,7 +136,7 @@ pub(crate) fn uninstall(parent: Option<u32>) -> Result<()> {
     {
         use std::os::windows::process::CommandExt;
         let directory = helpers()?;
-        components::files::reject_reparse(directory.parent().context("卸载工作目录无效")?)?;
+        components::files::reject_reparse(directory.parent().context("解除安裝工作資料夾無效")?)?;
         components::files::reject_reparse(&directory)?;
         std::fs::create_dir_all(&directory)?;
         let helper = directory.join(format!("uninstall-{}.exe", uuid::Uuid::new_v4().simple()));
@@ -145,7 +145,7 @@ pub(crate) fn uninstall(parent: Option<u32>) -> Result<()> {
             .args(["uninstall", "--parent", &std::process::id().to_string()])
             .creation_flags(0x08000000)
             .spawn()
-            .context("启动卸载程序失败")?;
+            .context("啟動解除安裝程式失敗")?;
         return Ok(());
     }
     run(true, Vec::new())?;
@@ -200,7 +200,7 @@ fn run(uninstall: bool, launch_arguments: Vec<std::ffi::OsString>) -> Result<()>
         crate::ui::WindowConfig {
             viewport: egui::ViewportBuilder::default()
                 .with_title(if uninstall {
-                    "卸载 OpenUUYC"
+                    "解除安裝 OpenUUYC"
                 } else {
                     "更新 OpenUUYC"
                 })
@@ -254,13 +254,13 @@ impl crate::ui::App for Maintenance {
                                 self.open_installed(ui.ctx());
                             }
                         }
-                        Ok(true) => self.error = Some("需要重启Windows后完成操作".into()),
+                        Ok(true) => self.error = Some("需要重新啟動Windows後完成操作".into()),
                         Err(error) => self.error = Some(error),
                     }
                 }
                 Err(mpsc::TryRecvError::Disconnected) => {
                     self.pending = None;
-                    self.error = Some("操作任务中断".into());
+                    self.error = Some("操作工作中斷".into());
                 }
                 Err(mpsc::TryRecvError::Empty) => (),
             }
@@ -275,7 +275,7 @@ impl crate::ui::App for Maintenance {
             .show(ui, |ui| {
                 ui.label(
                     egui::RichText::new(if self.uninstall {
-                        "卸载 OpenUUYC"
+                        "解除安裝 OpenUUYC"
                     } else {
                         "更新 OpenUUYC"
                     })
@@ -284,7 +284,7 @@ impl crate::ui::App for Maintenance {
                 ui.add_space(theme::DIALOG_HEADER_GAP);
                 if !self.uninstall {
                     ui.horizontal(|ui| {
-                        ui.label(egui::RichText::new("当前版本").color(theme::MUTED));
+                        ui.label(egui::RichText::new("目前版本").color(theme::MUTED));
                         ui.label(
                             self.installed_version
                                 .as_ref()
@@ -292,7 +292,7 @@ impl crate::ui::App for Maintenance {
                                 .unwrap_or_else(|| "未知".into()),
                         );
                         ui.label(egui::RichText::new("→").color(theme::MUTED));
-                        ui.label(egui::RichText::new("本次版本").color(theme::MUTED));
+                        ui.label(egui::RichText::new("這次版本").color(theme::MUTED));
                         ui.label(
                             egui::RichText::new(format!("v{}", env!("CARGO_PKG_VERSION")))
                                 .color(theme::ACCENT),
@@ -301,23 +301,23 @@ impl crate::ui::App for Maintenance {
                     ui.add_space(12.);
                 }
                 ui.label(if self.finished {
-                    if self.removal.remove_data { "卸载完成，本机数据已清除。" } else { "卸载完成，账号和用户设置已保留。" }
+                    if self.removal.remove_data { "解除安裝完成，本機資料已清除。" } else { "解除安裝完成，帳號和使用者設定已保留。" }
                 } else if self.uninstall {
-                    "将断开当前连接并退出 OpenUUYC，然后移除程序、后台服务、输入驱动、快捷方式及自启动。"
+                    "將中斷連線目前連線並結束 OpenUUYC，然後移除程式、背景服務、輸入驅動程式、捷徑及自動啟動。"
                 } else {
-                    if is_downgrade(self.installed_version.as_deref()) {"本次版本低于已安装版本。确认后将结束当前连接并降级程序。"}else{"更新将结束当前连接并关闭运行中的 OpenUUYC，完成后自动打开新版本。"}
+                    if is_downgrade(self.installed_version.as_deref()) {"這次版本低於已安裝版本。確認後將結束目前連線並降級程式。"}else{"更新將結束目前連線並關閉執行中的 OpenUUYC，完成後自動開啟新版本。"}
                 });
                 ui.add_space(12.);
                 if !self.finished {
                     ui.add_enabled_ui(self.pending.is_none(), |ui| {
                         if self.uninstall {
-                            ui.checkbox(&mut self.removal.remove_display_driver, "同时卸载 OpenUUYC 虚拟显示驱动");
-                            ui.checkbox(&mut self.removal.remove_audio_driver, "同时卸载 OpenUUYC 虚拟声卡" );
-                            ui.checkbox(&mut self.removal.remove_data, "同时删除本机 OpenUUYC 数据");
+                            ui.checkbox(&mut self.removal.remove_display_driver, "同時解除安裝 OpenUUYC 虛擬顯示驅動程式");
+                            ui.checkbox(&mut self.removal.remove_audio_driver, "同時解除安裝 OpenUUYC 虛擬音效卡" );
+                            ui.checkbox(&mut self.removal.remove_data, "同時刪除本機 OpenUUYC 資料");
                             if self.removal.remove_data {
-                                ui.label(egui::RichText::new("删除登录信息、设置、插件、缓存和日志，下次使用需重新登录。").color(theme::AMBER));
+                                ui.label(egui::RichText::new("刪除登入資訊、設定、外掛程式、快取和記錄，下次使用需重新登入。").color(theme::AMBER));
                             }
-                        } else if ui.link("打开已安装版本").clicked() {
+                        } else if ui.link("開啟已安裝版本").clicked() {
                             self.open_installed(ui.ctx());
                         }
                     });
@@ -340,12 +340,12 @@ impl crate::ui::App for Maintenance {
                     } else if self.pending.is_some() {
                         ui.horizontal(|ui| {
                             ui.spinner();
-                            ui.label("正在处理…");
+                            ui.label("正在處理…");
                         });
                     }
                 });
                 if self.finished {
-                    if controls::dialog_actions(ui, Some(controls::DialogAction::new("关闭")), None)
+                    if controls::dialog_actions(ui, Some(controls::DialogAction::new("關閉")), None)
                         .0
                     {
                         ui.ctx().send_viewport_cmd(egui::ViewportCommand::Close);
@@ -356,11 +356,11 @@ impl crate::ui::App for Maintenance {
                             controls::dialog_actions(
                                 ui,
                                 Some(controls::DialogAction::new(if self.uninstall {
-                                    "卸载程序"
+                                    "解除安裝程式"
                                 } else if is_downgrade(self.installed_version.as_deref()) {
-                                    "降级并打开"
+                                    "降級並開啟"
                                 } else {
-                                    "更新并打开"
+                                    "更新並開啟"
                                 })),
                                 Some("取消"),
                             )
@@ -388,7 +388,7 @@ impl Maintenance {
             Ok(()) => ctx.send_viewport_cmd(egui::ViewportCommand::Close),
             Err(error) => {
                 self.finished = false;
-                self.error = Some(format!("打开已安装版本失败：{error:#}"));
+                self.error = Some(format!("開啟已安裝版本失敗：{error:#}"));
             }
         }
     }
@@ -457,7 +457,7 @@ fn maintain_running(
                     }
                     std::thread::sleep(Duration::from_millis(50))
                 }
-                None => anyhow::bail!("运行版本仍在退出，尚未开始替换文件"),
+                None => anyhow::bail!("執行版本仍在結束，尚未開始替換檔案"),
             }
         };
         match removal {
@@ -492,7 +492,7 @@ fn maintain_running(
         };
         let restored = match (resumed, reopened) {
             (Err(a), Err(b)) => Err(anyhow::anyhow!(
-                "恢复被控失败：{a:#}；打开原版本失败：{b:#}"
+                "恢復被控失敗：{a:#}。開啟原版本失敗：{b:#}"
             )),
             (Err(e), _) | (_, Err(e)) => Err(e),
             _ => Ok(()),
@@ -500,7 +500,7 @@ fn maintain_running(
         return match restored {
             Ok(()) => Err(error),
             Err(recovery) => Err(anyhow::anyhow!(
-                "{error:#}；恢复原运行状态失败：{recovery:#}"
+                "{error:#}。恢復原執行狀態失敗：{recovery:#}"
             )),
         };
     }
@@ -513,7 +513,7 @@ fn prepare_resident_update(
     use host_service::resident::{Reply, Request};
     let error = match request(Request::PrepareUpdate) {
         Ok(Reply::Done) => return Ok(()),
-        Ok(_) => anyhow::bail!("更新准备返回了无效响应"),
+        Ok(_) => anyhow::bail!("更新準備返回了無效回應"),
         Err(error) => error,
     };
     // The running service can still use the old mandatory-notice policy.
@@ -523,9 +523,9 @@ fn prepare_resident_update(
     tracing::warn!(error=%format!("{error:#}"), "update preparation could not notify remote; stopping old host");
     match request(Request::Pause) {
         Ok(Reply::Done) => Ok(()),
-        Ok(_) => anyhow::bail!("结束旧被控后台返回无效响应，尚未开始更新"),
+        Ok(_) => anyhow::bail!("結束舊被控背景返回無效回應，尚未開始更新"),
         Err(shutdown) => Err(anyhow::anyhow!(
-            "更新通知未完成：{error:#}；结束旧被控后台失败，尚未开始更新：{shutdown:#}"
+            "更新通知未完成：{error:#}。結束舊被控背景失敗，尚未開始更新：{shutdown:#}"
         )),
     }
 }

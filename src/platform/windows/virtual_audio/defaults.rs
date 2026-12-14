@@ -92,13 +92,13 @@ impl User {
         let token = if system {
             let mut raw = HANDLE::default();
             unsafe { WTSQueryUserToken(process::active_session(), &mut raw) }
-                .context("当前没有可设置默认麦克风的登录用户")?;
+                .context("目前沒有可設定預設麥克風的登入使用者")?;
             let token = Handle(raw);
             let mut needed = 0;
             unsafe {
                 let _ = GetTokenInformation(raw, TokenUser, None, 0, &mut needed);
             }
-            ensure!(needed > 0 && needed < 65536, "音频用户身份无效");
+            ensure!(needed > 0 && needed < 65536, "音訊使用者身分無效");
             let mut buffer = vec![0usize; (needed as usize).div_ceil(size_of::<usize>())];
             unsafe {
                 GetTokenInformation(
@@ -190,14 +190,14 @@ impl Record {
         std::fs::File::open(path)?
             .take(32768)
             .read_to_end(&mut bytes)?;
-        ensure!(bytes.len() < 32768, "音频恢复记录过大");
+        ensure!(bytes.len() < 32768, "音訊恢復記錄過大");
         let record: Self = serde_json::from_slice(&bytes)?;
         ensure!(
             record.roles.len() <= 6
                 && record.roles.iter().all(|r| (0..=1).contains(&r.flow)
                     && (0..=2).contains(&r.role)
                     && r.original.len() < 4096),
-            "音频恢复记录无效"
+            "音訊恢復記錄無效"
         );
         Ok(record)
     }
@@ -244,7 +244,7 @@ pub(crate) fn set_speaker_mute(device: &str, mute: bool) -> Result<()> {
         let device = enumerator.GetDevice(PCWSTR(wide(device).as_ptr()))?;
         let volume: IAudioEndpointVolume = device.Activate(CLSCTX_ALL, None)?;
         volume.SetMute(mute, std::ptr::null())?;
-        ensure!(volume.GetMute()?.as_bool() == mute, "播放设备未切换静音状态");
+        ensure!(volume.GetMute()?.as_bool() == mute, "播放裝置未切換靜音狀態");
     }
     Ok(())
 }
@@ -259,7 +259,7 @@ impl Defaults {
         Self::recover("install")?;
         let directory = vault::root()?
             .parent()
-            .context("音频恢复目录无效")?
+            .context("音訊恢復資料夾無效")?
             .join("audio-defaults");
         files::reject_reparse(&directory)?;
         if !directory.exists() {
@@ -274,7 +274,7 @@ impl Defaults {
             {
                 ensure!(
                     Record::load(&path)?.roles.is_empty(),
-                    "其他Windows用户仍有音频设备待恢复，请完成恢复后再清除数据"
+                    "其他Windows使用者仍有音訊裝置待恢復，請完成恢復後再清除資料"
                 );
             }
         }
@@ -284,7 +284,7 @@ impl Defaults {
         let user = Rc::new(User::current()?);
         let path = vault::root()?
             .parent()
-            .context("音频恢复目录无效")?
+            .context("音訊恢復資料夾無效")?
             .join("audio-defaults")
             .join(format!("{purpose}-{}.json", user.sid));
         files::reject_reparse(path.parent().unwrap())?;
@@ -344,7 +344,7 @@ impl Defaults {
                 }
                 ensure!(
                     std::time::Instant::now() < deadline,
-                    "虚拟音频端点未完成初始化，请检查Windows音频服务"
+                    "虛擬音訊端點未完成初始化，請檢查Windows音訊服務"
                 );
                 std::thread::sleep(std::time::Duration::from_millis(25));
             }
@@ -354,7 +354,7 @@ impl Defaults {
         let user = Rc::new(User::current()?);
         let directory = vault::root()?
             .parent()
-            .context("音频恢复目录无效")?
+            .context("音訊恢復資料夾無效")?
             .join("audio-defaults");
         files::reject_reparse(directory.parent().unwrap())?;
         files::reject_reparse(&directory)?;
@@ -406,7 +406,7 @@ impl Defaults {
         if let Some((speakers, microphone)) = selection {
             ensure!(
                 roles.len() == 3 * (usize::from(speakers) + usize::from(microphone)),
-                "当前用户没有完整的默认音频设备，无法安全临时切换"
+                "目前使用者沒有完整的預設音訊裝置，無法安全臨時切換"
             );
         }
         let record = Record { roles };
@@ -443,11 +443,11 @@ impl Defaults {
                 for index in 0..unsafe { devices.GetCount()? } {
                     let device = unsafe { devices.Item(index)? };
                     if ours(&device).unwrap_or(false) {
-                        ensure!(target.is_none(), "本程序虚拟音频端点不唯一");
+                        ensure!(target.is_none(), "本程式虛擬音訊端點不唯一");
                         target = Some(id(&device)?);
                     }
                 }
-                let target = target.context("未找到本程序虚拟音频设备")?;
+                let target = target.context("找不到本程式虛擬音訊裝置")?;
                 targets.push((flow, target));
             }
             Ok(targets)
@@ -640,15 +640,15 @@ mod tests {
     #[test]
     #[ignore = "mutes the default speaker for about a second"]
     fn loopback_still_hears_a_muted_speaker() -> Result<()> {
-        let (device, was_muted) = super::default_speaker()?.context("没有默认播放设备")?;
+        let (device, was_muted) = super::default_speaker()?.context("沒有預設播放裝置")?;
         super::set_speaker_mute(&device, true)?;
         let muted = super::default_speaker()?.is_some_and(|(id, muted)| id == device && muted);
         let peak = tone_peak();
         super::set_speaker_mute(&device, was_muted)?;
         let peak = peak?;
         eprintln!("muted={muted} peak={peak}");
-        ensure!(muted, "默认喇叭没有进入静音");
-        ensure!(peak > 0.005, "静音后 loopback 只录到峰值 {peak}");
+        ensure!(muted, "預設喇叭沒有進入靜音");
+        ensure!(peak > 0.005, "靜音後 loopback 只錄到峰值 {peak}");
         Ok(())
     }
 
@@ -657,7 +657,7 @@ mod tests {
         let peak = Arc::new(AtomicU32::new(0));
         let seen = peak.clone();
         let devices = crate::platform::loopback::Devices::new()?;
-        let endpoint = devices.endpoint(None)?.context("没有默认播放设备")?;
+        let endpoint = devices.endpoint(None)?.context("沒有預設播放裝置")?;
         // 正浮点数的位模式和数值同序，直接比位就是比大小。
         let _capture = crate::platform::loopback::open(
             &endpoint,
@@ -668,11 +668,11 @@ mod tests {
         )?;
         let output = cpal::default_host()
             .default_output_device()
-            .context("找不到默认播放设备")?;
+            .context("找不到預設播放裝置")?;
         let config = output.default_output_config()?;
         ensure!(
             config.sample_format() == cpal::SampleFormat::F32,
-            "测试音只写 f32 输出"
+            "測試音只寫 f32 輸出"
         );
         let config: cpal::StreamConfig = config.into();
         let channels = usize::from(config.channels);

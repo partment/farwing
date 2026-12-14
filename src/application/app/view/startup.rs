@@ -52,15 +52,15 @@ impl DeviceCenterApp {
         let busy = self.center_ui.components.busy();
         #[cfg(not(windows))]
         let busy = false;
-        section(ui, "启动");
+        section(ui, "啟動");
         let mut changed = false;
         form_row(
             ui,
-            "开机自启",
+            "開機時自動啟動",
             if managed {
-                "登录后在托盘启动；不影响常驻服务的被控设置"
+                "登入後在系統匣啟動。不影響常駐服務的被控端設定"
             } else {
-                "登录系统后在托盘启动"
+                "登入後在背景啟動 OpenUUYC"
             },
             |ui| {
                 changed = ui
@@ -73,7 +73,7 @@ impl DeviceCenterApp {
         );
         if changed {
             if let Err(error) = host_service::startup::configure(enabled) {
-                self.status = StatusMessage::error(format!("开机自启设置失败：{error:#}"));
+                self.status = StatusMessage::error(format!("開機時自動啟動設定失敗：{error:#}"));
             }
             self.center_ui.startup.refresh();
         }
@@ -84,7 +84,7 @@ impl DeviceCenterApp {
             .is_some_and(|host| host.status().wol_setup.enabled == Some(true));
         match &self.center_ui.startup.startup {
             Some(Err(error)) => {
-                ui.colored_label(AMBER, format!("无法读取开机自启设置：{error}"));
+                ui.colored_label(AMBER, format!("無法讀取開機時自動啟動設定：{error}"));
             }
             #[cfg(target_os = "macos")]
             Some(Ok(State::RequiresApproval)) => {
@@ -97,10 +97,10 @@ impl DeviceCenterApp {
             Some(Ok(State::DisabledByWindows)) => {
                 ui.colored_label(
                     AMBER,
-                    "Windows 已禁用本程序自启动，请在“应用 → 启动”中启用 OpenUUYC。",
+                    "Windows 已停用本程式自動啟動，請在「應用程式 → 啟動」中啟用 OpenUUYC。",
                 );
                 if ui
-                    .add_enabled(!busy, egui::Button::new("打开 Windows 启动设置"))
+                    .add_enabled(!busy, egui::Button::new("開啟 Windows 啟動設定"))
                     .clicked()
                 {
                     ui.ctx()
@@ -110,13 +110,13 @@ impl DeviceCenterApp {
             Some(Ok(State::Disabled)) if wol_enabled && !managed => {
                 ui.colored_label(
                     AMBER,
-                    "已开启远程开机：关闭自启后，被唤醒的电脑需登录并打开 OpenUUYC 才会上线。",
+                    "已開啟遠端開機：關閉自動啟動後，被喚醒的電腦需登入並開啟 OpenUUYC 才會上線。",
                 );
             }
             _ => {}
         }
         if readable && let Some(reason) = &unavailable {
-            ui.colored_label(AMBER, format!("开机自启不可用：{reason}"));
+            ui.colored_label(AMBER, format!("開機時自動啟動不可用：{reason}"));
         }
     }
 }

@@ -109,7 +109,7 @@ impl StreamControlHandle {
             let mut state = lock(&self.shared);
             anyhow::ensure!(
                 state.pb_connected && state.text_channel_open,
-                "权益同步通道尚未就绪"
+                "會員權益同步通道尚未準備好"
             );
             if state.features.as_ref().is_some_and(|p| {
                 !p.supports(crate::account::feature_ability::Feature::EntitlementSync)
@@ -142,7 +142,7 @@ impl StreamControlHandle {
                     protocol: protocol(&state),
                     completion: None,
                 })
-                .map_err(|_| anyhow!("连接已关闭"))?;
+                .map_err(|_| anyhow!("連線已關閉"))?;
             state.entitlement_sync = Some((sequence, tx));
             tracing::info!(
                 request_id = sequence,
@@ -162,8 +162,8 @@ impl StreamControlHandle {
                 state.entitlement_sync = None;
             }
         }
-        let code = response.map_err(|_| anyhow!("权益同步已取消"))?;
-        anyhow::ensure!(code == 0, "对端拒绝权益同步（{code}）");
+        let code = response.map_err(|_| anyhow!("會員權益同步已取消"))?;
+        anyhow::ensure!(code == 0, "遠端拒絕會員權益同步（{code}）");
         tracing::info!(
             request_id = sequence,
             "entitlement synchronization acknowledged"
@@ -285,7 +285,7 @@ pub(super) fn require(
     if let Some(table) = table {
         anyhow::ensure!(
             table.allows(feature, value),
-            "当前账号权益不支持{label}，可在 UU 远程官方客户端查看或开通会员"
+            "目前帳號會員權益不支援{label}，可在 UU 遠端官方用戶端查看或開通會員"
         );
     }
     Ok(())
@@ -302,7 +302,7 @@ pub(super) fn settings(state: &StreamControlState, next: StreamControlSettings) 
             state,
             "screen_refresh_rate",
             Some(json!(next.frame_rate.value(state.local_display))),
-            "所选帧率",
+            "所選影格率",
         )?;
     }
     if next.quality != old.quality {
@@ -313,7 +313,7 @@ pub(super) fn settings(state: &StreamControlState, next: StreamControlSettings) 
             _ => None,
         };
         if let Some(quality) = quality {
-            require(state, "screen_quality", Some(json!(quality)), "所选画质")?;
+            require(state, "screen_quality", Some(json!(quality)), "所選畫質")?;
         }
     }
     if next.quality == StreamQuality::Custom
@@ -324,7 +324,7 @@ pub(super) fn settings(state: &StreamControlState, next: StreamControlSettings) 
             state,
             "screen_custom_bitrate",
             Some(json!(u64::from(next.custom_bitrate_mbps) * 1_000_000)),
-            "所选码率",
+            "所選位元率",
         )?;
     }
     if next.true_color && !old.true_color {
@@ -377,7 +377,7 @@ pub(crate) fn constrain_initial(
             .into_iter()
             .filter(|fps| *fps <= profile.stream_fps)
             .find(|fps| table.allows("screen_refresh_rate", Some(json!(fps))))
-            .ok_or_else(|| anyhow!("当前账号未开放可用的帧率"))?;
+            .ok_or_else(|| anyhow!("目前帳號未開放可用的影格率"))?;
         profile.stream_fps = fps;
         settings.frame_rate = frame_rate_choice(fps);
     }
@@ -397,7 +397,7 @@ pub(crate) fn constrain_initial(
         .filter(|(q, _)| q.protobuf() <= settings.quality.protobuf())
         .find(|(_, name)| table.allows("screen_quality", Some(json!(name))))
         .map(|(q, _)| q)
-        .ok_or_else(|| anyhow!("当前账号未开放可用的画质"))?;
+        .ok_or_else(|| anyhow!("目前帳號未開放可用的畫質"))?;
     }
     if settings.quality == StreamQuality::Custom
         && !table.allows(
@@ -453,7 +453,7 @@ mod tests {
         preferences.custom_bitrate_limit = Some(4);
         handle.restore_preferences(preferences)?;
         let current = || lock(&handle.shared).settings;
-        let allowed = |feature: &str| handle.require_entitlement(feature, "显示功能").is_ok();
+        let allowed = |feature: &str| handle.require_entitlement(feature, "顯示功能").is_ok();
         assert_eq!(current().frame_rate, FrameRateChoice::Fps30);
         assert_eq!(current().custom_bitrate_mbps, 4);
 

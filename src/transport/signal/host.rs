@@ -90,7 +90,7 @@ impl Session {
                     if let Some(p) = &mut channel.preparing
                         && let Poll::Ready(result) = Pin::new(&mut p.task).poll(cx)
                     {
-                        return Poll::Ready(Event::Prepared(kind, result.context("被控准备任务中断").and_then(|r| r)));
+                        return Poll::Ready(Event::Prepared(kind, result.context("被控準備工作中斷").and_then(|r| r)));
                     }
                     if let Some(peer) = &mut channel.peer
                         && let Poll::Ready(Some(candidate)) = peer.candidates.poll_recv(cx)
@@ -111,7 +111,7 @@ impl Session {
             Event::Power(crate::features::host::power::Event::Ready(result)) => {
                 let operation = async {
                     let request = result?;
-                    anyhow::ensure!(request.valid() && self.client.is_active(), "电源请求已取消");
+                    anyhow::ensure!(request.valid() && self.client.is_active(), "電源請求已取消");
                     self.client.host.begin_power()?;
                     self.end_control(signal).await;
                     // Keep the room's access lease: Windows may cancel shutdown for
@@ -125,8 +125,8 @@ impl Session {
                         .spawn(move || {
                             let _ = completed.send(request.execute(&client));
                         })
-                        .context("无法启动电源执行线程")?;
-                    result.await.context("电源执行任务中断")??;
+                        .context("無法啟動電源執行緒")?;
+                    result.await.context("電源執行工作中斷")??;
                     tracing::info!(?action, "Windows accepted remote power request");
                     Ok::<(), anyhow::Error>(())
                 }
@@ -139,7 +139,7 @@ impl Session {
                     .power_result(operation.map_err(|e| e.to_string()));
             }
             Event::Prepared(kind, result) => {
-                let channel = self.channels.get_mut(&kind).context("被控连接已结束")?;
+                let channel = self.channels.get_mut(&kind).context("被控連線已結束")?;
                 if let Some(mut pending) = channel.preparing.take() {
                     pending.cancel = tokio_util::sync::CancellationToken::new();
                 }
@@ -169,7 +169,7 @@ impl Session {
                         if self.channels.is_empty() {
                             Self::notify_termination(signal).await;
                             if let Some(lease) = &self.authorization {
-                                lease.fail(format!("无法建立被控连接：{error:#}"));
+                                lease.fail(format!("無法建立被控連線：{error:#}"));
                             }
                         }
                     }
@@ -185,10 +185,10 @@ impl Session {
                     if !lease.permitted() {
                         return Ok(());
                     }
-                    lease.update(false, false, "正在启用被控…");
+                    lease.update(false, false, "正在啟用被控…");
                     match self.client.set_controllable(true).await {
                         Ok(()) if lease.permitted() && self.client.is_active() => {
-                            lease.update(true, false, "等待连接");
+                            lease.update(true, false, "等待連線");
                             self.authorization = Some(lease);
                             tracing::info!(
                                 elapsed_ms = started.elapsed().as_millis(),
@@ -200,8 +200,8 @@ impl Session {
                         }
                         Err(error) => {
                             let _ = self.client.set_controllable(false).await;
-                            lease.update(false, false, "被控服务暂不可用");
-                            lease.fail(format!("无法启用被控：{error:#}"));
+                            lease.update(false, false, "被控服務暫時不可用");
+                            lease.fail(format!("無法啟用被控：{error:#}"));
                         }
                     }
                 } else {
@@ -211,7 +211,7 @@ impl Session {
                             self.client.host.update(
                                 false,
                                 false,
-                                format!("已禁止被控，在线状态更新失败：{error:#}"),
+                                format!("已禁止被控，上線狀態更新失敗：{error:#}"),
                             );
                         }
                     }
@@ -339,18 +339,18 @@ impl Session {
         }
         match event {
             "be-controlled" => {
-                let authorization = self.authorization.clone().context("本机被控尚未就绪")?;
-                anyhow::ensure!(authorization.permitted(), "本次被控许可已失效");
+                let authorization = self.authorization.clone().context("遠端存取尚未準備好")?;
+                anyhow::ensure!(authorization.permitted(), "這次被控授權已失效");
                 tracing::info!("host received authenticated be-controlled event");
                 let encoding_settings = self.client.host.encoding_settings();
-                let value = args.first().context("缺少被控会话参数")?;
+                let value = args.first().context("缺少被控工作階段參數")?;
                 let required = |key: &str| {
                     value
                         .get(key)
                         .and_then(Value::as_str)
                         .filter(|v| !v.is_empty() && v.len() <= 256)
                         .map(str::to_owned)
-                        .context("被控会话标识缺失或无效")
+                        .context("被控工作階段識別碼遺失或無效")
                 };
                 let client_id = required("client_id")?;
                 let ice_id = required("ice_id")?;
@@ -361,11 +361,11 @@ impl Session {
                     .and_then(|v| v.get("num"))
                     .and_then(Value::as_u64)
                     .and_then(|v| usize::try_from(v).ok())
-                    .context("缺少ConnectOptions二进制引用")?;
+                    .context("缺少ConnectOptions二進位引用")?;
                 let options = crate::features::stream_control::publisher::ConnectOptions::decode(
                     binary
                         .get(index)
-                        .context("缺少ConnectOptions二进制内容")?
+                        .context("缺少ConnectOptions二進位內容")?
                         .as_slice(),
                 )?;
                 let file_only = options.kind == 5;
@@ -378,7 +378,7 @@ impl Session {
                 let streamer = value
                     .get("streamer_data")
                     .or_else(|| data_only.then_some(&default_streamer))
-                    .context("缺少主控能力参数")?;
+                    .context("缺少主控能力參數")?;
                 let streamer = if let Some(text) = streamer.as_str() {
                     serde_json::from_str::<Value>(text)?
                 } else {
@@ -389,7 +389,7 @@ impl Session {
                         .get("device_capability")
                         .cloned()
                         .or_else(|| data_only.then(|| serde_json::json!({})))
-                        .context("缺少主控解码能力")?,
+                        .context("缺少主控解碼能力")?,
                 )?;
                 let encoding_settings = controller_encoding(encoding_settings, &streamer);
                 let public_bitrate_limit_mbps = streamer
@@ -430,13 +430,13 @@ impl Session {
                     matches!(options.kind, 1 | 5 | 8 | 9)
                         && matches!(options.connect_type, 1 | 2)
                         && (!data_only || options.connect_type == 1),
-                    "不支持的被控连接类型"
+                    "不支援的被控連線類型"
                 );
                 anyhow::ensure!(
                     data_only
                         || (!remote.video_codec_capability.is_empty()
                             && !options.decoders.is_empty()),
-                    "主控解码能力为空"
+                    "主控解碼能力為空"
                 );
                 let servers: Vec<ControlIceServer> = serde_json::from_value(
                     value
@@ -455,7 +455,7 @@ impl Session {
                     .collect();
                 anyhow::ensure!(
                     !self.client.is_guest() || options.connect_type == 2,
-                    "游客身份仅接受远程协助"
+                    "訪客身分僅接受遠端協助"
                 );
                 let authorization = if options.connect_type == 2 {
                     authorization.for_assistance()?
@@ -478,11 +478,11 @@ impl Session {
                 };
                 anyhow::ensure!(
                     !file_only || authorization.file_access(),
-                    "本机未允许文件传输"
+                    "本機未允許檔案傳輸"
                 );
                 anyhow::ensure!(
                     !ports_only || authorization.port_policy().0,
-                    "本机未允许端口转发"
+                    "本機未允許連接埠轉送"
                 );
                 // 这台机器不能提供终端时先用自己的原因拒绝，再考虑授权。
                 if let Some(reason) =
@@ -492,7 +492,7 @@ impl Session {
                 }
                 anyhow::ensure!(
                     !terminal_only || authorization.terminal_allowed(),
-                    "本机未允许终端"
+                    "本機未允許終端機"
                 );
                 // 仅同一信令客户端、同一主控设备的普通连接可以并存。协助始终独占。
                 let kind = options.kind;
@@ -562,7 +562,7 @@ impl Session {
                             let media_started = std::time::Instant::now();
                             let media = lease.prepare_media(screen.clone(), encoding_settings.gpu_compatibility).await?;
                             media_ms = media_started.elapsed().as_millis();
-                            anyhow::ensure!(lease.requested(), "本次被控许可已失效");
+                            anyhow::ensure!(lease.requested(), "這次被控授權已失效");
                             let capabilities = encoding_settings.select(&media.codecs)?;
                             let restored = if let Some(context) = update_resume.clone() {
                                 let original = options.clone();
@@ -657,10 +657,10 @@ impl Session {
                     preparing: Some(PendingPeer { cancel, task }),
                     ..Default::default()
                 });
-                authorization.update(true, false, "正在准备被控连接…");
+                authorization.update(true, false, "正在準備被控連線…");
             }
             "soac" | "left" | "released" => {
-                let value = args.first().context("缺少被控信令参数")?;
+                let value = args.first().context("缺少被控信令參數")?;
                 let data = if event == "soac" { value.get("data").context("缺少SOAC data")? } else { value };
                 let Some((&kind, channel)) = self.channels.iter_mut().find(|(_, c)| c.matches(value, data)) else {
                     return Ok(());
@@ -673,7 +673,7 @@ impl Session {
                     anyhow::ensure!(
                         channel.early_soac.len() < 256
                             && bytes + data.to_string().len() <= 8 * 1024 * 1024,
-                        "提前协商数据过多"
+                        "提前協商資料過多"
                     );
                     channel.early_soac.push_back(data.clone());
                 } else {
@@ -751,7 +751,7 @@ impl Channel {
                 .is_none_or(|id| id == self.app_control_id)
     }
     async fn soac(&self, data: &Value, signal: &mut SignalSession) -> Result<()> {
-        let peer = self.peer.as_ref().context("没有活动被控会话")?;
+        let peer = self.peer.as_ref().context("沒有活動被控工作階段")?;
         match data.get("type").and_then(Value::as_str) {
             Some("offer" | "restart_ice") => {
                 let sdp = data
@@ -802,7 +802,7 @@ impl Channel {
             openuuyc_av1_visible_size: true,
             openuuyc_lan_media: true,
             ice_id: self.ice_id.clone(),
-            display_info: self.peer.as_ref().context("缺少被控会话")?.displays(),
+            display_info: self.peer.as_ref().context("缺少被控工作階段")?.displays(),
             video_codec_capability: self.capabilities.iter().map(|c| c.wire()).collect(),
         };
         let displays = capability.display_info.clone();

@@ -40,28 +40,28 @@ impl Approval {
     }
 
     pub(super) async fn verify(&self, client: &AuthenticatedClient, target: &str) -> Result<bool> {
-        anyhow::ensure!(self.permits(target), "接管确认对应的设备已变化，请重新选择");
+        anyhow::ensure!(self.permits(target), "接管確認對應的裝置已變化，請重新選擇");
         let list = client.list_devices().await?;
         self.verify_list(&list, target)
     }
 
     fn verify_list(&self, list: &crate::account::api::DeviceList, target: &str) -> Result<bool> {
-        anyhow::ensure!(self.permits(target), "接管确认对应的设备已变化，请重新选择");
+        anyhow::ensure!(self.permits(target), "接管確認對應的裝置已變化，請重新選擇");
         anyhow::ensure!(
             target != list.current_device.device_id,
-            "不能接管本机观看身份"
+            "不能接管本機觀看身分"
         );
         let device = list
             .my_binded_devices
             .iter()
             .find(|d| d.device_id == target)
-            .context("该设备已不在当前账号中，请刷新后重试")?;
+            .context("該裝置已不在目前帳號中，請重新整理後再試一次")?;
         device.validated_device_id()?;
-        anyhow::ensure!(matches!(device.platform, 1 | 4), "此设备类型不支持接管");
-        anyhow::ensure!(device.is_connected(), "设备已离线");
+        anyhow::ensure!(matches!(device.platform, 1 | 4), "這台裝置類型不支援接管");
+        anyhow::ensure!(device.is_connected(), "裝置已離線");
         anyhow::ensure!(
             device.controlled_support && device.controllable,
-            "设备当前未开放远程控制"
+            "裝置目前未開放遠端控制"
         );
         Ok(required(&list.current_device.device_id, device))
     }
@@ -72,7 +72,7 @@ pub(crate) struct Required(pub DeviceInfo);
 
 impl std::fmt::Display for Required {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str("设备正在被其他设备使用，需要确认后才能接管")
+        f.write_str("裝置正在被其他裝置使用，需要確認後才能接管")
     }
 }
 
@@ -86,30 +86,30 @@ pub(crate) fn confirmation(ctx: &egui::Context, device: &DeviceInfo) -> Option<b
             ui.set_width(crate::ui::theme::TAKEOVER_DIALOG_WIDTH);
             if crate::ui::controls::dialog_header(
                 ui,
-                "接管设备？",
+                "接管裝置？",
                 crate::ui::controls::DialogIcon::Warning,
                 true,
             ) {
                 choice = Some(false);
             }
             let alias = if device.alias.is_empty() {
-                "未命名设备"
+                "未命名裝置"
             } else {
                 &device.alias
             };
             ui.label(format!(
-                "{alias} 正在被其他设备使用。强制接管将断开当前连接，并由本客户端连接。"
+                "{alias} 正在被其他裝置使用。強制接管將中斷連線目前連線，並由本用戶端連線。"
             ));
             ui.add_space(8.0);
             ui.label(
-                egui::RichText::new(format!("设备 ID：{}", device.device_id))
+                egui::RichText::new(format!("裝置 ID：{}", device.device_id))
                     .size(crate::ui::theme::SMALL)
                     .color(crate::ui::theme::MUTED),
             );
 
             let (accept, cancel) = crate::ui::controls::dialog_actions(
                 ui,
-                Some(crate::ui::controls::DialogAction::new("强制接管")),
+                Some(crate::ui::controls::DialogAction::new("強制接管")),
                 Some("取消"),
             );
             if accept {

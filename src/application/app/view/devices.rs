@@ -172,7 +172,7 @@ impl DeviceCenterApp {
         &mut self
             .tag_draft
             .as_mut()
-            .expect("草稿刚刚建好")
+            .expect("草稿剛剛建好")
             .text
     }
 
@@ -189,7 +189,7 @@ impl DeviceCenterApp {
             return;
         }
         if let Err(error) = store.set(&draft.id, parsed) {
-            self.status = StatusMessage::error(format!("保存标签失败：{error:#}"));
+            self.status = StatusMessage::error(format!("儲存標籤失敗：{error:#}"));
         }
     }
 
@@ -243,9 +243,9 @@ impl DeviceCenterApp {
                     let controllable_online =
                         device.is_connected() && device.controllable && device.controlled_support;
                     let transfer_issue = if self.logout_pending {
-                        Some("正在退出账号")
+                        Some("正在登出")
                     } else if !controllable_online {
-                        Some("设备需要在线且允许连接")
+                        Some("裝置需要上線且允許連線")
                     } else {
                         None
                     };
@@ -261,19 +261,19 @@ impl DeviceCenterApp {
                         None
                     };
                     let port_issue = if self.logout_pending {
-                        Some("正在退出账号")
+                        Some("正在登出")
                     } else if port_service.is_none() && !controllable_online {
-                        Some("设备需要在线且允许连接")
+                        Some("裝置需要上線且允許連線")
                     } else {
                         None
                     };
                     let port_running = port_service.as_ref().is_some_and(|s| s.enabled);
                     let terminal_issue = if self.logout_pending {
-                        Some("正在退出账号")
+                        Some("正在登出")
                     } else if self.mutation_pending {
-                        Some("正在处理设备操作")
+                        Some("正在處理裝置操作")
                     } else if !controllable_online {
-                        Some("设备需要在线且允许连接")
+                        Some("裝置需要上線且允許連線")
                     } else {
                         None
                     };
@@ -354,9 +354,9 @@ impl DeviceCenterApp {
                 );
                 ui.label(
                     RichText::new(if management {
-                        "账号中的电脑、手机、平板与电视"
+                        "帳號中的電腦、手機、平板與電視"
                     } else {
-                        "选择电脑，开始远程连接"
+                        "選擇電腦，開始遠端連線"
                     })
                     .color(MUTED),
                 );
@@ -365,9 +365,9 @@ impl DeviceCenterApp {
                 let response = ui.add_enabled(
                     !self.refresh_pending && !self.logout_pending,
                     egui::Button::new(if self.refresh_pending {
-                        "刷新中…"
+                        "重新整理中…"
                     } else {
-                        "刷新设备"
+                        "重新整理裝置"
                     }),
                 );
                 if response.clicked() {
@@ -375,9 +375,9 @@ impl DeviceCenterApp {
                 }
                 if let Some(at) = self.refreshed_at {
                     response
-                        .on_hover_text(format!("上次状态更新于 {} 秒前", at.elapsed().as_secs()));
+                        .on_hover_text(format!("上次狀態更新於 {} 秒前", at.elapsed().as_secs()));
                 }
-                if ui.button("标签同步").clicked() {
+                if ui.button("標籤同步").clicked() {
                     self.open_tag_sync();
                 }
                 if !management {
@@ -397,8 +397,8 @@ impl DeviceCenterApp {
         ui.horizontal_wrapped(|ui| {
             for (filter, label, n) in [
                 (Filter::All, "全部", count),
-                (Filter::Online, "在线", online),
-                (Filter::Offline, "离线", offline),
+                (Filter::Online, "上線", online),
+                (Filter::Offline, "離線", offline),
             ] {
                 ui.selectable_value(&mut state.filter, filter, format!("{label}  {n}"));
             }
@@ -413,7 +413,7 @@ impl DeviceCenterApp {
                         state.click_tag(tag, tag_rows, tag_store);
                     }
                 }
-                if !state.tags.is_empty() && ui.button("清除标签").clicked() {
+                if !state.tags.is_empty() && ui.button("清除標籤").clicked() {
                     state.clear_tags();
                 }
             }
@@ -426,12 +426,12 @@ impl DeviceCenterApp {
         crate::ui::controls::observe_notice(
             ui.ctx(),
             "catalog-error",
-            "设备清单未更新",
+            "裝置清單未更新",
             crate::ui::controls::DialogIcon::Warning,
             self.catalog_error.as_deref().filter(|_| management),
         );
         let Some(mut rows) = rows else {
-            self.empty_state(ui, "正在读取设备清单…", None);
+            self.empty_state(ui, "正在讀取裝置清單…", None);
             return;
         };
         // 芯片行里可能刚被点掉一个标签，取最新的一次。
@@ -481,11 +481,11 @@ impl DeviceCenterApp {
             let clear_filters = self.empty_state(
                 ui,
                 if count == 0 {
-                    "暂无设备"
+                    "目前沒有裝置"
                 } else {
-                    "没有符合条件的设备"
+                    "沒有符合條件的裝置"
                 },
-                (count > 0).then_some("清除搜索和筛选"),
+                (count > 0).then_some("清除搜尋和篩選"),
             );
             if clear_filters {
                 let state = &mut self.center_ui.device_lists[index];
@@ -498,7 +498,7 @@ impl DeviceCenterApp {
         let mut picked = None;
         let popup_open_before = egui::Popup::is_any_open(ui.ctx());
         crate::ui::controls::page_scroll(("device-list", index)).show(ui, |ui| {
-            let groups = ["电脑", "手机 / 平板", "电视"];
+            let groups = ["電腦", "手機 / 平板", "電視"];
             for (group, title) in groups.iter().enumerate() {
                 let entries = rows.iter().filter(|e| e.group == group).collect::<Vec<_>>();
                 if entries.is_empty() {
@@ -659,7 +659,7 @@ fn row(
     // 标签跟着 ID 一行显示，不额外占高度；太长的部分由 truncate 截掉。
     let mut id_line = format!(
         "{}{}",
-        if entry.current { "本机 · " } else { "ID  " },
+        if entry.current { "本機 · " } else { "ID  " },
         device.device_id
     );
     for tag in tags.into_iter().flatten() {
@@ -744,11 +744,11 @@ fn row(
         let button = buttons.add_enabled(
             entry.connect_issue.is_none(),
             primary(if entry.own_session {
-                "已打开"
+                "已開啟"
             } else if entry.takeover {
                 "接管"
             } else {
-                "连接"
+                "連線"
             }),
         );
         if button.clicked() {
@@ -769,7 +769,7 @@ fn row(
                 ui.ctx().request_repaint_after(Duration::from_millis(500));
                 let mut has_previous = false;
                 if entry.viewing {
-                    if action_menu_item(ui, "仅音频连接", "", entry.connect_issue.as_deref()) {
+                    if action_menu_item(ui, "僅音訊連線", "", entry.connect_issue.as_deref()) {
                         action = Some(Action::Audio);
                     }
                     has_previous = true;
@@ -780,25 +780,25 @@ fn row(
                     }
                     if action_menu_item(
                         ui,
-                        "文件传输",
-                        if entry.transferring { "传输中" } else { "" },
+                        "檔案傳輸",
+                        if entry.transferring { "傳輸中" } else { "" },
                         entry.transfer_issue,
                     ) {
                         action = Some(Action::Files);
                     }
                     #[cfg(target_os = "linux")]
-                    if action_menu_item(ui, "FUSE 挂载", "", entry.transfer_issue) {
+                    if action_menu_item(ui, "FUSE 掛載", "", entry.transfer_issue) {
                         action = Some(Action::FuseMount);
                     }
                     if action_menu_item(
                         ui,
-                        "端口转发",
-                        if entry.port_running { "运行中" } else { "" },
+                        "連接埠轉送",
+                        if entry.port_running { "執行中" } else { "" },
                         entry.port_issue,
                     ) {
                         action = Some(Action::Ports);
                     }
-                    if action_menu_item(ui, "新建终端", "", entry.terminal_issue) {
+                    if action_menu_item(ui, "新增終端機", "", entry.terminal_issue) {
                         action = Some(Action::Terminal);
                     }
                     has_previous = true;

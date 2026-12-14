@@ -29,9 +29,9 @@ impl DefaultDevices {
     pub fn label(self) -> &'static str {
         match self {
             Self::Keep => "全部保持原有",
-            Self::Microphone => "仅调整麦克风",
-            Self::Speakers => "仅调整扬声器",
-            Self::Both => "都调整",
+            Self::Microphone => "僅調整麥克風",
+            Self::Speakers => "僅調整喇叭",
+            Self::Both => "都調整",
         }
     }
     pub fn microphone(self) -> bool {
@@ -55,7 +55,7 @@ impl Device {
                 && !self.id.contains('\0')
                 && self.name.len() <= 4096
                 && !self.name.contains('\0'),
-            "播放设备标识无效"
+            "播放裝置識別碼無效"
         );
         Ok(())
     }
@@ -183,11 +183,11 @@ impl Audio {
         };
         let result = (|| -> anyhow::Result<_> {
             crate::media::audio::encoder::Quality { kbps }.validate()?;
-            anyhow::ensure!(self.allowed(), "当前会话未开放桌面声音");
+            anyhow::ensure!(self.allowed(), "目前工作階段未開放系統聲音");
             self.0.remote_quality.store(kbps, Ordering::Relaxed);
             self.0.wake.notify_one();
             self.quality_status()
-                .ok_or_else(|| anyhow::anyhow!("音频轨道未协商"))
+                .ok_or_else(|| anyhow::anyhow!("音訊軌道未協商"))
         })();
         Ok(Some(audio_control::encode(match result {
             Ok((revision, quality, config)) => Message::Applied {
@@ -391,8 +391,8 @@ impl Audio {
                         status.device.clear();
                         status.capturing = false;
                         status.error = Some(selected_device.as_ref().map_or_else(
-                            || "没有可用的默认播放设备".into(),
-                            |device| format!("所选播放设备未连接：{}", device.name),
+                            || "沒有可用的預設播放裝置".into(),
+                            |device| format!("所選播放裝置未連線：{}", device.name),
                         ));
                         retry.failed(now);
                     }
@@ -417,7 +417,7 @@ impl Audio {
                 generation = self.0.generation.load(Ordering::Acquire);
                 retry.failed(now);
                 next_device_check = now;
-                let message = format!("桌面声音暂不可用：{error:#}");
+                let message = format!("系統聲音暫時不可用：{error:#}");
                 let mut status = lock(&self.0.status);
                 if status.error.as_ref() != Some(&message) {
                     tracing::warn!(device = %status.device, error = %format!("{error:#}"),"host desktop audio rebuilding; video retained");

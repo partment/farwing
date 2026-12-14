@@ -43,7 +43,7 @@ pub(super) struct ViewState {
 
 impl DeviceCenterApp {
     pub(super) fn diagnostics_page(&mut self, ui: &mut egui::Ui) {
-        ui.label(RichText::new("本机诊断").size(theme::TITLE).strong());
+        ui.label(RichText::new("本機診斷").size(theme::TITLE).strong());
         ui.add_space(8.0);
         self.diagnostic_export(ui);
         ui.add_space(12.0);
@@ -58,18 +58,18 @@ impl DeviceCenterApp {
             ui.spacing_mut().item_spacing = vec2(theme::DIAGNOSTICS_GAP, 4.0);
             ui.horizontal(|ui| {
                 for (tab, label) in [
-                    (Tab::Device, "设备概览"),
-                    (Tab::Publication, "设备上报"),
-                    (Tab::Encoding, "编码能力"),
+                    (Tab::Device, "裝置概覽"),
+                    (Tab::Publication, "裝置回報"),
+                    (Tab::Encoding, "編碼能力"),
                     #[cfg(windows)]
-                    (Tab::Decoding, "解码检查"),
-                    (Tab::Sessions, "当前会话"),
-                    (Tab::Wol, "远程开机"),
+                    (Tab::Decoding, "解碼檢查"),
+                    (Tab::Sessions, "目前工作階段"),
+                    (Tab::Wol, "遠端開機"),
                 ] {
                     ui.selectable_value(&mut self.center_ui.diagnostics.tab, tab, label);
                 }
                 ui.with_layout(egui::Layout::right_to_left(Align::Center), |ui| {
-                    if ui.link("日志").clicked() {
+                    if ui.link("記錄").clicked() {
                         self.center_ui.page = Page::Logs;
                     }
                 });
@@ -106,26 +106,26 @@ impl DeviceCenterApp {
                     state.wol_refresh = None;
                 }
                 Err(std::sync::mpsc::TryRecvError::Disconnected) => {
-                    state.wol_error = Some("刷新任务中断".into());
+                    state.wol_error = Some("重新整理工作中斷".into());
                     state.wol_refresh = None;
                 }
                 Err(_) => {}
             }
         }
         let Some(host) = self.host.clone() else {
-            diagnostics_empty(ui, "请先登录并开启被控");
+            diagnostics_empty(ui, "請先登入並允許遠端控制");
             return;
         };
         let wol = host.status().wol;
         ui.horizontal(|ui| {
-            ui.label("局域网信息登记");
+            ui.label("區域網路資訊登記");
             if ui
                 .add_enabled(
                     host.remotely_controllable()
                         && (host.wol_allowed() || host.status().wol_setup.enabled == Some(true))
                         && !wol.reporting
                         && state.wol_refresh.is_none(),
-                    egui::Button::new("刷新网络登记"),
+                    egui::Button::new("重新整理網路登記"),
                 )
                 .clicked()
             {
@@ -148,19 +148,19 @@ impl DeviceCenterApp {
         });
         diagnostics_row(
             ui,
-            "状态",
+            "狀態",
             if wol.message.is_empty() {
-                "未开启局域网唤醒协助"
+                "未開啟區域網路喚醒協助"
             } else {
                 &wol.message
             },
         );
         if let Some(name) = &wol.interface_name {
-            diagnostics_row(ui, "网卡", name);
+            diagnostics_row(ui, "網路卡", name);
         }
         if let Some(info) = &wol.network {
-            diagnostics_row(ui, "本机IPv4", &info.inner_ip);
-            diagnostics_row(ui, "子网掩码", &info.subnet_mask);
+            diagnostics_row(ui, "本機IPv4", &info.inner_ip);
+            diagnostics_row(ui, "子網掩碼", &info.subnet_mask);
             diagnostics_row(ui, "MAC", &info.mac);
         }
         let stamp = |v: Option<i64>| {
@@ -170,17 +170,17 @@ impl DeviceCenterApp {
                         .format("%Y-%m-%d %H:%M:%S")
                         .to_string()
                 })
-                .unwrap_or_else(|| "尚无记录".into())
+                .unwrap_or_else(|| "尚無記錄".into())
         };
-        diagnostics_row(ui, "最近登记", &stamp(wol.registered_at));
-        diagnostics_row(ui, "最近发包", &stamp(wol.last_sent_at));
-        diagnostics_row(ui, "已发送报文", &wol.packets_sent.to_string());
+        diagnostics_row(ui, "最近登記", &stamp(wol.registered_at));
+        diagnostics_row(ui, "最近傳送封包", &stamp(wol.last_sent_at));
+        diagnostics_row(ui, "已傳送封包", &wol.packets_sent.to_string());
         if let Some(error) = wol.error.as_ref().or(state.wol_error.as_ref()) {
             ui.colored_label(theme::AMBER, error);
         }
         ui.add_space(8.0);
         ui.label(
-            egui::RichText::new("报文发送不代表目标已开机；目标网卡和 BIOS 需启用 WoL。")
+            egui::RichText::new("封包傳送不代表目標已開機。目標網路卡和 BIOS 需啟用 WoL。")
                 .small()
                 .color(theme::MUTED),
         );
@@ -189,7 +189,7 @@ impl DeviceCenterApp {
     fn diagnostic_device(&mut self, ui: &mut egui::Ui) {
         diagnostics_row(
             ui,
-            "显示器",
+            "顯示器",
             &format!(
                 "{} × {} · {} Hz",
                 self.local_display.width, self.local_display.height, self.local_display.refresh_hz
@@ -199,7 +199,7 @@ impl DeviceCenterApp {
             diagnostics_row(ui, label, value);
         }
         for value in &self.diagnostics.graphics {
-            diagnostics_row(ui, "渲染设备", value);
+            diagnostics_row(ui, "繪製裝置", value);
         }
         #[cfg(not(windows))]
         self.virtual_display_row(ui);
@@ -230,9 +230,9 @@ impl DeviceCenterApp {
                     state.virtual_display_cleanup = None;
                     state.virtual_display_cleanup_error = None;
                     state.virtual_display_cleanup_note = Some(if removed == 0 {
-                        "没有找到可移除的虚拟屏".to_owned()
+                        "沒有找到可移除的虛擬螢幕".to_owned()
                     } else {
-                        format!("已移除 {removed} 块虚拟屏")
+                        format!("已移除 {removed} 塊虛擬螢幕")
                     });
                     // 让探活下一帧重新读一次「已在使用」。
                     state.virtual_display_checked = None;
@@ -244,7 +244,7 @@ impl DeviceCenterApp {
                 }
                 Err(std::sync::mpsc::TryRecvError::Disconnected) => {
                     state.virtual_display_cleanup = None;
-                    state.virtual_display_cleanup_error = Some("移除任务中断".into());
+                    state.virtual_display_cleanup_error = Some("移除工作中斷".into());
                 }
                 Err(std::sync::mpsc::TryRecvError::Empty) => {}
             }
@@ -273,9 +273,9 @@ impl DeviceCenterApp {
                 |ui| {
                     let row = match &state.virtual_display {
                         Some(availability) => {
-                            diagnostics_row(ui, "虚拟显示器", availability.label())
+                            diagnostics_row(ui, "虛擬顯示器", availability.label())
                         }
-                        None => diagnostics_row(ui, "虚拟显示器", "正在读取…"),
+                        None => diagnostics_row(ui, "虛擬顯示器", "正在讀取…"),
                     };
                     if let Some(detail) = state
                         .virtual_display
@@ -293,13 +293,13 @@ impl DeviceCenterApp {
                 if busy {
                     "移除中…"
                 } else {
-                    "移除虚拟屏"
+                    "移除虛擬螢幕"
                 },
             );
             if response
                 .on_hover_text(
-                    "移除本机当前创建的所有虚拟屏：兜底屏，以及本次被控会话添加的扩展屏。\
-                     没有别的显示器时，正在进行的被控会话会按需要重新建立兜底屏。",
+                    "移除本機目前建立的所有虛擬螢幕：備援螢幕，以及這次被控工作階段新增的延伸螢幕。\
+                     沒有別的顯示器時，正在進行的被控工作階段會按需要重新增立備援螢幕。",
                 )
                 .clicked()
             {
@@ -333,18 +333,18 @@ impl DeviceCenterApp {
                     state.publication_refresh = None;
                 }
                 Err(std::sync::mpsc::TryRecvError::Disconnected) => {
-                    state.publication_error = Some("刷新任务中断".into());
+                    state.publication_error = Some("重新整理工作中斷".into());
                     state.publication_refresh = None;
                 }
                 Err(_) => {}
             }
         }
         ui.horizontal(|ui| {
-            ui.label("本机注册资料与壁纸发布状态");
+            ui.label("本機註冊資料與桌布發布狀態");
             if ui
                 .add_enabled(
                     state.publication_refresh.is_none(),
-                    egui::Button::new("重新读取并上报"),
+                    egui::Button::new("重新讀取並回報"),
                 )
                 .clicked()
             {
@@ -366,7 +366,7 @@ impl DeviceCenterApp {
         let snapshot = reporting::snapshot();
         let value = |s: &str| {
             if s.is_empty() {
-                "未读取".to_owned()
+                "未讀取".to_owned()
             } else {
                 s.to_owned()
             }
@@ -379,39 +379,39 @@ impl DeviceCenterApp {
                         .format("%Y-%m-%d %H:%M:%S")
                         .to_string()
                 })
-                .unwrap_or_else(|| "尚未确认".into())
+                .unwrap_or_else(|| "尚未確認".into())
         };
-        diagnostics_row(ui, "注册设备", &value(&snapshot.device_id));
-        diagnostics_row(ui, "客户端标识", &value(&snapshot.client_id));
-        diagnostics_row(ui, "硬件上报", &value(&snapshot.registration));
-        diagnostics_row(ui, "上报时间", &time(snapshot.registered_at));
-        diagnostics_row(ui, "上报名称", &value(&snapshot.reported_name));
+        diagnostics_row(ui, "註冊裝置", &value(&snapshot.device_id));
+        diagnostics_row(ui, "用戶端識別碼", &value(&snapshot.client_id));
+        diagnostics_row(ui, "硬體回報", &value(&snapshot.registration));
+        diagnostics_row(ui, "回報時間", &time(snapshot.registered_at));
+        diagnostics_row(ui, "回報名稱", &value(&snapshot.reported_name));
         diagnostics_row(
             ui,
-            "被控许可",
+            "被控授權",
             if snapshot.reported_controllable {
-                "允许"
+                "允許"
             } else {
-                "关闭"
+                "關閉"
             },
         );
         if let Some(hardware) = snapshot.hardware {
-            diagnostics_row(ui, "系统 UUID", &hardware.system_uuid);
-            diagnostics_row(ui, "Windows 标识", &hardware.machine_guid);
+            diagnostics_row(ui, "系統 UUID", &hardware.system_uuid);
+            diagnostics_row(ui, "Windows 識別碼", &hardware.machine_guid);
             for (label, text) in [
-                ("系统设备名", hardware.name),
-                ("操作系统", hardware.os),
-                ("主板", hardware.base_board),
-                ("处理器", hardware.cpu),
-                ("显卡", hardware.video.join(" / ")),
-                ("网卡地址", hardware.mac),
-                ("活动显示器", hardware.screen),
+                ("系統裝置名", hardware.name),
+                ("作業系統", hardware.os),
+                ("主機板", hardware.base_board),
+                ("處理器", hardware.cpu),
+                ("顯示卡", hardware.video.join(" / ")),
+                ("網路卡位址", hardware.mac),
+                ("活動顯示器", hardware.screen),
             ] {
                 diagnostics_row(
                     ui,
                     label,
                     &if text.is_empty() {
-                        "系统未提供".into()
+                        "系統未提供".into()
                     } else {
                         text
                     },
@@ -419,11 +419,11 @@ impl DeviceCenterApp {
             }
             diagnostics_row(
                 ui,
-                "物理内存",
+                "實體記憶體",
                 &if hardware.memory > 0 {
                     format!("{} MiB", hardware.memory)
                 } else {
-                    "系统未提供".into()
+                    "系統未提供".into()
                 },
             );
             for error in hardware.errors {
@@ -431,15 +431,15 @@ impl DeviceCenterApp {
             }
         }
         ui.separator();
-        diagnostics_row(ui, "服务端回读", &value(&snapshot.readback));
-        diagnostics_row(ui, "回读时间", &time(snapshot.readback_at));
+        diagnostics_row(ui, "伺服器端回讀", &value(&snapshot.readback));
+        diagnostics_row(ui, "回讀時間", &time(snapshot.readback_at));
         for (label, text) in &snapshot.server_details {
-            diagnostics_row(ui, label, text);
+            diagnostics_row(ui, super::device_details::hardware_label(label), text);
         }
         ui.separator();
-        diagnostics_row(ui, "壁纸状态", &value(&snapshot.wallpaper));
-        diagnostics_row(ui, "图片来源", &value(&snapshot.wallpaper_file));
-        diagnostics_row(ui, "确认时间", &time(snapshot.wallpaper_at));
+        diagnostics_row(ui, "桌布狀態", &value(&snapshot.wallpaper));
+        diagnostics_row(ui, "圖片來源", &value(&snapshot.wallpaper_file));
+        diagnostics_row(ui, "確認時間", &time(snapshot.wallpaper_at));
         if !snapshot.wallpaper_url.is_empty() {
             if let Some(texture) = self.center_ui.wallpapers.texture(
                 ui.ctx(),
@@ -456,7 +456,7 @@ impl DeviceCenterApp {
 
     fn diagnostic_encoding(&mut self, ui: &mut egui::Ui) {
         let Some(caps) = self.host.as_ref().and_then(|host| host.capabilities()) else {
-            diagnostics_empty(ui, "暂无有效编码能力，连接时会重新检查");
+            diagnostics_empty(ui, "目前找不到可用的編碼器，連線時會重新檢查");
             return;
         };
         let mut groups = Vec::new();
@@ -475,23 +475,23 @@ impl DeviceCenterApp {
             self.center_ui.diagnostics.encoder = groups.first().copied();
         }
         let Some((adapter, backend)) = self.center_ui.diagnostics.encoder else {
-            diagnostics_empty(ui, "暂无可用编码器");
+            diagnostics_empty(ui, "目前沒有可用編碼器");
             return;
         };
         let backend_label = |key: (u64, Backend)| {
             if key.1 == Backend::Software {
-                format!("{} · 软件", key.1.name())
+                format!("{} · 軟體", key.1.name())
             } else {
                 let device = caps
                     .adapters
                     .iter()
                     .find(|a| a.luid == key.0)
-                    .map_or("图形适配器", |a| a.name.as_str());
+                    .map_or("圖形介面卡", |a| a.name.as_str());
                 format!("{} · {}", key.1.name(), device)
             }
         };
         ui.horizontal(|ui| {
-            crate::ui::controls::diagnostics_label(ui, "编码器");
+            crate::ui::controls::diagnostics_label(ui, "編碼器");
             egui::ComboBox::from_id_salt("diagnostics-encoder")
                 .width(ui.available_width())
                 .selected_text(backend_label((adapter, backend)))
@@ -510,10 +510,10 @@ impl DeviceCenterApp {
             .adapters
             .iter()
             .find(|a| a.luid == adapter)
-            .map_or("软件编码", |a| a.name.as_str());
+            .map_or("軟體編碼", |a| a.name.as_str());
         let processing_device = diagnostics_row(
             ui,
-            "处理设备",
+            "處理裝置",
             if backend == Backend::Software {
                 "CPU"
             } else {
@@ -521,14 +521,14 @@ impl DeviceCenterApp {
             },
         );
         if backend == Backend::Software {
-            diagnostics_row(ui, "图形输入设备", device)
-                .on_hover_text(format!("适配器标识 {adapter:016X}"));
+            diagnostics_row(ui, "圖形輸入裝置", device)
+                .on_hover_text(format!("介面卡識別碼 {adapter:016X}"));
         } else {
-            processing_device.on_hover_text(format!("适配器标识 {adapter:016X}"));
+            processing_device.on_hover_text(format!("介面卡識別碼 {adapter:016X}"));
         }
         diagnostics_row(
             ui,
-            "检查源",
+            "檢查源",
             &format!(
                 "{} · {} × {}",
                 caps.screen.label(),
@@ -552,7 +552,7 @@ impl DeviceCenterApp {
             .collect();
         diagnostics_table(
             ui,
-            &["编码", "色彩", "位深", "尺寸上限"],
+            &["編碼", "色彩", "位深", "尺寸上限"],
             &rows,
             |_, _| TEXT,
         );
@@ -565,7 +565,7 @@ impl DeviceCenterApp {
             if crate::ui::controls::diagnostics_action(
                 ui,
                 busy || !self.has_viewers(),
-                if busy { "停止检查" } else { "完整检查" },
+                if busy { "停止檢查" } else { "完整檢查" },
             )
             .clicked()
             {
@@ -595,9 +595,9 @@ impl DeviceCenterApp {
             .count();
         diagnostics_row(
             ui,
-            "检查状态",
+            "檢查狀態",
             &if self.diagnostics.busy() {
-                format!("已处理 {done} / {total}")
+                format!("已處理 {done} / {total}")
             } else {
                 report.message.clone()
             },
@@ -611,7 +611,7 @@ impl DeviceCenterApp {
             .decoder
             .min(report.backends.len() - 1);
         ui.horizontal(|ui| {
-            crate::ui::controls::diagnostics_label(ui, "解码器");
+            crate::ui::controls::diagnostics_label(ui, "解碼器");
             egui::ComboBox::from_id_salt("diagnostics-decoder")
                 .width(ui.available_width())
                 .selected_text(&report.backends[self.center_ui.diagnostics.decoder].name)
@@ -626,7 +626,7 @@ impl DeviceCenterApp {
                 });
         });
         let backend = &report.backends[self.center_ui.diagnostics.decoder];
-        diagnostics_row(ui, "处理设备", backend.device.as_deref().unwrap_or("CPU"));
+        diagnostics_row(ui, "處理裝置", backend.device.as_deref().unwrap_or("CPU"));
         ui.add_space(theme::DIAGNOSTICS_GAP);
         let mut headers = vec!["格式".to_owned()];
         headers.extend(backend.sizes.iter().map(|&(w, h)| match (w, h) {
@@ -677,109 +677,109 @@ impl DeviceCenterApp {
             .filter_map(|s| s.handle.info().map(|info| (s.alias.clone(), info)))
             .collect();
         if !host.as_ref().is_some_and(|host| host.session_active) && viewing.is_empty() {
-            diagnostics_empty(ui, "暂无活动会话 · 连接后显示实际编解码信息");
+            diagnostics_empty(ui, "目前沒有活動工作階段 · 連線後顯示實際編解碼資訊");
             return;
         }
         if let Some(host) = host {
-            ui.strong("本机被控");
-            diagnostics_row(ui, "连接状态", &host.message);
+            ui.strong("遠端存取");
+            diagnostics_row(ui, "連線狀態", &host.message);
             diagnostics_row(
                 ui,
-                "输入后端",
+                "輸入後端",
                 host.input_backend.as_deref().unwrap_or("等待控制"),
             );
             // What this machine encodes with, not what a peer reports: the
             // remote side's encoder has its own row under the viewing section.
             let encoder = diagnostics_row(
                 ui,
-                "编码器",
+                "編碼器",
                 match host.encoder {
                     Some((implementation, _)) => local_encoder_name(implementation),
-                    None => "等待编码",
+                    None => "等待編碼",
                 },
             );
             if let Some((_, maximum)) = host.encoder {
-                encoder.on_hover_text(format!("编码尺寸上限 {}×{}", maximum.0, maximum.1));
+                encoder.on_hover_text(format!("編碼尺寸上限 {}×{}", maximum.0, maximum.1));
             }
             diagnostics_row(
                 ui,
-                "剪贴板同步",
+                "剪貼簿同步",
                 if host.clipboard.active {
                     if host.clipboard.files {
-                        "文字、图片和文件"
+                        "文字、圖片和檔案"
                     } else {
-                        "文字和图片"
+                        "文字和圖片"
                     }
                 } else {
-                    "未启用或等待用户桌面"
+                    "未啟用或等待使用者桌面"
                 },
             );
             diagnostics_row(
                 ui,
-                "端口转发",
+                "連接埠轉送",
                 &format!(
-                    "{} 个连接 · 发送 {} B / 接收 {} B",
+                    "{} 個連線 · 傳送 {} B / 接收 {} B",
                     host.ports.connections, host.ports.sent, host.ports.received
                 ),
             );
             if let Some(error) = &host.ports.error {
-                diagnostics_row(ui, "转发状态", error);
+                diagnostics_row(ui, "轉送狀態", error);
             }
             diagnostics_row(
                 ui,
-                "独立文件传输",
+                "獨立檔案傳輸",
                 if host.files.active {
-                    "用户权限执行"
+                    "使用者權限執行"
                 } else {
-                    "未启用或等待连接"
+                    "未啟用或等待連線"
                 },
             );
             if let Some(error) = &host.files.error {
-                diagnostics_row(ui, "文件传输状态", error);
+                diagnostics_row(ui, "檔案傳輸狀態", error);
             }
             if let Some(error) = &host.clipboard.error {
                 ui.colored_label(theme::RED, error);
             }
             if let Some(error) = &host.input_error {
-                diagnostics_row(ui, "输入状态", error);
+                diagnostics_row(ui, "輸入狀態", error);
             }
             diagnostics_row(
                 ui,
-                "桌面声音",
+                "系統聲音",
                 if host.audio.capturing {
-                    "正在采集"
+                    "正在擷取"
                 } else if host.audio.configured {
-                    "等待播放设备"
+                    "等待播放裝置"
                 } else {
-                    "未协商音频"
+                    "未協商音訊"
                 },
             );
             if !host.audio.device.is_empty() {
-                diagnostics_row(ui, "音频设备", &host.audio.device);
+                diagnostics_row(ui, "音訊裝置", &host.audio.device);
             }
             if host.audio.target_bitrate != 0 {
                 diagnostics_row(
                     ui,
-                    "目标音频码率",
+                    "目標音訊位元率",
                     &format!("{} kbps", host.audio.target_bitrate / 1000),
                 );
             }
             if let Some(error) = &host.audio.error {
-                diagnostics_row(ui, "音频状态", error);
+                diagnostics_row(ui, "音訊狀態", error);
             }
             diagnostics_row(
                 ui,
-                "虚拟麦克风",
+                "虛擬麥克風",
                 if host.microphone.active {
-                    "应用正在使用"
+                    "應用程式正在使用"
                 } else if host.microphone.enabled {
-                    "等待本机应用使用"
+                    "等待本機應用程式使用"
                 } else {
-                    "未开启"
+                    "未開啟"
                 },
             );
             if let Some(error) = &host.microphone.error {
-                diagnostics_row(ui, "麦克风状态", error);
+                diagnostics_row(ui, "麥克風狀態", error);
             }
             let adapters = self
                 .host
@@ -793,24 +793,24 @@ impl DeviceCenterApp {
                 };
                 ui.add_space(theme::DIAGNOSTICS_GAP);
                 if let Some(screen) = stream.screen {
-                    ui.strong(format!("{} · 视频轨道 {}", screen.label(), index + 1));
+                    ui.strong(format!("{} · 視訊軌道 {}", screen.label(), index + 1));
                 }
-                diagnostics_row(ui, "编码器", active.backend.name())
-                    .on_hover_text(format!("适配器标识 {:016X}", active.adapter));
+                diagnostics_row(ui, "編碼器", active.backend.name())
+                    .on_hover_text(format!("介面卡識別碼 {:016X}", active.adapter));
                 // 同一个后端里还有零拷贝与走系统内存之分，光看后面那个后端名字
                 // 分不出来。
                 diagnostics_row(
                     ui,
-                    "编码路径",
+                    "編碼路徑",
                     if active.path.is_empty() {
-                        "等待编码"
+                        "等待編碼"
                     } else {
                         &active.path
                     },
                 );
                 diagnostics_row(
                     ui,
-                    "实际编码显卡",
+                    "實際編碼顯示卡",
                     adapters
                         .iter()
                         .find(|a| a.luid == active.adapter)
@@ -818,33 +818,33 @@ impl DeviceCenterApp {
                 );
                 diagnostics_row(
                     ui,
-                    "本次显卡首选",
-                    active.preferred_gpu.map_or("自动", |id| {
+                    "這次顯示卡首選",
+                    active.preferred_gpu.map_or("自動", |id| {
                         adapters
                             .iter()
                             .find(|a| a.id == Some(id))
-                            .map_or("已选显卡不可用", |a| a.name.as_str())
+                            .map_or("已選顯示卡不可用", |a| a.name.as_str())
                     }),
                 );
                 diagnostics_row(
                     ui,
-                    "本次格式首选",
+                    "這次格式首選",
                     match active.preferred_codec {
                         Some(1) => "H.264",
                         Some(2) => "HEVC",
                         Some(5) => "AV1",
-                        _ => "自动",
+                        _ => "自動",
                     },
                 );
-                diagnostics_row(ui, "选择原因", active.selection.label());
+                diagnostics_row(ui, "選擇原因", active.selection.label());
                 diagnostics_row(
                     ui,
-                    "采集方式",
-                    stream.capture.as_deref().unwrap_or("等待采集"),
+                    "擷取方式",
+                    stream.capture.as_deref().unwrap_or("等待擷取"),
                 );
                 diagnostics_row(
                     ui,
-                    "输出格式",
+                    "輸出格式",
                     &format!(
                         "{} · {} · {} bit",
                         codec_label(active.format.codec),
@@ -854,37 +854,37 @@ impl DeviceCenterApp {
                 );
                 diagnostics_row(
                     ui,
-                    "输出配置",
+                    "輸出設定",
                     &format!(
                         "{} × {} · {} FPS 上限",
                         active.size.0, active.size.1, active.fps
                     ),
                 );
                 if let Some(ceiling) = active.bitrate_override_bps {
-                    diagnostics_row(ui, "本机码率上限", &format!("{} Mbps", ceiling / 1_000_000));
+                    diagnostics_row(ui, "本機位元率上限", &format!("{} Mbps", ceiling / 1_000_000));
                 }
                 diagnostics_row(
                     ui,
-                    "目标码率",
+                    "目標位元率",
                     &format!("{:.2} Mbps", active.target_bps as f64 / 1_000_000.0),
                 );
             }
         }
         for (alias, info) in viewing {
             ui.add_space(theme::DIAGNOSTICS_GAP);
-            ui.strong(format!("当前观看 · {alias}"));
+            ui.strong(format!("目前觀看 · {alias}"));
             for (label, value) in [
-                ("本机解码器", info.decoder),
-                ("接收码流", info.video_format),
-                ("连接线路", info.connection),
-                ("远端编码器", info.remote_encoder),
-                ("远端采集", info.remote_capture),
+                ("本機解碼器", info.decoder),
+                ("接收位元流", info.video_format),
+                ("連線方式", info.connection),
+                ("遠端編碼器", info.remote_encoder),
+                ("遠端擷取", info.remote_capture),
             ] {
                 diagnostics_row(
                     ui,
                     label,
                     if value.is_empty() {
-                        "等待会话建立"
+                        "等待工作階段建立"
                     } else {
                         &value
                     },

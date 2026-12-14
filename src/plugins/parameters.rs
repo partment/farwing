@@ -89,18 +89,18 @@ impl Fields {
             .iter()
             .filter(|(_, f)| f.kind == "hotkey")
             .collect();
-        ensure!(fields.len() <= 4, "每个功能最多四个快捷键条件");
+        ensure!(fields.len() <= 4, "每個功能最多四個快速鍵條件");
         let mut conditions = Vec::new();
         for (index, (key, _)) in fields.into_iter().enumerate() {
             let Some(value) = config.get(key).filter(|v| !v.is_null()) else {
                 continue;
             };
             let shortcut: super::hotkeys::Shortcut = serde_json::from_value(value.clone())
-                .with_context(|| format!("快捷键参数无效：{key}"))?;
+                .with_context(|| format!("快速鍵參數無效：{key}"))?;
             if let Some(binding) = &shortcut.binding {
                 ensure!(
                     super::hotkeys::valid(binding),
-                    "快捷键无效或与播放器保留快捷键冲突"
+                    "快速鍵無效或與播放器保留快速鍵衝突"
                 );
             }
             conditions.push(super::graph::ActivationSpec {
@@ -122,7 +122,7 @@ impl Fields {
                     .is_some_and(|s| s.mode == super::hotkeys::Mode::Trigger))
                 .count()
                 <= 1,
-            "每个功能最多一个单次触发快捷键"
+            "每個功能最多一個單次觸發快速鍵"
         );
         Ok(conditions)
     }
@@ -215,31 +215,31 @@ impl Fields {
                     serde_json::from_value::<super::hotkeys::Shortcut>(value.clone()).unwrap_or_default()
                 };
                 let mode_label = match shortcut.mode {
-                    super::hotkeys::Mode::Toggle => "开关",
-                    super::hotkeys::Mode::Hold => "长按",
-                    super::hotkeys::Mode::Trigger => "单次",
+                    super::hotkeys::Mode::Toggle => "開關",
+                    super::hotkeys::Mode::Hold => "長按",
+                    super::hotkeys::Mode::Trigger => "單次",
                 };
                 let text = if waiting {
-                    "请按快捷键…".into()
+                    "請按快速鍵…".into()
                 } else if shortcut.disabled {
                     "已停用".into()
                 } else if let Some(binding) = &shortcut.binding {
                     format!("{} · {mode_label}", super::hotkeys::label(binding))
                 } else if value.is_null() {
-                    "点击录入".into()
+                    "按一下錄入".into()
                 } else {
-                    format!("未绑定 · {mode_label}")
+                    format!("未設定 · {mode_label}")
                 };
                 let response = ui.add_sized([(width - height - 4.0).max(20.0), height], egui::Button::new(text))
-                    .on_hover_text("左键录入 · 右键切换模式");
+                    .on_hover_text("左鍵錄入 · 右鍵切換模式");
                 if response.clicked() { waiting = true; }
                 // While recording, right mouse is a valid binding, not a menu command.
                 if !was_waiting && !suppress_secondary {
                     response.context_menu(|ui| {
                         for (mode, label) in [
-                            (super::hotkeys::Mode::Toggle, "开关"),
-                            (super::hotkeys::Mode::Hold, "长按"),
-                            (super::hotkeys::Mode::Trigger, "单次触发"),
+                            (super::hotkeys::Mode::Toggle, "開關"),
+                            (super::hotkeys::Mode::Hold, "長按"),
+                            (super::hotkeys::Mode::Trigger, "單次觸發"),
                         ] {
                             if ui.selectable_label(shortcut.mode == mode, label).clicked() {
                                 shortcut.mode = mode;
@@ -291,13 +291,13 @@ impl Fields {
                     .iter()
                     .find(|c| c.value == value)
                     .map(|c| c.label.clone())
-                    .unwrap_or_else(|| value.as_str().unwrap_or("未选择").to_owned());
+                    .unwrap_or_else(|| value.as_str().unwrap_or("未選擇").to_owned());
                 egui::ComboBox::from_id_salt("choice")
                     .width(width)
                     .selected_text(selected)
                     .show_ui(ui, |ui| {
                         if options.is_empty() {
-                            ui.weak("没有可用选项");
+                            ui.weak("沒有可用選項");
                         }
                         for option in &options {
                             if ui
@@ -312,9 +312,9 @@ impl Fields {
             } else if field.kind == "multi" {
                 let mut selected = value.as_array().cloned();
                 let text = match &selected {
-                    None => "全部类别".into(),
-                    Some(v) if v.is_empty() => "未选择类别".into(),
-                    Some(v) => format!("已选 {} 类", v.len()),
+                    None => "全部類別".into(),
+                    Some(v) if v.is_empty() => "未選擇類別".into(),
+                    Some(v) => format!("已選 {} 類", v.len()),
                 };
                 egui::ComboBox::from_id_salt("multi")
                     .width(width)
@@ -323,7 +323,7 @@ impl Fields {
                     .selected_text(text)
                     .show_ui(ui, |ui| {
                         if ui
-                            .selectable_label(selected.is_none(), "全部类别")
+                            .selectable_label(selected.is_none(), "全部類別")
                             .clicked()
                         {
                             selected = None;
@@ -331,7 +331,7 @@ impl Fields {
                         if ui
                             .selectable_label(
                                 selected.as_ref().is_some_and(Vec::is_empty),
-                                "清空选择",
+                                "清空選擇",
                             )
                             .clicked()
                         {
@@ -339,7 +339,7 @@ impl Fields {
                         }
                         ui.separator();
                         if options.is_empty() {
-                            ui.weak("模型未提供类别表");
+                            ui.weak("模型未提供類別表");
                         }
                         for option in &options {
                             let mut checked =

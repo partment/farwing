@@ -260,7 +260,7 @@ mod tests {
         let mut decoder = match VideoDecoder::open(&config) {
             Ok(decoder) => decoder,
             Err(error) => {
-                eprintln!("跳过 {codec:?} 硬件解码：{error:?}");
+                eprintln!("跳過 {codec:?} 硬體解碼：{error:?}");
                 return None;
             }
         };
@@ -270,18 +270,18 @@ mod tests {
         let mut frames = 0usize;
         for unit in access_units(codec, stream) {
             if let Err(error) = decoder.push_packet(&unit, frames as i64) {
-                panic!("{codec:?} 第 {frames} 帧之后解码失败：{error:?}");
+                panic!("{codec:?} 第 {frames} 影格之後解碼失敗：{error:?}");
             }
             while let Ok(Some(frame)) = decoder.poll_owned_frame() {
                 // 这个测试量的是拷回内存那一路。
                 let PlatformDecodedFrame::Cpu(frame) = frame else {
-                    panic!("默认设置下不应该拿到 dma-buf 帧");
+                    panic!("預設值下不應該拿到 dma-buf 影格");
                 };
                 assert_eq!(frame.format, CpuFormat::Nv12);
                 assert_eq!(
                     frame.data.len(),
                     (frame.width * frame.height * 3 / 2) as usize,
-                    "{codec:?} 的 NV12 长度不对"
+                    "{codec:?} 的 NV12 長度不對"
                 );
                 if frames == 0 {
                     size = (frame.width, frame.height);
@@ -303,9 +303,9 @@ mod tests {
             let Some((frames, size)) = decode_fixture(codec, stream, (1280, 720)) else {
                 continue;
             };
-            assert!(frames > 0, "{codec:?} 一帧都没解出来");
-            assert_eq!(size, (1280, 720), "{codec:?} 出图尺寸不对");
-            eprintln!("{codec:?} 硬件解码 {frames} 帧 @{size:?}");
+            assert!(frames > 0, "{codec:?} 一影格都沒解出來");
+            assert_eq!(size, (1280, 720), "{codec:?} 出圖尺寸不對");
+            eprintln!("{codec:?} 硬體解碼 {frames} 影格 @{size:?}");
         }
     }
 
@@ -321,8 +321,8 @@ mod tests {
             let Some((frames, size)) = decode_fixture(codec, stream, (1920, 1080)) else {
                 continue;
             };
-            assert!(frames > 1, "{codec:?} 只解出 {frames} 帧，多帧码流没走完");
-            eprintln!("{codec:?} 硬件解码 {frames} 帧，首帧 {size:?}");
+            assert!(frames > 1, "{codec:?} 只解出 {frames} 影格，多影格位元流沒走完");
+            eprintln!("{codec:?} 硬體解碼 {frames} 影格，首影格 {size:?}");
         }
     }
 }

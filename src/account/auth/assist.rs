@@ -16,7 +16,7 @@ pub(crate) struct SavedCode {
 impl AssistCodeStore {
     pub(crate) fn new(user_id: &str) -> Result<Self> {
         if user_id.is_empty() {
-            bail!("无法确定验证码所属账号");
+            bail!("無法確定驗證碼所屬帳號");
         }
         Ok(Self {
             service: format!(
@@ -28,17 +28,17 @@ impl AssistCodeStore {
 
     fn entry(&self, id: &str) -> Result<Entry> {
         let id = normalize_connect_id(id)?;
-        Entry::new(&self.service, &id).map_err(|_| anyhow::anyhow!("系统凭据库不可用"))
+        Entry::new(&self.service, &id).map_err(|_| anyhow::anyhow!("系統認證資料庫不可用"))
     }
 
     fn read(entry: &Entry) -> Result<Option<SavedCode>> {
         let bytes = match entry.get_secret() {
             Ok(bytes) => bytes,
             Err(KeyringError::NoEntry) => return Ok(None),
-            Err(_) => bail!("无法读取已保存的设备验证码"),
+            Err(_) => bail!("無法讀取已儲存的裝置驗證碼"),
         };
         let value: SavedCode = serde_json::from_slice(&bytes)
-            .map_err(|_| anyhow::anyhow!("已保存的设备验证码格式无效"))?;
+            .map_err(|_| anyhow::anyhow!("已儲存的裝置驗證碼格式無效"))?;
         crate::account::api::validate_device_id(&value.publisher_id)?;
         validate_connect_code(&value.code)?;
         Ok(Some(value))
@@ -47,7 +47,7 @@ impl AssistCodeStore {
     fn delete(entry: &Entry) -> Result<()> {
         match entry.delete_credential() {
             Ok(()) | Err(KeyringError::NoEntry) => Ok(()),
-            Err(_) => bail!("无法清除已保存的设备验证码"),
+            Err(_) => bail!("無法清除已儲存的裝置驗證碼"),
         }
     }
 
@@ -73,7 +73,7 @@ impl AssistCodeStore {
         })?;
         entry
             .set_secret(&bytes)
-            .map_err(|_| anyhow::anyhow!("无法保存设备验证码"))
+            .map_err(|_| anyhow::anyhow!("無法儲存裝置驗證碼"))
     }
 
     pub(crate) fn remove_device(&self, device: &SavedDevice) -> Result<()> {

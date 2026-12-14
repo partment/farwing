@@ -29,7 +29,7 @@ pub(super) fn remove_unused_raw_keyboard() -> Result<()> {
         hwndTarget: HWND::default(),
     };
     unsafe { RegisterRawInputDevices(&[keyboard], std::mem::size_of::<RAWINPUTDEVICE>() as u32) }
-        .context("移除未使用的 Raw 键盘注册失败")?;
+        .context("移除未使用的 Raw 鍵盤註冊失敗")?;
     tracing::debug!("unused raw keyboard registration removed; raw mouse retained");
     Ok(())
 }
@@ -416,7 +416,7 @@ impl KeyboardHook {
                 }
                 let result = (|| -> Result<_> {
                     let module =
-                        unsafe { GetModuleHandleW(None) }.context("取得键盘控制模块失败")?;
+                        unsafe { GetModuleHandleW(None) }.context("取得鍵盤控制模組失敗")?;
                     unsafe {
                         SetWindowsHookExW(
                             WH_KEYBOARD_LL,
@@ -425,7 +425,7 @@ impl KeyboardHook {
                             0,
                         )
                     }
-                    .context("安装键盘控制钩子失败")
+                    .context("安裝鍵盤控制鉤子失敗")
                 })();
                 let hook = match result {
                     Ok(hook) => hook,
@@ -454,10 +454,10 @@ impl KeyboardHook {
                 r.clear();
                 r.installed = false;
             })
-            .context("创建键盘输入线程失败")?;
+            .context("建立鍵盤輸入執行緒失敗")?;
         match receive
             .recv()
-            .context("键盘输入线程启动失败")
+            .context("鍵盤輸入執行緒啟動失敗")
             .and_then(|result| result)
         {
             Ok(thread_id) => Ok(Self {
@@ -643,7 +643,7 @@ impl Router {
 
     fn stop_ordering(&mut self) {
         if let Some(target) = &self.target {
-            target.input.pause_for_recovery("键盘事件顺序中断");
+            target.input.pause_for_recovery("鍵盤事件順序中斷");
         }
         self.clear();
     }

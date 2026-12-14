@@ -235,7 +235,7 @@ impl RemoteUpgrade {
                     };
                     if let Err(error) = result {
                         this.state().notice =
-                            Some((window, format!("延后安装结果未确认：{error:#}")));
+                            Some((window, format!("延後安裝結果未確認：{error:#}")));
                     }
                     ctx.request_repaint();
                 });
@@ -262,14 +262,14 @@ fn version_prompt(
             );
             dismiss =
                 controls::dialog_header(ui, "被控端需要更新", controls::DialogIcon::Required, true);
-            ui.label(format!("当前被控端不支持{feature}，请先更新。"));
+            ui.label(format!("目前被控端不支援{feature}，請先更新。"));
             ui.add_space(12.0);
             controls::update_device_row(ui, alias, version);
             if supported {
                 let (now, later) = controls::update_actions(
                     ui,
                     Some("立即更新"),
-                    Some(("稍后再说", "通知被控端延后更新，不立即安装")),
+                    Some(("稍後再說", "通知被控端延後更新，不立即安裝")),
                 );
                 if now {
                     chosen = Some(true);
@@ -279,7 +279,7 @@ fn version_prompt(
             } else {
                 ui.add_space(12.0);
                 ui.label(
-                    RichText::new("请在被控端手动更新 UU 远程后重试。")
+                    RichText::new("請在被控端手動更新 UU 遠端後再試一次。")
                         .size(theme::COMPACT_TEXT)
                         .color(theme::MUTED),
                 );
@@ -298,7 +298,7 @@ fn result_prompt(ctx: &egui::Context, message: &str) -> bool {
                 theme::REMOTE_UPGRADE_WIDTH.min((ctx.content_rect().width() - 80.0).max(260.0)),
             );
             close =
-                controls::dialog_header(ui, "未能确认更新结果", controls::DialogIcon::Error, true);
+                controls::dialog_header(ui, "未能確認更新結果", controls::DialogIcon::Error, true);
             egui::ScrollArea::vertical()
                 .id_salt(("remote-update-error-message", message))
                 .max_height(theme::UPDATE_MESSAGE_HEIGHT)
@@ -319,19 +319,19 @@ pub(crate) fn progress_prompt(ctx: &egui::Context, started: Instant) -> bool {
                 theme::REMOTE_UPGRADE_WIDTH.min((ctx.content_rect().width() - 80.0).max(260.0)),
             );
             controls::dialog_header(ui, "正在更新被控端", controls::DialogIcon::Waiting, false);
-            ui.label(RichText::new("正在等待更新完成并恢复画面，请稍候。").color(theme::MUTED));
+            ui.label(RichText::new("正在等待更新完成並恢復畫面，請稍候。").color(theme::MUTED));
             ui.add_space(16.0);
             ui.horizontal(|ui| {
                 ui.spinner();
                 ui.label(format!(
-                    "已等待 {} 秒 · 就绪后自动恢复",
+                    "已等待 {} 秒 · 準備完成後自動恢復",
                     started.elapsed().as_secs()
                 ));
             });
             close = controls::update_actions(
                 ui,
                 None,
-                Some(("关闭观看", "仅关闭观看窗口，被控端会继续更新")),
+                Some(("關閉觀看", "僅關閉觀看視窗，被控端會繼續更新")),
             )
             .1;
         });

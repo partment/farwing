@@ -89,7 +89,7 @@ impl Session {
         let started = on_portal(&runtime, async {
             let proxy = Screencast::new()
                 .await
-                .context("桌面没有提供 ScreenCast 门户")?;
+                .context("桌面沒有提供 ScreenCast 入口服務")?;
             let session = proxy.create_session(Default::default()).await?;
             proxy
                 .select_sources(
@@ -113,7 +113,7 @@ impl Session {
                 .start(&session, None, StartCastOptions::default())
                 .await?
                 .response()
-                .context("本机用户没有同意屏幕共享")?;
+                .context("本機使用者沒有同意螢幕分享")?;
             let sources = streams
                 .streams()
                 .iter()
@@ -135,7 +135,7 @@ impl Session {
             std::fs::write(&path, restore)?;
         }
         if sources.is_empty() {
-            bail!("屏幕共享没有包含任何显示器");
+            bail!("螢幕分享沒有包含任何顯示器");
         }
         tracing::info!(?sources, cursor, "ScreenCast portal session started");
         Ok(Self {
@@ -185,7 +185,7 @@ impl Session {
             sources = ?self.sources,
             layout = layout.is_some(),
             layout_output = ?layout.as_deref().and_then(|layout| layout.output(&screen.device_name)),
-            "门户共享的屏幕里找不到所选显示器"
+            "入口服務分享的螢幕裡找不到所選顯示器"
         );
         Err(anyhow!(unmatched(
             &self.sources,
@@ -207,18 +207,18 @@ fn unmatched(
     wayland: bool,
 ) -> String {
     if sources.len() > 1 && sources.iter().all(|s| s.position.is_none()) {
-        return "门户没有给出共享屏幕的位置，无法区分共享的多块屏".to_owned();
+        return "入口服務沒有給出分享螢幕的位置，無法區分分享的多個螢幕".to_owned();
     }
     match layout {
-        None if wayland => "读不到合成器的输出布局（需要 Wayland 会话和 xdg-output），\
-             缩放的桌面上无法确认门户共享的是哪块屏"
+        None if wayland => "讀不到合成器的輸出設定（需要 Wayland 工作階段和 xdg-output），\
+             縮放的桌面上無法確認入口服務分享的是哪個螢幕"
             .to_owned(),
         Some(layout) if layout.output(&screen.device_name).is_none() => format!(
-            "合成器布局里没有名为 {} 的输出（XWayland 23.1 之前输出名不是连接器名），\
-             缩放的桌面上无法确认门户共享的是哪块屏",
+            "合成器設定裡沒有名為 {} 的輸出（XWayland 23.1 之前輸出名不是連接器名），\
+             縮放的桌面上無法確認入口服務分享的是哪個螢幕",
             screen.device_name
         ),
-        _ => "所选显示器不在本机授权共享的屏幕中".to_owned(),
+        _ => "所選顯示器不在本機授權分享的螢幕中".to_owned(),
     }
 }
 
@@ -303,7 +303,7 @@ impl Grab {
                 .proxy
                 .open_pipe_wire_remote(&session.session, OpenPipeWireRemoteOptions::default()),
         )
-        .context("无法打开屏幕共享的 PipeWire 连接")?;
+        .context("無法開啟螢幕分享的 PipeWire 連線")?;
         let stream = Stream::connect(fd, node)?;
         Ok(Self {
             stream,
@@ -314,7 +314,7 @@ impl Grab {
     }
 
     pub fn name(&self) -> &'static str {
-        "XDG 门户 · PipeWire"
+        "XDG 入口服務 · PipeWire"
     }
 
     /// Whether the stream draws the cursor into its pictures.
@@ -365,10 +365,10 @@ impl Grab {
             Ok(picture) => Ok(Some(picture)),
             Err(error) => {
                 if self.readback_warned {
-                    tracing::debug!(%error, "显存画面读回失败，跳过这一帧");
+                    tracing::debug!(%error, "顯示記憶體畫面讀回失敗，跳過這一影格");
                 } else {
                     self.readback_warned = true;
-                    tracing::warn!(%error, "显存画面读回失败，跳过这一帧");
+                    tracing::warn!(%error, "顯示記憶體畫面讀回失敗，跳過這一影格");
                 }
                 Ok(None)
             }
@@ -387,10 +387,10 @@ mod negotiation_tests {
     /// PIPEWIRE_DEBUG=4 cargo test --lib -- --ignored --nocapture portal_negotiation
     /// ```
     #[test]
-    #[ignore = "需要本机门户与已授权的屏幕共享"]
+    #[ignore = "需要本機入口服務與已授權的螢幕分享"]
     fn portal_negotiation() {
-        let screens = crate::platform::capture::screens().expect("枚举显示器失败");
-        println!("本机屏幕：");
+        let screens = crate::platform::capture::screens().expect("枚舉顯示器失敗");
+        println!("本機螢幕：");
         for screen in &screens {
             println!(
                 "  {} left/top={:?} 尺寸={:?}",
@@ -403,16 +403,16 @@ mod negotiation_tests {
         for screen in &screens {
             match Grab::open(screen, false) {
                 Ok(grab) => println!(
-                    "{}: 开流成功，协商到{}，尺寸={:?}",
+                    "{}: 開流成功，協商到{}，尺寸={:?}",
                     screen.device_name,
                     if grab.stream.dmabuf_active() {
-                        "线性 dma-buf"
+                        "線性 dma-buf"
                     } else {
-                        "共享内存"
+                        "共用記憶體"
                     },
                     grab.displayed_size()
                 ),
-                Err(error) => println!("{}: 失败：{error:#}", screen.device_name),
+                Err(error) => println!("{}: 失敗：{error:#}", screen.device_name),
             }
         }
     }
@@ -631,19 +631,19 @@ mod tests {
     fn a_miss_says_what_was_missing() {
         let sources = [stream(0, 0, 1920, 1080)];
         let wanted = screen("DP-2", 3840, 0, 3840, 2160);
-        assert!(unmatched(&sources, &wanted, None, true).contains("读不到合成器的输出布局"));
+        assert!(unmatched(&sources, &wanted, None, true).contains("讀不到合成器的輸出設定"));
         let other = layout(vec![output("DP-1", 0, 0, 1920, 1080)]);
         let named = unmatched(&sources, &wanted, Some(&other), true);
-        assert!(named.contains("没有名为 DP-2 的输出"), "{named}");
+        assert!(named.contains("沒有名為 DP-2 的輸出"), "{named}");
         // X11 会话没有布局可读，显示服务器的矩形就是门户的：那时没配上就是没共享。
         assert_eq!(
             unmatched(&sources, &wanted, None, false),
-            "所选显示器不在本机授权共享的屏幕中"
+            "所選顯示器不在本機授權分享的螢幕中"
         );
         let knows = layout(vec![output("DP-2", 1920, 0, 1920, 1080)]);
         assert_eq!(
             unmatched(&sources, &wanted, Some(&knows), true),
-            "所选显示器不在本机授权共享的屏幕中"
+            "所選顯示器不在本機授權分享的螢幕中"
         );
         let blind = [
             Source {
@@ -657,6 +657,6 @@ mod tests {
                 size: None,
             },
         ];
-        assert!(unmatched(&blind, &wanted, Some(&knows), true).contains("没有给出共享屏幕的位置"));
+        assert!(unmatched(&blind, &wanted, Some(&knows), true).contains("沒有給出分享螢幕的位置"));
     }
 }

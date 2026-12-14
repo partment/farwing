@@ -64,7 +64,7 @@ impl RestoreFailure {
     fn error(&self) -> anyhow::Error {
         match self {
             Self::Api(error) => error.clone().into(),
-            Self::Local(message) => anyhow::anyhow!("本机初始化失败：{message}"),
+            Self::Local(message) => anyhow::anyhow!("本機初始化失敗：{message}"),
         }
     }
 }
@@ -425,7 +425,7 @@ impl AuthenticatedClient {
 
     pub(crate) async fn account_entitlements(&self) -> Result<crate::account::api::Entitlements> {
         let mut stored = self.membership.rights.lock().await;
-        anyhow::ensure!(self.is_active(), "账号会话已结束");
+        anyhow::ensure!(self.is_active(), "帳號工作階段已結束");
         let revision = self.membership.rights_revision();
         if let Some((_, table)) = stored
             .as_ref()
@@ -456,11 +456,11 @@ impl AuthenticatedClient {
         };
         anyhow::ensure!(
             revision == self.membership.rights_revision(),
-            "权益查询期间账号权益已变化"
+            "會員權益查詢期間帳號會員權益已變化"
         );
         anyhow::ensure!(
             table.version >= self.membership.minimum_version(),
-            "服务端权益版本尚未更新"
+            "伺服器端會員權益版本尚未更新"
         );
         *stored = Some((revision, table.clone()));
         self.membership
@@ -554,7 +554,7 @@ impl AuthenticatedClient {
     ) -> Result<(String, String)> {
         let groups = self.device_groups().await?;
         if !groups.entries().any(|(_, d)| d.device_id == id) {
-            bail!("设备已不在本账号绑定列表中，未发送改名请求");
+            bail!("裝置已不在本帳號綁定清單中，未傳送改名請求");
         }
         self.rename_bound_device(id, alias).await
     }
@@ -572,7 +572,7 @@ impl AuthenticatedClient {
                 response.alias
             }
             Err(error) if error.downcast_ref::<ApiFailure>().is_some() => {
-                return Err(error.context("设备改名被服务端拒绝"));
+                return Err(error.context("裝置改名被伺服器端拒絕"));
             }
             result => {
                 // A timeout/response mismatch is not evidence that a write did
@@ -587,8 +587,8 @@ impl AuthenticatedClient {
                     let error = result
                         .err()
                         .map(|e| format!("{e:#}"))
-                        .unwrap_or_else(|| "返回的设备 ID 不匹配".into());
-                    bail!("改名结果未确认，未自动重试：{error}。请刷新检查当前名称");
+                        .unwrap_or_else(|| "返回的裝置 ID 不相符".into());
+                    bail!("改名結果未確認，未自動再試一次：{error}。請重新整理檢查目前名稱");
                 }
             }
         };
@@ -597,15 +597,15 @@ impl AuthenticatedClient {
         {
             return Ok((
                 actual,
-                format!("服务端已改名，但本地注册名称保存失败：{error:#}"),
+                format!("伺服器端已改名，但本機註冊名稱儲存失敗：{error:#}"),
             ));
         }
-        Ok((actual, "设备名称已更新".into()))
+        Ok((actual, "裝置名稱已更新".into()))
     }
 
     pub(crate) async fn remove_account_device(&self, id: &str) -> Result<String> {
         if id == self.device_id() {
-            bail!("移除本机设备请使用退出登录，以完成本地会话清理");
+            bail!("移除本機裝置請使用登出，以完成本機工作階段清理");
         }
         let present = self
             .device_groups()
@@ -613,24 +613,24 @@ impl AuthenticatedClient {
             .entries()
             .any(|(_, d)| d.device_id == id);
         if !present {
-            bail!("设备或所有权已变化，未发送移除请求，请刷新列表");
+            bail!("裝置或所有權已變化，未傳送移除請求，請重新整理清單");
         }
         let result = self
             .management_request(|api| async move { api.unbind_device(id).await })
             .await;
         if let Err(error) = result {
             if error.downcast_ref::<ApiFailure>().is_some() {
-                return Err(error.context("设备移除被服务端拒绝"));
+                return Err(error.context("裝置移除被伺服器端拒絕"));
             }
             let absent = self
                 .device_groups()
                 .await
                 .map(|g| !g.entries().any(|(_, d)| d.device_id == id));
             if !matches!(absent, Ok(true)) {
-                bail!("移除结果未确认，未自动重试：{error:#}。请刷新列表检查");
+                bail!("移除結果未確認，未自動再試一次：{error:#}。請重新整理清單檢查");
             }
         }
-        Ok("设备已移除".into())
+        Ok("裝置已移除".into())
     }
 
     pub(crate) async fn power_owned_device(
@@ -642,18 +642,18 @@ impl AuthenticatedClient {
         let id = expected.validated_device_id()?;
         let groups = self.device_groups().await?;
         if id == self.device_id() || id == groups.current_device_id {
-            bail!("本机设备不支持电源操作，未发送请求");
+            bail!("本機裝置不支援電源操作，未傳送請求");
         }
         let device = groups
             .desktop_devices
             .iter()
             .find(|d| d.device_id == id)
-            .context("设备或所有权已变化，未发送电源请求，请刷新列表")?;
+            .context("裝置或所有權已變化，未傳送電源請求，請重新整理清單")?;
         if device.alias != expected.alias || device.platform != expected.platform {
-            bail!("设备名称或平台已变化，请刷新后重新确认目标");
+            bail!("裝置名稱或平台已變化，請重新整理後重新確認目標");
         }
         if device.participant_count() > expected.participant_count() {
-            bail!("该设备新增了远控连接，请刷新后重新确认影响");
+            bail!("該裝置新增了遠端控制連線，請重新整理後重新確認影響");
         }
         action.check(device, &self.features)?;
         // The envelope, unlike request(), distinguishes a preflight error from
@@ -665,9 +665,9 @@ impl AuthenticatedClient {
         match result {
             Ok(response) => response
                 .into_data()
-                .with_context(|| format!("{}请求被服务端拒绝", action.label())),
+                .with_context(|| format!("{}請求被伺服器端拒絕", action.label())),
             Err(error) => bail!(
-                "{}结果未确认，未自动重试；请先检查设备状态：{error:#}",
+                "{}結果未確認，未自動再試一次。請先檢查裝置狀態：{error:#}",
                 action.label()
             ),
         }
@@ -685,13 +685,13 @@ impl AuthenticatedClient {
         crate::account::api::validate_device_id(device_id)?;
         let devices = self.list_devices().await?;
         if device_id == devices.current_device.device_id {
-            bail!("不能通过远端更新入口更新本机设备");
+            bail!("不能透過遠端更新入口更新本機裝置");
         }
         let device = devices
             .my_binded_devices
             .iter()
             .find(|device| device.device_id == device_id)
-            .context("设备已不在当前账号中，未发送更新请求")?;
+            .context("裝置已不在目前帳號中，未傳送更新請求")?;
         if !matches!(device.platform, 1 | 4)
             || !device.is_connected()
             || !device.controlled_support
@@ -701,7 +701,7 @@ impl AuthenticatedClient {
                 .policy(device.platform, &device.version_name)
                 .supports(crate::account::feature_ability::Feature::ControlledUpdate)
         {
-            bail!("当前设备不支持远端更新，未发送请求");
+            bail!("目前裝置不支援遠端更新，未傳送請求");
         }
         // One user choice produces one request. Do not retry an unknown result.
         let response = self
@@ -709,7 +709,7 @@ impl AuthenticatedClient {
                 api.trigger_controlled_update(device_id, immediate).await
             })
             .await
-            .context("更新请求结果未确认，请先检查被控端状态")?;
+            .context("更新請求結果未確認，請先檢查被控端狀態")?;
         if response.code != 0 {
             return Err(crate::account::api::ApiFailure {
                 code: response.code,

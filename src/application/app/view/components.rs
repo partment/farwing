@@ -42,7 +42,7 @@ impl Manager {
             crate::platform::windows::assist_link::disable()
         };
         if let Err(error) = result {
-            self.error = Some(format!("注册 uuremote:// 协助链接失败：{error:#}"));
+            self.error = Some(format!("註冊 uuremote:// 協助連結失敗：{error:#}"));
         }
     }
     fn work(&mut self, operation: Option<Operation>, ctx: egui::Context) {
@@ -118,7 +118,7 @@ impl Manager {
             Err(std::sync::mpsc::TryRecvError::Empty) => (),
             Err(_) => {
                 self.pending = None;
-                self.error = Some("安装任务已中断，请重新检查".into());
+                self.error = Some("安裝工作已中斷，請重新檢查".into());
             }
         }
     }
@@ -135,13 +135,13 @@ impl Manager {
         }
         let installed = self.status.as_ref().is_some_and(|s| s.installed);
         let label = if self.pending.is_some() {
-            "正在处理…"
+            "正在處理…"
         } else if self.reboot {
-            "需要重启 Windows"
+            "需要重新啟動 Windows"
         } else if installed {
-            "更新服务"
+            "更新服務"
         } else {
-            "安装服务"
+            "安裝服務"
         };
         let actionable = self
             .status
@@ -155,22 +155,22 @@ impl Manager {
             self.confirm = Some(Operation::Install);
         }
         response.on_hover_text(if active {
-            "请先结束本机被控会话"
+            "請先結束遠端存取工作階段"
         } else {
             self.status
                 .as_ref()
-                .map_or("正在检查服务", |s| s.label.as_str())
+                .map_or("正在檢查服務", |s| s.label.as_str())
         });
     }
     pub(super) fn management(&mut self, ui: &mut egui::Ui, active: bool) {
         self.poll();
-        section(ui, "服务管理");
+        section(ui, "服務管理");
         if self.status.as_ref().is_some_and(|s| s.installed) {
             let mut takeover = self.link_takeover();
             if ui
                 .add_enabled(
                     self.pending.is_none(),
-                    egui::Checkbox::new(&mut takeover, "用 OpenUUYC 打开 UU 远程协助邀请链接"),
+                    egui::Checkbox::new(&mut takeover, "用 OpenUUYC 開啟 UU 遠端協助邀請連結"),
                 )
                 .changed()
             {
@@ -182,13 +182,13 @@ impl Manager {
         let label = self
             .status
             .as_ref()
-            .map_or("正在检查…", |s| s.label.as_str());
+            .map_or("正在檢查…", |s| s.label.as_str());
         let removable = self.status.as_ref().is_some_and(|s| s.removable);
-        form_row(ui, "常驻服务", label, |ui| {
+        form_row(ui, "常駐服務", label, |ui| {
             if ui
                 .add_enabled(
                     removable && !active && !self.reboot && self.pending.is_none(),
-                    egui::Button::new("修复安装"),
+                    egui::Button::new("修復安裝"),
                 )
                 .clicked()
             {
@@ -197,12 +197,12 @@ impl Manager {
             if ui
                 .add_enabled(
                     removable && !active && !self.reboot && self.pending.is_none(),
-                    egui::Button::new("卸载服务"),
+                    egui::Button::new("解除安裝服務"),
                 )
                 .on_disabled_hover_text(if active {
-                    "请先结束本机被控会话"
+                    "請先結束遠端存取工作階段"
                 } else {
-                    "服务未安装或正在处理"
+                    "服務未安裝或正在處理"
                 })
                 .clicked()
             {
@@ -223,18 +223,18 @@ impl Manager {
         let removable = audio.is_some_and(|s| s.removable);
         let label = match audio_result {
             Some(Ok(status)) => status.label.clone(),
-            Some(Err(error)) => format!("检查失败：{error}"),
-            None => "正在检查…".into(),
+            Some(Err(error)) => format!("檢查失敗：{error}"),
+            None => "正在檢查…".into(),
         };
-        form_row(ui, "虚拟声卡", &label, |ui| {
+        form_row(ui, "虛擬音效卡", &label, |ui| {
             if !audio.is_some_and(|status| status.ready)
                 && ui
                     .add_enabled(
                         !active && self.pending.is_none(),
                         egui::Button::new(if installed {
-                            "更新驱动"
+                            "更新驅動程式"
                         } else {
-                            "安装驱动"
+                            "安裝驅動程式"
                         }),
                     )
                     .clicked()
@@ -244,7 +244,7 @@ impl Manager {
             if ui
                 .add_enabled(
                     !active && self.pending.is_none() && removable,
-                    egui::Button::new("卸载驱动"),
+                    egui::Button::new("解除安裝驅動程式"),
                 )
                 .clicked()
             {
@@ -253,7 +253,7 @@ impl Manager {
         });
         if audio.is_some_and(|status| status.installed && !status.ready) {
             ui.label(
-                "虚拟声卡使用测试签名驱动，需要 Windows 允许加载；重新安装不一定能解决加载失败。",
+                "虛擬音效卡使用測試簽章驅動程式，需要 Windows 允許載入。重新安裝不一定能解決載入失敗。",
             );
         }
     }
@@ -263,12 +263,12 @@ impl Manager {
                 if self.components.iter().any(|(kind, status)| {
                     *kind == Kind::AudioDriver && status.as_ref().is_ok_and(|s| s.installed)
                 }) {
-                    "更新虚拟声卡"
+                    "更新虛擬音效卡"
                 } else {
-                    "安装虚拟声卡"
+                    "安裝虛擬音效卡"
                 }
             } else {
-                "卸载虚拟声卡"
+                "解除安裝虛擬音效卡"
             };
             let mut accepted = false;
             let mut dismissed = false;
@@ -277,8 +277,8 @@ impl Manager {
                     ui.set_width(460.0);
                     dismissed = crate::ui::controls::dialog_header(ui, title, crate::ui::controls::DialogIcon::Warning, true);
                     ui.label(if operation == Operation::Install {
-                        "安装 OpenUUYC 虚拟扬声器和虚拟麦克风。此构建使用测试签名驱动，需要在允许测试驱动的启动环境中安装；是否允许加载由 Windows 判断。"
-                    } else { "移除 OpenUUYC 虚拟扬声器和虚拟麦克风。请先关闭正在使用它们的应用。" });
+                        "安裝 OpenUUYC 虛擬喇叭和虛擬麥克風。此建置使用測試簽章驅動程式，需要在允許測試驅動程式的啟動環境中安裝。是否允許載入由 Windows 判斷。"
+                    } else { "移除 OpenUUYC 虛擬喇叭和虛擬麥克風。請先關閉正在使用這些裝置的應用程式。" });
                     let (yes, close) = crate::ui::controls::dialog_actions(ui,
                         Some(crate::ui::controls::DialogAction::new(title).enabled(!active && self.pending.is_none())), Some("取消"));
                     accepted = yes;
@@ -307,7 +307,7 @@ impl Manager {
             self.offered = true;
             let remember = (|| -> anyhow::Result<bool> {
                 let path = std::path::PathBuf::from(
-                    std::env::var_os("LOCALAPPDATA").context("本地设置目录不可用")?,
+                    std::env::var_os("LOCALAPPDATA").context("本機設定資料夾不可用")?,
                 )
                 .join("OpenUUYC/resident-install-prompt.seen");
                 let seen = path.exists();
@@ -329,7 +329,7 @@ impl Manager {
         crate::ui::controls::observe_notice(
             ctx,
             "component-error",
-            "服务管理",
+            "服務管理",
             crate::ui::controls::DialogIcon::Error,
             self.error.as_deref(),
         );
@@ -338,33 +338,33 @@ impl Manager {
             let mut dismiss = false;
             let result = egui::Modal::new(egui::Id::new("component-confirm")).frame(crate::ui::controls::dialog_frame()).show(ctx, |ui| {
                 ui.set_width(480.0);
-                let verb = if operation == Operation::Uninstall { "卸载服务" } else if self.status.as_ref().is_some_and(|s| s.installed) { "更新服务" } else { "安装服务" };
+                let verb = if operation == Operation::Uninstall { "解除安裝服務" } else if self.status.as_ref().is_some_and(|s| s.installed) { "更新服務" } else { "安裝服務" };
                 dismiss = crate::ui::controls::dialog_header(ui,verb,crate::ui::controls::DialogIcon::Warning,true);
                 if operation == Operation::Install {
-                    ui.label("安装被控服务、输入驱动及虚拟显示驱动，登录后自动启动托盘。允许被控时，重启后无需登录 Windows 即可连接。");
-                    ui.label("程序安装到系统目录并创建桌面和开始菜单快捷方式，完成后重新打开控制中心。");
-                    ui.label("当前账号授权和本机身份将加密保存在本机，由当前 Windows 用户和系统服务使用。退出账号会撤销授权。");
-                    ui.checkbox(&mut self.allow_sas,"允许服务发送 Ctrl+Alt+Del");
+                    ui.label("安裝被控服務、輸入驅動程式及虛擬顯示驅動程式，登入後自動啟動系統匣。允許遠端控制時，重新啟動後不需登入 Windows 即可連線。");
+                    ui.label("程式安裝到系統資料夾並建立桌面和開始選單捷徑，完成後重新開啟控制中心。");
+                    ui.label("目前帳號授權和本機身分將加密儲存在本機，由目前 Windows 使用者和系統服務使用。登出會撤銷授權。");
+                    ui.checkbox(&mut self.allow_sas,"允許服務傳送 Ctrl+Alt+Del");
                     let mut takeover = self.link_takeover();
                     if ui
                         .checkbox(
                             &mut takeover,
-                            "用 OpenUUYC 打开 UU 远程协助邀请链接（uuremote://）",
+                            "用 OpenUUYC 開啟 UU 遠端協助邀請連結（uuremote://）",
                         )
                         .changed()
                     {
                         self.takeover_links = Some(takeover);
                     }
-                    ui.collapsing("驱动与证书", |ui| {
+                    ui.collapsing("驅動程式與憑證", |ui| {
                         if let Some((subject, thumbprint, _)) = Kind::InputDriver.certificate() { ui.label(subject); ui.label(egui::RichText::new(thumbprint).monospace().small()); }
-                        ui.label("两个驱动共用此证书，安装时加入本机受信任根证书及受信任发布者。");
-                        ui.hyperlink_to("显示驱动上游与许可证", "https://github.com/SudoMaker/SudoVDA");
+                        ui.label("兩個驅動程式共用此憑證，安裝時加入本機受信任根憑證及受信任發布者。");
+                        ui.hyperlink_to("顯示驅動程式上游與授權條款", "https://github.com/SudoMaker/SudoVDA");
                     });
                 } else {
-                    ui.label("停止开机被控，卸载服务和输入驱动，移除自启动与后台账号授权。");
-                    ui.checkbox(&mut self.removal.remove_display_driver, "同时卸载 OpenUUYC 虚拟显示驱动" );
-                    ui.checkbox(&mut self.removal.remove_audio_driver, "同时卸载 OpenUUYC 虚拟声卡" );
-                    ui.label("保留程序本体、当前账号和设置，仍可在普通桌面以便携模式使用。");
+                    ui.label("停止開機被控，解除安裝服務和輸入驅動程式，移除自動啟動與背景帳號授權。");
+                    ui.checkbox(&mut self.removal.remove_display_driver, "同時解除安裝 OpenUUYC 虛擬顯示驅動程式" );
+                    ui.checkbox(&mut self.removal.remove_audio_driver, "同時解除安裝 OpenUUYC 虛擬音效卡" );
+                    ui.label("保留程式本體、目前帳號和設定，仍可在普通桌面以可攜模式使用。");
                 }
                 for (kind,status) in &self.components { ui.horizontal(|ui| { ui.label(kind.label()); ui.label(match status { Ok(s) => s.label.as_str(), Err(e) => e.as_str() }); }); }
                 let (yes, close) = crate::ui::controls::dialog_actions(ui,Some(crate::ui::controls::DialogAction::new(verb).enabled(!active && self.pending.is_none())),Some("取消")); accepted = yes; dismiss |= close;

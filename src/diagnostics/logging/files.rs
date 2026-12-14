@@ -105,7 +105,7 @@ pub(super) fn save_config(path: &Path, bytes: &[u8]) -> Result<()> {
     if result.is_err() {
         let _ = fs::remove_file(&temporary);
     }
-    result.context("保存日志设置")
+    result.context("儲存記錄設定")
 }
 
 pub(super) fn open_directory(directory: &Path) -> Result<()> {
@@ -129,7 +129,7 @@ pub(super) fn open_directory(directory: &Path) -> Result<()> {
             )
         };
         if result.0 as isize <= 32 {
-            bail!("打开日志文件夹失败（{}）", result.0 as isize);
+            bail!("開啟記錄檔夾失敗（{}）", result.0 as isize);
         }
     }
     #[cfg(not(windows))]
@@ -143,7 +143,7 @@ pub(super) fn open_directory(directory: &Path) -> Result<()> {
             .status()
             .context("無法開啟資料夾")?;
         if !status.success() {
-            bail!("打开日志文件夹失败（{status}）");
+            bail!("開啟記錄檔夾失敗（{status}）");
         }
     }
 
@@ -189,7 +189,7 @@ pub(super) fn sync_pending(status: &Arc<Mutex<Status>>) {
             .as_ref()
             .is_some_and(|current| Arc::ptr_eq(current, &pending))
         {
-            state.error = Some(format!("日志刷新失败：{error}"));
+            state.error = Some(format!("記錄重新整理失敗：{error}"));
         }
     }
 }
@@ -232,10 +232,10 @@ impl Writer {
         let path = explicit
             .map(Path::to_owned)
             .unwrap_or_else(|| directory.join(format!("{launch_stem}.{sequence:04}.log")));
-        let file = create(&path, true).context("打开日志文件")?;
+        let file = create(&path, true).context("開啟記錄檔")?;
         let lease = if stem.is_some() {
             let lease = open_lease(&directory.join(".state").join(format!("{launch_stem}.lock")))?;
-            lease.lock_shared().context("锁定当前日志租约")?;
+            lease.lock_shared().context("鎖定目前記錄租約")?;
             Some(lease)
         } else {
             None
@@ -275,7 +275,7 @@ impl Writer {
     fn prune(&self) {
         if let Err(e) = prune(&self.directory) {
             self.status.lock().unwrap_or_else(|e| e.into_inner()).error =
-                Some(format!("清理历史日志失败：{e}"));
+                Some(format!("清理歷史記錄失敗：{e}"));
         }
     }
     fn select_segment(&mut self, sequence: u32) -> io::Result<()> {
@@ -380,7 +380,7 @@ impl Write for Writer {
         let result = self.write_inner(bytes);
         if let Err(e) = &result {
             self.status.lock().unwrap_or_else(|e| e.into_inner()).error =
-                Some(format!("日志写盘失败：{e}"));
+                Some(format!("記錄寫盤失敗：{e}"));
         }
         result
     }
@@ -393,7 +393,7 @@ impl Drop for Writer {
     fn drop(&mut self) {
         if let Err(error) = self.pending.flush() {
             self.status.lock().unwrap_or_else(|e| e.into_inner()).error =
-                Some(format!("日志刷新失败：{error}"));
+                Some(format!("記錄重新整理失敗：{error}"));
         }
     }
 }

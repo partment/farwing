@@ -246,12 +246,12 @@ pub(crate) fn export_nv12(
     rect: VisibleRect,
 ) -> Result<DmaBufFrame, DecodeError> {
     let failed = |error: cros_libva::VaError| {
-        tracing::debug!(%error, "导出解码 surface 的 dma-buf 失败");
+        tracing::debug!(%error, "匯出解碼 surface 的 dma-buf 失敗");
         DecodeError::HardwareFailure
     };
     let prime = surface.export_prime().map_err(failed)?;
     if prime.fourcc != cros_libva::VA_FOURCC_NV12 || prime.layers.len() != 1 {
-        tracing::debug!(fourcc = prime.fourcc, "解码 surface 不是 NV12，不能零拷贝");
+        tracing::debug!(fourcc = prime.fourcc, "解碼 surface 不是 NV12，不能零複製");
         return Err(DecodeError::Unsupported);
     }
     let layer = &prime.layers[0];

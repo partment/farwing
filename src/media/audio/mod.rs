@@ -363,7 +363,7 @@ impl AudioPlayback {
         shared.receiving.store(false, Ordering::Relaxed);
         shared.clear_levels();
         if !codec.eq_ignore_ascii_case("audio/opus") || rate != RATE || channels != 2 {
-            let message = format!("暂不支持音频格式：{codec} / {rate} Hz / {channels} 声道");
+            let message = format!("暫時不支援音訊格式：{codec} / {rate} Hz / {channels} 聲道");
             tracing::warn!(codec, rate, channels, generation, error = %message, "audio source format rejected");
             lock(&shared.status).source_error = Some(message);
             shared.notify_output();
@@ -424,7 +424,7 @@ impl AudioPlayback {
         let thread = std::thread::Builder::new()
             .name("audio-output".into())
             .spawn(move || output_worker(shared))
-            .context("创建音频输出线程失败");
+            .context("建立音訊輸出執行緒失敗");
         match thread {
             Ok(thread) => *worker = Some(thread),
             Err(error) => {
@@ -595,7 +595,7 @@ impl Renderer {
     fn new(shared: Arc<Shared>, rate: u32) -> Result<Self> {
         ensure!(
             (8_000..=384_000).contains(&rate),
-            "不支持输出采样率：{rate}"
+            "不支援輸出取樣率：{rate}"
         );
         Ok(Self {
             engine: Engine::new(shared)?,
@@ -621,7 +621,7 @@ impl Renderer {
             if let Some(resampler) = self.resampler.as_mut() {
                 let (used, written) =
                     resampler.process(&self.input[self.input_offset..], &mut self.output)?;
-                ensure!(used != 0 || written != 0, "音频重采样未前进");
+                ensure!(used != 0 || written != 0, "音訊重取樣未前進");
                 self.input_offset += used;
                 self.output_len = written;
             } else {
@@ -647,7 +647,7 @@ fn build_stream<T: cpal::SizedSample + cpal::FromSample<f32>>(
     failed: Arc<OutputFailure>,
 ) -> Result<cpal::Stream> {
     let channels = config.channels as usize;
-    ensure!(channels > 0, "输出设备没有声道");
+    ensure!(channels > 0, "輸出裝置沒有聲道");
     let mut renderer = Renderer::new(Arc::clone(&shared), config.sample_rate)?;
     let errors = Arc::clone(&shared);
     let decode_failed = Arc::clone(&failed);
@@ -672,7 +672,7 @@ fn build_stream<T: cpal::SizedSample + cpal::FromSample<f32>>(
                         [0.0; 2]
                     } else {
                         renderer.next().unwrap_or_else(|error| {
-                            decode_failed.report(&shared, format!("音频处理失败：{error:#}"));
+                            decode_failed.report(&shared, format!("音訊處理失敗：{error:#}"));
                             [0.0; 2]
                         })
                     };
@@ -708,12 +708,12 @@ fn build_stream<T: cpal::SizedSample + cpal::FromSample<f32>>(
             },
             move |error| {
                 // Only an actual endpoint/stream error triggers rebuild; video is unaffected.
-                failed.report(&errors, format!("音频输出中断：{error}"));
+                failed.report(&errors, format!("音訊輸出中斷：{error}"));
             },
             None,
         )
-        .context("打开音频输出失败")?;
-    stream.play().context("启动音频输出失败")?;
+        .context("開啟音訊輸出失敗")?;
+    stream.play().context("啟動音訊輸出失敗")?;
     Ok(stream)
 }
 
@@ -724,7 +724,7 @@ fn open_output(
 ) -> Result<cpal::Stream> {
     let config = device
         .default_output_config()
-        .context("读取音频输出格式失败")?;
+        .context("讀取音訊輸出格式失敗")?;
     let format = config.sample_format();
     let config = config.config();
     tracing::info!(?format, rate = config.sample_rate, channels = config.channels,
@@ -736,11 +736,11 @@ fn open_output(
         cpal::SampleFormat::I24 => build_stream::<cpal::I24>(device, &config, shared, failed),
         cpal::SampleFormat::I32 => build_stream::<i32>(device, &config, shared, failed),
         cpal::SampleFormat::U16 => build_stream::<u16>(device, &config, shared, failed),
-        _ => Err(anyhow!("不支持输出格式：{format}")),
+        _ => Err(anyhow!("不支援輸出格式：{format}")),
     }
     .with_context(|| {
         format!(
-            "输出配置：{format} / {} Hz / {} 声道",
+            "輸出設定：{format} / {} Hz / {} 聲道",
             config.sample_rate, config.channels
         )
     })
@@ -769,7 +769,7 @@ fn output_worker(shared: Arc<Shared>) {
         shared.started.store(false, Ordering::Release);
     });
     if let Err(error) = crate::platform::audio_thread::initialize() {
-        let message = format!("初始化音频输出线程（COM MTA）失败：{error}");
+        let message = format!("初始化音訊輸出執行緒（COM MTA）失敗：{error}");
         tracing::warn!(error = %message,
             com_apartment = %crate::platform::audio_thread::description(),
             "audio output COM initialization failed");
@@ -854,7 +854,7 @@ fn output_worker(shared: Arc<Shared>) {
                     loaded: true,
                 },
                 Err(error) => OutputDevices {
-                    error: Some(format!("读取输出设备失败：{error}")),
+                    error: Some(format!("讀取輸出裝置失敗：{error}")),
                     loaded: true,
                     ..Default::default()
                 },
@@ -930,9 +930,9 @@ fn output_worker(shared: Arc<Shared>) {
                 match device.as_ref().map_or_else(
                     || {
                         Err(anyhow!(if selection.is_some() {
-                            "所选音频输出设备不可用"
+                            "所選音訊輸出裝置不可用"
                         } else {
-                            "未找到音频输出设备"
+                            "找不到音訊輸出裝置"
                         }))
                     },
                     |device| open_output(device, Arc::clone(&shared), Arc::clone(&failed)),

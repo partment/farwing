@@ -45,12 +45,12 @@ impl Controller {
         let mut s = lock(&self.0);
         ensure!(
             s.view.supported && s.view.allowed,
-            "远端不支持诊断包获取，或未允许文件访问"
+            "遠端不支援診斷檔取得，或未允許檔案存取"
         );
-        ensure!(!s.view.busy, "正在获取诊断包");
+        ensure!(!s.view.busy, "正在取得診斷檔");
         s.commands
             .as_ref()
-            .ok_or_else(|| anyhow::anyhow!("诊断通道已关闭"))?
+            .ok_or_else(|| anyhow::anyhow!("診斷通道已關閉"))?
             .try_send(())?;
         s.job = CancellationToken::new();
         s.view.busy = true;
@@ -59,7 +59,7 @@ impl Controller {
         s.view.error = None;
         s.view.warnings = 0;
         s.view.progress = bundle::Progress {
-            stage: "等待远端生成诊断包".into(),
+            stage: "等待遠端產生診斷檔".into(),
             completed: 0,
             total: 0,
         };
@@ -126,14 +126,14 @@ impl Controller {
                         let id=*uuid::Uuid::new_v4().as_bytes();
                         let job=lock(&owner.0).job.clone();
                         let result=tokio::select! {
-                            _=stop.cancelled()=>Err(anyhow::anyhow!("诊断连接已关闭")),
-                            _=job.cancelled()=>Err(anyhow::anyhow!("已取消获取远端诊断包")),
+                            _=stop.cancelled()=>Err(anyhow::anyhow!("診斷連線已關閉")),
+                            _=job.cancelled()=>Err(anyhow::anyhow!("已取消取得遠端診斷檔")),
                             result=download(&owner,generation,&channel,id,&mut rx,&stop,&job)=>result,
                         };
                         if result.is_err() && !stop.is_cancelled() {let _=send(&channel,id,Message::Cancel).await;}
                         owner.update(generation,|v|{
                             v.busy=false;
-                            match result {Ok((path,warnings))=>{v.path=Some(path);v.warnings=warnings;v.progress=bundle::Progress{stage:"已保存远端诊断包".into(),completed:1,total:1}},Err(e)=>v.error=Some(format!("{e:#}"))}
+                            match result {Ok((path,warnings))=>{v.path=Some(path);v.warnings=warnings;v.progress=bundle::Progress{stage:"已儲存遠端診斷檔".into(),completed:1,total:1}},Err(e)=>v.error=Some(format!("{e:#}"))}
                         });
                     }
                 }
@@ -142,7 +142,7 @@ impl Controller {
                 v.supported = false;
                 v.allowed = false;
                 if v.busy {
-                    v.error = Some("连接已关闭，诊断包未完成".into());
+                    v.error = Some("連線已關閉，診斷檔未完成".into());
                     v.busy = false;
                 }
             });
@@ -160,7 +160,7 @@ async fn receive(
     stop: &CancellationToken,
     job: &CancellationToken,
 ) -> Result<Packet> {
-    tokio::select! {_ = job.cancelled()=>anyhow::bail!("已取消获取远端诊断包"), p=next(rx,stop)=>p}
+    tokio::select! {_ = job.cancelled()=>anyhow::bail!("已取消取得遠端診斷檔"), p=next(rx,stop)=>p}
 }
 async fn download(
     owner: &Controller,
@@ -173,7 +173,7 @@ async fn download(
 ) -> Result<(PathBuf, usize)> {
     ensure!(
         !stop.is_cancelled() && !job.is_cancelled(),
-        "已取消获取远端诊断包"
+        "已取消取得遠端診斷檔"
     );
     send(channel, id, Message::Request).await?;
     let (size, expected, warnings) = loop {
@@ -197,7 +197,7 @@ async fn download(
                 anyhow::bail!("{message}")
             }
             Packet::Control(other, _) | Packet::Data(other, _, _) if other != id => {}
-            _ => anyhow::bail!("远端诊断响应顺序无效"),
+            _ => anyhow::bail!("遠端診斷回應順序無效"),
         }
     };
     ensure!(
@@ -205,7 +205,7 @@ async fn download(
             && size <= bundle::ARCHIVE_LIMIT
             && expected.len() == 64
             && expected.bytes().all(|b| b.is_ascii_hexdigit()),
-        "远端诊断包长度或校验值无效"
+        "遠端診斷檔長度或驗證值無效"
     );
     let directory = bundle::output_directory()?;
 
@@ -231,7 +231,7 @@ async fn download(
     owner.update(generation, |v| {
         v.phase = Phase::Downloading;
         v.progress = bundle::Progress {
-            stage: "正在下载远端诊断包".into(),
+            stage: "正在下載遠端診斷檔".into(),
             completed: 0,
             total: size,
         }
@@ -242,7 +242,7 @@ async fn download(
             Packet::Data(other, begin, data) if other == id => {
                 ensure!(
                     begin == offset && offset + data.len() as u64 <= size,
-                    "诊断包数据偏移或长度无效"
+                    "診斷檔資料偏移或長度無效"
                 );
                 file.write_all(&data).await?;
                 hash.update(&data);
@@ -254,21 +254,21 @@ async fn download(
                 anyhow::bail!("{message}")
             }
             Packet::Control(other, _) | Packet::Data(other, _, _) if other != id => {}
-            _ => anyhow::bail!("远端诊断传输中断"),
+            _ => anyhow::bail!("遠端診斷傳輸中斷"),
         }
     }
     match receive(rx, stop, job).await? {
         Packet::Control(other, Message::Finish) if other == id => {}
-        _ => anyhow::bail!("诊断传输未完整结束"),
+        _ => anyhow::bail!("診斷傳輸未完整結束"),
     }
     ensure!(
         format!("{:x}", hash.finalize()) == expected,
-        "诊断包校验失败"
+        "診斷檔驗證失敗"
     );
     owner.update(generation, |v| {
         v.phase = Phase::Saving;
         v.progress = bundle::Progress {
-            stage: "正在保存并校验诊断包".into(),
+            stage: "正在儲存並驗證診斷檔".into(),
             completed: 0,
             total: 0,
         }
@@ -278,7 +278,7 @@ async fn download(
     drop(file);
     ensure!(
         !stop.is_cancelled() && !job.is_cancelled(),
-        "诊断获取已取消"
+        "診斷取得已取消"
     );
     // No suspension at publication: cancellation cannot leave a renamed result
     // whose completion was discarded by the caller.

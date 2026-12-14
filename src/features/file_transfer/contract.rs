@@ -102,7 +102,7 @@ impl Message {
         matches!(self.payload, Payload::Request(Req::ReadDir(_)))
     }
     pub fn decode(bytes: &[u8]) -> Result<Option<Self>> {
-        ensure!(bytes.len() < WIRE, "文件消息过大");
+        ensure!(bytes.len() < WIRE, "檔案訊息過大");
         if bytes.first() == Some(&b'{') {
             return Ok(None);
         }
@@ -117,9 +117,9 @@ impl Message {
             })) => (header, v.which.map(Payload::Response)),
             _ => return Ok(None),
         };
-        let payload = payload.context("文件RPC没有受支持的消息体")?;
+        let payload = payload.context("檔案RPC沒有受支援的訊息體")?;
         if payload.kind() != Kind::Operation {
-            ensure!(payload.task().is_some(), "文件传输消息缺少TaskId");
+            ensure!(payload.task().is_some(), "檔案傳輸訊息缺少TaskId");
         }
         Ok(Some(Self {
             header: Correlation(header.map(|h| h.id)),
@@ -154,11 +154,11 @@ pub(crate) fn file_id(
     index: Option<i32>,
     confirmation: bool,
 ) -> Result<i32> {
-    let id = id.as_ref().context("文件消息缺少TaskId")?;
-    ensure!(id.task_id == task, "文件任务编号不符");
+    let id = id.as_ref().context("檔案訊息缺少TaskId")?;
+    ensure!(id.task_id == task, "檔案工作編號不符");
     ensure!(
         index.is_none_or(|index| id.file_index == index || (confirmation && id.file_index == 0)),
-        "文件索引与当前任务阶段不符"
+        "檔案索引與目前工作階段不符"
     );
     Ok(id.file_index)
 }
@@ -167,15 +167,15 @@ pub(crate) fn metadata(info: &FileInfo, ask: &FileTransferAsk) -> Result<()> {
     ensure!(
         info.size == ask.file_size
             && (ask.last_modified == 0 || info.modified_time == ask.last_modified),
-        "文件与清单不一致"
+        "檔案與清單不一致"
     );
     Ok(())
 }
 pub(crate) fn received_bytes(position: u64, length: usize, size: u64) -> Result<u64> {
     let end = position
         .checked_add(length as u64)
-        .context("文件位置溢出")?;
-    ensure!(end <= size, "文件块超过声明长度");
+        .context("檔案位置溢出")?;
+    ensure!(end <= size, "檔案塊超過聲明長度");
     Ok(end)
 }
 pub(crate) fn collision_policy(value: i32) -> Result<i32> {
@@ -198,7 +198,7 @@ impl PendingBlocks {
         self.0.is_empty()
     }
     pub fn insert(&mut self, id: i32, size: usize) -> Result<()> {
-        ensure!(!self.0.contains_key(&id), "文件块编号重复");
+        ensure!(!self.0.contains_key(&id), "檔案塊編號重複");
         self.0.insert(id, size);
         Ok(())
     }
@@ -207,10 +207,10 @@ impl PendingBlocks {
         let size = *self
             .0
             .get(&value.block_id)
-            .context("未知或重复的文件块确认")?;
+            .context("未知或重複的檔案塊確認")?;
         ensure!(
             value.block_len == 0 || usize::try_from(value.block_len).ok() == Some(size),
-            "文件块确认长度不符"
+            "檔案塊確認長度不符"
         );
         self.0.remove(&value.block_id);
         Ok(size)

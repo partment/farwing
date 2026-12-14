@@ -39,7 +39,7 @@ use std::time::{Duration, Instant};
 /// [`Session::open`] so the pty itself stays usable by tests that run as root.
 pub(crate) fn unavailable() -> Option<&'static str> {
     // SAFETY: `geteuid` takes no arguments and cannot fail.
-    (unsafe { libc::geteuid() } == 0).then_some("以 root 运行时不提供终端")
+    (unsafe { libc::geteuid() } == 0).then_some("以 root 執行時不提供終端機")
 }
 
 /// 能不能报出前台命令。只有 Linux 的 `/proc/<pid>/stat` 给了前台进程组。
@@ -103,7 +103,7 @@ impl Session {
         // SAFETY: the descriptor is open and `size` is a live winsize.
         if unsafe { libc::ioctl(master.as_raw_fd(), libc::TIOCSWINSZ as libc::c_ulong, &size) } != 0
         {
-            return Err(std::io::Error::last_os_error()).context("设置 pty 尺寸失败");
+            return Err(std::io::Error::last_os_error()).context("設定 pty 尺寸失敗");
         }
         let master_raw = master.as_raw_fd();
         let slave_raw = slave.as_raw_fd();
@@ -162,7 +162,7 @@ impl Session {
         }
         let child = command
             .spawn()
-            .with_context(|| format!("启动 shell 失败：{shell}"))?;
+            .with_context(|| format!("啟動 shell 失敗：{shell}"))?;
         // The parent has no use for the slave now that the child owns it.
         drop(slave);
 
@@ -241,7 +241,7 @@ impl Session {
         match error.raw_os_error() {
             Some(libc::EAGAIN) | Some(libc::EINTR) => Ok(None),
             Some(libc::EIO) => Ok(Some(0)),
-            _ => Err(error).context("读取 pty 失败"),
+            _ => Err(error).context("讀取 pty 失敗"),
         }
     }
 
@@ -260,7 +260,7 @@ impl Session {
             match error.raw_os_error() {
                 // A full pty buffer is not an error; the caller retries.
                 Some(libc::EAGAIN) => return Ok(0),
-                _ => return Err(error).context("写入 pty 失败"),
+                _ => return Err(error).context("寫入 pty 失敗"),
             }
         }
         Ok(written as usize)
@@ -284,7 +284,7 @@ impl Session {
             )
         };
         if applied != 0 {
-            bail!("设置 pty 尺寸失败");
+            bail!("設定 pty 尺寸失敗");
         }
         Ok(())
     }
@@ -461,22 +461,22 @@ fn open_pair() -> Result<(OwnedFd, OwnedFd)> {
     // descriptor nothing else owns.
     let master = unsafe { libc::posix_openpt(flags) };
     if master < 0 {
-        return Err(std::io::Error::last_os_error()).context("创建 pty 失败");
+        return Err(std::io::Error::last_os_error()).context("建立 pty 失敗");
     }
     // SAFETY: `master` was just opened above and is wrapped exactly once.
     let master = unsafe { OwnedFd::from_raw_fd(master) };
     // SAFETY: both calls only take the open master descriptor.
     if unsafe { libc::grantpt(master.as_raw_fd()) } != 0 {
-        return Err(std::io::Error::last_os_error()).context("授权 pty 失败");
+        return Err(std::io::Error::last_os_error()).context("授權 pty 失敗");
     }
     if unsafe { libc::unlockpt(master.as_raw_fd()) } != 0 {
-        return Err(std::io::Error::last_os_error()).context("解锁 pty 失败");
+        return Err(std::io::Error::last_os_error()).context("解鎖 pty 失敗");
     }
     let name = slave_path(master.as_raw_fd())?;
     // SAFETY: `name` is a NUL-terminated path.
     let slave = unsafe { libc::open(name.as_ptr(), flags) };
     if slave < 0 {
-        return Err(std::io::Error::last_os_error()).context("打开 pty 从端失败");
+        return Err(std::io::Error::last_os_error()).context("開啟 pty 從端失敗");
     }
     // SAFETY: `slave` was just opened above and is wrapped exactly once.
     let slave = unsafe { OwnedFd::from_raw_fd(slave) };
@@ -495,7 +495,7 @@ fn slave_path(master: RawFd) -> Result<std::ffi::CString> {
     // and ptsname_r NUL-terminates on success.
     let failed = unsafe { libc::ptsname_r(master, name.as_mut_ptr(), name.len()) };
     if failed != 0 {
-        return Err(std::io::Error::from_raw_os_error(failed)).context("读取 pty 名称失败");
+        return Err(std::io::Error::from_raw_os_error(failed)).context("讀取 pty 名稱失敗");
     }
     // SAFETY: ptsname_r wrote a NUL-terminated path into `name`.
     Ok(unsafe { std::ffi::CStr::from_ptr(name.as_ptr()) }.to_owned())
@@ -510,7 +510,7 @@ fn slave_path(master: RawFd) -> Result<std::ffi::CString> {
     // serialises the copy out of it, which is all we do with it.
     let name = unsafe { libc::ptsname(master) };
     if name.is_null() {
-        return Err(std::io::Error::last_os_error()).context("读取 pty 名称失败");
+        return Err(std::io::Error::last_os_error()).context("讀取 pty 名稱失敗");
     }
     // SAFETY: the pointer is a NUL-terminated path owned by libc.
     Ok(unsafe { std::ffi::CStr::from_ptr(name) }.to_owned())
@@ -520,10 +520,10 @@ fn set_nonblocking(fd: RawFd) -> Result<()> {
     // SAFETY: `fd` is open; fcntl only reads and then rewrites its flags.
     let flags = unsafe { libc::fcntl(fd, libc::F_GETFL) };
     if flags < 0 {
-        return Err(std::io::Error::last_os_error()).context("读取 pty 标志失败");
+        return Err(std::io::Error::last_os_error()).context("讀取 pty 標誌失敗");
     }
     if unsafe { libc::fcntl(fd, libc::F_SETFL, flags | libc::O_NONBLOCK) } < 0 {
-        return Err(std::io::Error::last_os_error()).context("设置 pty 非阻塞失败");
+        return Err(std::io::Error::last_os_error()).context("設定 pty 非阻塞失敗");
     }
     Ok(())
 }

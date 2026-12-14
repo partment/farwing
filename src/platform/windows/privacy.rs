@@ -43,13 +43,13 @@ impl Blackout {
     pub(crate) fn new() -> Result<Self> {
         ensure!(
             supported(),
-            "被控端需要 Windows 10 2004 或更新版本才能使用黑屏防护"
+            "被控端需要 Windows 10 2004 或更新版本才能使用螢幕隱私保護"
         );
         use super::host_service::process;
         let session = process::session(std::process::id())?;
         ensure!(
             session != 0 && session == process::active_session(),
-            "被控端程序不在当前显示的桌面会话中"
+            "被控端程式不在目前顯示的桌面工作階段中"
         );
         let (ready, started) = std::sync::mpsc::channel();
         let worker = std::thread::Builder::new()
@@ -81,7 +81,7 @@ impl Blackout {
             }
             Err(_) => {
                 let _ = worker.join();
-                bail!("黑屏防护线程意外退出")
+                bail!("螢幕隱私保護執行緒意外結束")
             }
         }
     }
@@ -113,13 +113,13 @@ fn open() -> Result<HWND> {
                 ..Default::default()
             }) != 0
         }),
-        "无法注册黑屏防护窗口"
+        "無法註冊螢幕隱私保護視窗"
     );
     let hwnd = unsafe {
         CreateWindowExW(
             WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW | WS_EX_TOPMOST,
             CLASS,
-            w!("OpenUUYC 黑屏防护"),
+            w!("OpenUUYC 螢幕隱私保護"),
             WS_POPUP,
             0,
             0,
@@ -130,25 +130,25 @@ fn open() -> Result<HWND> {
             Some(instance.into()),
             None,
         )
-        .context("创建黑屏窗口")?
+        .context("建立黑畫面視窗")?
     };
     // 先确认排除采集再显示，否则主控端也会看到黑色。
     let shown = (|| -> Result<()> {
         let mut affinity = 0;
         unsafe {
             SetLayeredWindowAttributes(hwnd, COLORREF(0), 255, LWA_ALPHA)
-                .context("设置黑屏窗口不透明")?;
+                .context("設定黑畫面視窗不透明")?;
             SetWindowDisplayAffinity(hwnd, WDA_EXCLUDEFROMCAPTURE)
-                .context("把黑屏窗口排除在画面采集之外")?;
-            GetWindowDisplayAffinity(hwnd, &mut affinity).context("读取黑屏窗口采集属性")?;
+                .context("把黑畫面視窗排除在畫面擷取之外")?;
+            GetWindowDisplayAffinity(hwnd, &mut affinity).context("讀取黑畫面視窗擷取屬性")?;
         }
         ensure!(
             affinity == WDA_EXCLUDEFROMCAPTURE.0,
-            "被控端无法把黑屏窗口排除在画面采集之外"
+            "被控端無法把黑畫面視窗排除在畫面擷取之外"
         );
         ensure!(
             unsafe { SetTimer(Some(hwnd), 1, 500, None) } != 0,
-            "无法启动黑屏防护置顶计时器"
+            "無法啟動螢幕隱私保護置頂計時器"
         );
         cover(hwnd)?;
         Ok(())
@@ -203,7 +203,7 @@ mod tests {
         let before = sample()?;
         ensure!(
             before.iter().any(|value| *value > 16),
-            "桌面本身接近全黑，无法判断"
+            "桌面本身接近全黑，無法判斷"
         );
         let blackout = super::Blackout::new()?;
         std::thread::sleep(std::time::Duration::from_millis(500));
@@ -217,7 +217,7 @@ mod tests {
             .count();
         ensure!(
             changed * 10 < before.len(),
-            "采集画面被黑屏窗口遮住：{changed}/{} 个通道变化",
+            "擷取畫面被黑畫面視窗遮住：{changed}/{} 個通道變化",
             before.len()
         );
         Ok(())
@@ -275,7 +275,7 @@ mod tests {
             let _ = DeleteObject(bitmap.into());
             let _ = DeleteDC(memory);
             ReleaseDC(None, screen);
-            ensure!(copied.as_bool() && lines == HEIGHT, "读取屏幕画面失败");
+            ensure!(copied.as_bool() && lines == HEIGHT, "讀取螢幕畫面失敗");
         }
         Ok(pixels)
     }

@@ -64,7 +64,7 @@ impl Manifest {
             .nodes
             .iter()
             .find(|n| n.type_id == type_id)
-            .context("插件未提供此节点")?;
+            .context("外掛程式未提供此節點")?;
         let mut selected = self.clone();
         selected.capability = match node.implementation {
             sdk::NodeImplementation::FrameAnalysis | sdk::NodeImplementation::SceneSource => {
@@ -78,7 +78,7 @@ impl Manifest {
         selected.dependencies.extend(node.dependencies.clone());
         selected.dependencies.sort();
         selected.dependencies.dedup();
-        ensure!(selected.dependencies.len() <= 8, "节点依赖过多");
+        ensure!(selected.dependencies.len() <= 8, "節點依賴過多");
         selected.config = node.config.clone();
         selected.config_labels = node.config_labels.clone();
         selected.config_schema = node.config_schema.clone();
@@ -123,7 +123,7 @@ pub(crate) fn open_folder(path: &Path) -> Result<()> {
             )
         };
         if result.0 as isize <= 32 {
-            anyhow::bail!("打开文件夹失败（{}）", result.0 as isize);
+            anyhow::bail!("開啟資料夾失敗（{}）", result.0 as isize);
         }
     }
     #[cfg(not(windows))]
@@ -131,8 +131,8 @@ pub(crate) fn open_folder(path: &Path) -> Result<()> {
         let status = std::process::Command::new("xdg-open")
             .arg(&path)
             .status()
-            .context("启动 xdg-open")?;
-        anyhow::ensure!(status.success(), "打开文件夹失败（{status}）");
+            .context("啟動 xdg-open")?;
+        anyhow::ensure!(status.success(), "開啟資料夾失敗（{status}）");
     }
     Ok(())
 }
@@ -169,12 +169,12 @@ fn valid_id(id: &str) -> bool {
 }
 fn read_manifest(path: &Path) -> Result<Manifest> {
     let library = std::fs::canonicalize(path)?;
-    let directory = std::fs::canonicalize(path.parent().context("插件目录无效")?)?;
+    let directory = std::fs::canonicalize(path.parent().context("外掛程式資料夾無效")?)?;
     ensure!(
         library.parent() == Some(directory.as_path()),
-        "插件动态库超出自身目录"
+        "外掛程式動態庫超出自身資料夾"
     );
-    let bytes = metadata::read(&library)?.context("动态库没有插件内嵌清单")?;
+    let bytes = metadata::read(&library)?.context("動態庫沒有外掛程式內嵌清單")?;
     let mut m: Manifest = serde_json::from_slice(&bytes)?;
     ensure!(
         valid_id(&m.id)
@@ -183,15 +183,15 @@ fn read_manifest(path: &Path) -> Result<Manifest> {
             && m.dependencies.len() <= 8
             && m.dependencies.iter().all(|id| valid_id(id))
             && m.config.is_object(),
-        "插件清单或 ABI 不兼容"
+        "外掛程式清單或 ABI 不相容"
     );
     ensure!(
         matches!(m.capability.as_str(), "nodes" | "inference"),
-        "未知插件能力"
+        "未知外掛程式能力"
     );
     ensure!(
         (m.capability == "nodes") != m.nodes.is_empty(),
-        "插件能力与节点声明不一致"
+        "外掛程式能力與節點聲明不一致"
     );
     m.path = library;
     Ok(m)
@@ -208,7 +208,7 @@ pub(crate) fn discover() -> Result<Vec<Manifest>> {
     let mut ids = BTreeSet::new();
     ensure!(
         entries.iter().all(|m| ids.insert(m.id.clone())),
-        "存在重复插件 ID"
+        "存在重複外掛程式 ID"
     );
     Ok(entries)
 }
@@ -230,12 +230,12 @@ fn plan(path: &Path, node: Option<&str>) -> Result<Vec<Manifest>> {
     let requested = if let Some(node) = node {
         requested.for_node(node)?
     } else {
-        ensure!(requested.nodes.is_empty(), "必须指定插件节点");
+        ensure!(requested.nodes.is_empty(), "必須指定外掛程式節點");
         requested
     };
     *all.iter_mut()
         .find(|m| m.id == requested.id)
-        .context("插件不在目录中")? = requested.clone();
+        .context("外掛程式不在資料夾中")? = requested.clone();
     fn visit(
         id: &str,
         all: &[Manifest],
@@ -248,18 +248,18 @@ fn plan(path: &Path, node: Option<&str>) -> Result<Vec<Manifest>> {
         }
         ensure!(
             pending.len() < 8 && pending.insert(id.into()),
-            "插件依赖循环或层级过深"
+            "外掛程式依賴循環或層級過深"
         );
         let m = all
             .iter()
             .find(|m| m.id == id)
-            .with_context(|| format!("缺少依赖：{id}"))?;
+            .with_context(|| format!("缺少依賴：{id}"))?;
         for dependency in &m.dependencies {
             ensure!(
                 all.iter().any(|provider| provider.id == *dependency
                     && provider.nodes.is_empty()
                     && provider.capability == "inference"),
-                "缺少推理依赖：{dependency}"
+                "缺少推理依賴：{dependency}"
             );
             visit(dependency, all, pending, done, out)?;
         }
@@ -278,10 +278,10 @@ fn plan(path: &Path, node: Option<&str>) -> Result<Vec<Manifest>> {
         &mut BTreeSet::new(),
         &mut out,
     )?;
-    ensure!(out.len() <= 8, "插件不是分析入口或依赖过多");
+    ensure!(out.len() <= 8, "外掛程式不是分析入口或依賴過多");
     ensure!(
         out.iter().filter(|m| m.capability == "inference").count() <= 1,
-        "推理依赖冲突"
+        "推理依賴衝突"
     );
     Ok(out)
 }
@@ -364,7 +364,7 @@ fn load_module(group: &mut Group, m: Manifest) -> Result<usize> {
     let library_path = m.path.clone();
     ensure!(
         library_path.starts_with(directory),
-        "插件动态库超出自身目录"
+        "外掛程式動態庫超出自身資料夾"
     );
     let library: libloading::Library = unsafe { load_plugin_library(&library_path) }?;
     let api = if let Some(node) = &m.selected_node {
@@ -406,7 +406,7 @@ fn load_module(group: &mut Group, m: Manifest) -> Result<usize> {
     for key in ["model", "runtime"] {
         if let Some(value) = config.get(key).and_then(|v| v.as_str()) {
             let resolved = std::fs::canonicalize(directory.join(value))?;
-            ensure!(resolved.starts_with(directory), "插件资源超出自身目录");
+            ensure!(resolved.starts_with(directory), "外掛程式資源超出自身資料夾");
             config[key] = serde_json::Value::String(
                 resolved
                     .to_str()
@@ -420,7 +420,7 @@ fn load_module(group: &mut Group, m: Manifest) -> Result<usize> {
     ensure!(
         unsafe { (api_ref.create)(config.as_ptr(), config.len(), &services, &mut instance) } == 0
             && !instance.is_null(),
-        "{} 初始化失败",
+        "{} 初始化失敗",
         m.name
     );
     tracing::info!(target:"openuuyc::plugins",plugin=%m.id,"plugin module loaded");
@@ -464,7 +464,7 @@ pub fn host(path: &Path) -> Result<()> {
                     )
                     && spec.sample_frames
                         == (n.implementation == sdk::NodeImplementation::FrameAnalysis)),
-        "分析节点类型不匹配"
+        "分析節點類型不相符"
     );
     entry.config = spec.instance.config.clone();
     entry.config["$node_type"] = serde_json::Value::String(spec.instance.type_id.clone());
@@ -482,7 +482,7 @@ pub fn host(path: &Path) -> Result<()> {
     let mut renderer_indices = Vec::new();
     for renderer in &spec.renderers {
         let mut modules = plan(&renderer.instance.path, Some(&renderer.instance.type_id))?;
-        let mut manifest = modules.pop().context("缺少绘制模块")?;
+        let mut manifest = modules.pop().context("缺少繪製模組")?;
         ensure!(
             manifest.capability == "overlay"
                 && manifest
@@ -490,7 +490,7 @@ pub fn host(path: &Path) -> Result<()> {
                     .iter()
                     .any(|n| n.type_id == renderer.instance.type_id
                         && n.implementation == sdk::NodeImplementation::Overlay),
-            "绘制节点类型不匹配"
+            "繪製節點類型不相符"
         );
         for dependency in modules {
             if !group.0.iter().any(|m| m.id == dependency.id) {
@@ -507,12 +507,12 @@ pub fn host(path: &Path) -> Result<()> {
     for control in &spec.controls {
         let instance = &control.instance;
         let mut modules = plan(&instance.path, Some(&instance.type_id))?;
-        let mut manifest = modules.pop().context("缺少控制模块")?;
+        let mut manifest = modules.pop().context("缺少控制模組")?;
         ensure!(
             manifest.capability == "control"
                 && manifest.nodes.iter().any(|n| n.type_id == instance.type_id
                     && n.implementation == sdk::NodeImplementation::DetectionControl),
-            "控制节点类型不匹配"
+            "控制節點類型不相符"
         );
         for dependency in modules {
             if !group.0.iter().any(|m| m.id == dependency.id) {
@@ -558,7 +558,7 @@ pub fn host(path: &Path) -> Result<()> {
         };
         let request: Request = serde_json::from_slice(&packet)?;
         if request.width > 0 {
-            ensure!(spec.sample_frames, "静态绘制节点不接收画面采样");
+            ensure!(spec.sample_frames, "靜態繪製節點不接收畫面取樣");
             ensure!(
                 request.height > 0
                     && request.width <= sdk::MAX_EDGE

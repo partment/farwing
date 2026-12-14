@@ -98,7 +98,7 @@ impl DeviceSwitcher {
             .is_err()
         {
             state.switching = false;
-            state.error = Some("连接已结束，请重新打开观看窗口".into());
+            state.error = Some("連線已結束，請重新開啟觀看視窗".into());
         }
     }
 
@@ -139,8 +139,8 @@ impl DeviceSwitcher {
                     });
                     state.devices.dedup_by(|a, b| a.device_id == b.device_id);
                 }
-                Ok(Err(error)) => state.error = Some(format!("获取设备失败：{error}")),
-                Err(_) => state.error = Some("获取设备超时，请重试".into()),
+                Ok(Err(error)) => state.error = Some(format!("取得裝置失敗：{error}")),
+                Err(_) => state.error = Some("取得裝置逾時，請再試一次".into()),
             }
             ctx.request_repaint();
         });
@@ -177,18 +177,18 @@ impl DeviceSwitcher {
                 crate::ui::controls::observe_notice(
                     ui.ctx(),
                     "viewer-device-switch",
-                    "切换设备失败",
+                    "切換裝置失敗",
                     crate::ui::controls::DialogIcon::Error,
                     state.error.as_deref(),
                 );
                 crate::ui::controls::progress_notice(
                     ui.ctx(),
                     "switch-device-progress",
-                    "切换设备",
-                    state.switching.then_some("正在检查目标设备…"),
+                    "切換裝置",
+                    state.switching.then_some("正在檢查目標裝置…"),
                 );
                 if state.devices.is_empty() && !state.loading {
-                    ui.weak("没有其他在线电脑");
+                    ui.weak("沒有其他上線電腦");
                 }
                 // Reserve the actual row height after an asynchronous refresh.
                 // Otherwise the popup's previous loading size constrains the scroll
@@ -210,7 +210,7 @@ impl DeviceSwitcher {
                                 let selected = device.device_id == self.current;
                                 let unavailable =
                                     if !device.controlled_support || !device.controllable {
-                                        Some("暂不可连接")
+                                        Some("暫時不可連線")
                                     } else {
                                         None
                                     };

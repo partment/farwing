@@ -22,18 +22,18 @@ pub(crate) struct Request {
 impl Request {
     /// 被控端在采集：显示器要亮着，机器也别待机；顺带把已经熄掉的屏点回来。
     pub(crate) fn capture() -> Result<Self> {
-        let request = Self::inhibit("idle:sleep", "OpenUUYC 正在采集远程桌面");
+        let request = Self::inhibit("idle:sleep", "OpenUUYC 正在擷取遠端桌面");
         wake_display();
         request
     }
 
     /// 主控端在看：只要别关屏，机器该睡还是睡。
     pub(crate) fn viewing() -> Result<Self> {
-        Self::inhibit("idle", "OpenUUYC 正在查看远程桌面")
+        Self::inhibit("idle", "OpenUUYC 正在查看遠端桌面")
     }
 
     fn inhibit(locks: &str, what: &str) -> Result<Self> {
-        let connection = Connection::system().context("连接系统总线失败")?;
+        let connection = Connection::system().context("連線系統總線失敗")?;
         let manager = Proxy::new(
             &connection,
             "org.freedesktop.login1",
@@ -43,7 +43,7 @@ impl Request {
         .context("systemd-logind 不可用")?;
         let lock: OwnedFd = manager
             .call("Inhibit", &(locks, "OpenUUYC", what, "block"))
-            .with_context(|| format!("申请阻止锁失败（{locks}）"))?;
+            .with_context(|| format!("申請阻止鎖失敗（{locks}）"))?;
         Ok(Self { _lock: lock })
     }
 }
@@ -56,7 +56,7 @@ fn screensaver(connection: &Connection) -> Result<Proxy<'static>> {
         "/org/freedesktop/ScreenSaver",
         "org.freedesktop.ScreenSaver",
     )
-    .context("桌面未提供 org.freedesktop.ScreenSaver 接口")
+    .context("桌面未提供 org.freedesktop.ScreenSaver 介面")
 }
 
 /// 把熄掉的屏点回来。每种途径挨个试，桌面没提供哪一种就跳过哪一种；都不成也不算
@@ -105,7 +105,7 @@ fn wake_mutter(connection: &Connection) -> Result<bool> {
     }
     properties
         .call::<_, _, ()>("Set", &(INTERFACE, "PowerSaveMode", Value::from(0i32)))
-        .context("设置 Mutter 显示电源模式失败")?;
+        .context("設定 Mutter 顯示電源模式失敗")?;
     Ok(true)
 }
 
@@ -113,7 +113,7 @@ fn wake_x11() -> Result<bool> {
     use x11rb::connection::{Connection as _, RequestConnection as _};
     use x11rb::protocol::dpms::{self, ConnectionExt as _, DPMSMode};
     use x11rb::protocol::xproto::{ConnectionExt as _, ScreenSaver};
-    let (connection, _) = x11rb::connect(None).context("连接 X11 显示失败")?;
+    let (connection, _) = x11rb::connect(None).context("連線 X11 顯示失敗")?;
     // 重置内核屏保并重新计时；它不会把已经断电的显示器点回来。
     connection.force_screen_saver(ScreenSaver::RESET)?.check()?;
     let mut woken = false;

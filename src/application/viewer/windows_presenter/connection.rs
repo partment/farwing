@@ -507,7 +507,7 @@ impl ConnectingWindowsRunner {
     ) -> Result<()> {
         let key = config.connection_key.clone();
         if self.connections.contains_key(&key) {
-            let _ = done.send(Err(anyhow!("观看连接标签已存在")));
+            let _ = done.send(Err(anyhow!("觀看連線標籤已存在")));
             return Ok(());
         }
         let alias = config.alias.clone();
@@ -595,7 +595,7 @@ impl ConnectingWindowsRunner {
                 continue;
             }
             if let Err(error) = self.detach_connection(&key, position, event_loop) {
-                tracing::warn!(%key, %error, "无法把设备标签拖出成独立窗口");
+                tracing::warn!(%key, %error, "無法把裝置標籤拖出成獨立視窗");
             }
         }
     }
@@ -609,11 +609,11 @@ impl ConnectingWindowsRunner {
         let (stored, size) = self
             .screens
             .as_mut()
-            .context("观看窗口尚未就绪")?
+            .context("觀看視窗尚未準備好")?
             .take_detached_connection(key)?;
         let Some(mut input) = self.connections.remove(key) else {
             ScreenWindows::close_stored(stored);
-            anyhow::bail!("连接已断开");
+            anyhow::bail!("連線已中斷");
         };
         if self.connections.len() == 1
             && let Some((remaining_key, remaining_alias)) = self
@@ -813,7 +813,7 @@ impl ConnectingWindowsRunner {
                     if (key != self.connection_key && self.connections.len() > 1)
                         || self.screens.is_some()
                     {
-                        let error = anyhow!("音频窗口交接未完成");
+                        let error = anyhow!("音訊視窗交接未完成");
                         self.connection_tabs.set_failed(&key, format!("{error:#}"));
                         if let Some(screens) = self.screens.as_mut()
                             && screens.remove_connection(&key)
@@ -824,7 +824,7 @@ impl ConnectingWindowsRunner {
                         continue;
                     }
                     self.audio_only = true;
-                    let window = self.window.as_ref().context("音频窗口已关闭")?;
+                    let window = self.window.as_ref().context("音訊視窗已關閉")?;
                     self.connection_tabs.set_alias(&key, self.alias.clone());
                     self.connection_tabs.select(&key);
                     self.audio_restore_geometry.get_or_insert_with(|| {
@@ -835,7 +835,7 @@ impl ConnectingWindowsRunner {
                         )
                     });
                     configure_audio_window(window, false);
-                    self.connecting.as_mut().context("音频界面尚未准备")?.audio = Some(audio);
+                    self.connecting.as_mut().context("音訊介面尚未準備")?.audio = Some(audio);
                     window.request_redraw();
                 }
                 ViewerWindowEvent::Playing(session) => {
@@ -867,8 +867,8 @@ impl ConnectingWindowsRunner {
                     if audio_only && self.connections.len() > 1 {
                         // Keep the existing connection owner and completion channel;
                         // only move its UI out of the shared video workspace.
-                        let mut input = self.connections.remove(&key).context("音频连接已关闭")?;
-                        let done = input.done.take().context("共享窗口缺少连接所有者")?;
+                        let mut input = self.connections.remove(&key).context("音訊連線已關閉")?;
+                        let done = input.done.take().context("分享視窗缺少連線所有者")?;
                         if let Some(screens) = self.screens.as_mut() {
                             self.close_requested |= screens.remove_connection(&key);
                         } else {
@@ -909,7 +909,7 @@ impl ConnectingWindowsRunner {
                         self.focus();
                     }
                     self.connection_tabs.set_alias(&key, alias.clone());
-                    self.connection_tabs.set_progress(&key, "正在重新连接");
+                    self.connection_tabs.set_progress(&key, "正在重新連線");
                     if let Some(input) = self.connections.get_mut(&key) {
                         input.alias = alias.clone();
                         input.progress = Some(progress);
@@ -925,7 +925,7 @@ impl ConnectingWindowsRunner {
                         self.connecting.take();
                         self.ui_generation = self.ui_generation.wrapping_add(1);
                         self.next_repaint = None;
-                        let window = self.window.as_ref().context("重连时观看窗口已关闭")?;
+                        let window = self.window.as_ref().context("重新連線時觀看視窗已關閉")?;
                         if !window.is_resizable() {
                             restore_video_window_constraints(window);
                             let _ = window.request_inner_size(LogicalSize::new(1280.0, 760.0));
@@ -935,7 +935,7 @@ impl ConnectingWindowsRunner {
                             .get_mut(&key)
                             .map(|input| (input.progress.take(), input.retry.take()))
                             .unwrap_or((None, None));
-                        let progress = progress.context("重连进度已关闭")?;
+                        let progress = progress.context("重新連線進度已關閉")?;
                         let (mut app, new_display) = WindowsConnectionApp::new(
                             window,
                             alias.clone(),
@@ -970,7 +970,7 @@ impl ConnectingWindowsRunner {
                         })
                         .is_err()
                     {
-                        self.connection_tabs.set_failed(&key, "重连画面交接已取消");
+                        self.connection_tabs.set_failed(&key, "重新連線畫面交接已取消");
                         self.complete_connection(
                             &key,
                             Err(anyhow!(

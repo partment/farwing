@@ -76,7 +76,7 @@ impl PriorityPrivilege {
             )?;
             anyhow::ensure!(
                 GetLastError() != ERROR_NOT_ALL_ASSIGNED,
-                "当前身份没有GPU实时调度权限"
+                "目前身分沒有GPU即時排程權限"
             );
             Ok(Self { token, previous })
         }

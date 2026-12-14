@@ -68,7 +68,7 @@ pub(super) fn enable(directory: &Path) -> Result<()> {
         let previous: Change = serde_json::from_slice(&std::fs::read(&file)?)?;
         ensure!(
             previous.schema == 1 && matches!(previous.applied, 1 | 3),
-            "被控服务策略记录无效"
+            "被控服務策略記錄無效"
         );
         if current == Some(previous.applied) {
             return Ok(());
@@ -99,7 +99,7 @@ pub(super) fn restore(directory: &Path) -> Result<()> {
         change.schema == 1
             && matches!(change.applied, 1 | 3)
             && change.previous.is_none_or(|v| v <= 3),
-        "被控服务策略记录无效"
+        "被控服務策略記錄無效"
     );
     if read()? == Some(change.applied) {
         write(change.previous)?;

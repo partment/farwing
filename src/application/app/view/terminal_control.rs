@@ -14,7 +14,7 @@ impl super::DeviceCenterApp {
             })
             .is_err()
         {
-            self.status = super::StatusMessage::error("设备后台服务已停止");
+            self.status = super::StatusMessage::error("裝置背景服務已停止");
         }
     }
 
@@ -24,7 +24,7 @@ impl super::DeviceCenterApp {
         let exe = match std::env::current_exe() {
             Ok(exe) => exe,
             Err(error) => {
-                self.status = super::StatusMessage::error(format!("找不到当前程序路径：{error}"));
+                self.status = super::StatusMessage::error(format!("找不到目前程式路徑：{error}"));
                 return;
             }
         };

@@ -122,7 +122,7 @@ fn run(
     allowed: Arc<dyn Fn() -> bool + Send + Sync>,
     notify: Arc<dyn Fn(Event) + Send + Sync>,
 ) -> Result<Event> {
-    ensure!(allowed(), "拖出未获许可");
+    ensure!(allowed(), "拖出未獲授權");
     let original = preserve
         .then(super::original::Original::foreground)
         .flatten();
@@ -224,12 +224,12 @@ fn run(
                 }
             }
             if let Some(since) = cancelling {
-                ensure!(since.elapsed() < Duration::from_secs(1), "原拖动取消未确认");
+                ensure!(since.elapsed() < Duration::from_secs(1), "原拖曳取消未確認");
             } else if let Some(position) = super::super::lock(&resume).take() {
                 let original = original
                     .filter(|v| v.live())
-                    .ok_or_else(|| anyhow::anyhow!("原拖动已结束"))?;
-                ensure!(held, "原鼠标按下已释放");
+                    .ok_or_else(|| anyhow::anyhow!("原拖曳已結束"))?;
+                ensure!(held, "原滑鼠按下已釋放");
                 unsafe {
                     let _ = ShowWindow(hwnd, SW_HIDE);
                     SetCursorPos(position.x, position.y)?;
@@ -241,13 +241,13 @@ fn run(
                 if dropped.get() {
                     return Ok(Event::Released);
                 }
-                ensure!(!left.get(), "原文件拖动已取消");
+                ensure!(!left.get(), "原檔案拖曳已取消");
                 // The hardware UP can precede OLE's cross-thread Drop call.
                 // Keep the NONE target until that call or its bounded timeout.
                 let released = released_at.get_or_insert_with(Instant::now);
                 ensure!(
                     released.elapsed() < Duration::from_millis(500),
-                    "原文件拖动未确认结束"
+                    "原檔案拖曳未確認結束"
                 );
             } else {
                 released_at = None;

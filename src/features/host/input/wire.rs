@@ -160,22 +160,22 @@ impl Event {
             }
             Self::Relative { x, y } => ensure!(
                 x.unsigned_abs() <= 1_000_000 && y.unsigned_abs() <= 1_000_000,
-                "相对位移过大"
+                "相對位移過大"
             ),
             Self::Absolute { x, y, .. } => ensure!(
                 x.is_finite()
                     && y.is_finite()
                     && (0.0..=1.0).contains(x)
                     && (0.0..=1.0).contains(y),
-                "绝对坐标越界"
+                "絕對座標越界"
             ),
             Self::RelativeScaled { x, y, .. } => ensure!(
                 x.is_finite() && y.is_finite() && x.abs() <= 1.0 && y.abs() <= 1.0,
-                "相对坐标越界"
+                "相對座標越界"
             ),
-            Self::Text(text) => ensure!(text.len() <= MAX_TEXT, "输入文字过长"),
+            Self::Text(text) => ensure!(text.len() <= MAX_TEXT, "輸入文字過長"),
             Self::Combination { keys, .. } => {
-                ensure!(keys.len() <= 64, "组合键过长");
+                ensure!(keys.len() <= 64, "組合鍵過長");
                 for k in keys {
                     match k {
                         KeyOrButton::Key(k) => {
@@ -190,7 +190,7 @@ impl Event {
             Self::Touch { kind, points } => {
                 ensure!(
                     (1..=4).contains(kind) && points.len() <= MAX_TOUCH_POINTS,
-                    "触摸类型或触点数量无效"
+                    "觸控類型或觸點數量無效"
                 );
                 let mut ids = std::collections::BTreeSet::new();
                 for p in points {
@@ -199,7 +199,7 @@ impl Event {
                             && [p.x, p.y, p.radius_x, p.radius_y, p.angle, p.pressure]
                                 .iter()
                                 .all(|n| n.is_finite()),
-                        "触摸属性无效"
+                        "觸控屬性無效"
                     );
                     ensure!(
                         (0.0..=1.0).contains(&p.x)
@@ -208,14 +208,14 @@ impl Event {
                             && (0.0..=65536.0).contains(&p.radius_y)
                             && (0.0..=360.0).contains(&p.angle)
                             && (0.0..=1.0).contains(&p.pressure),
-                        "触摸属性越界"
+                        "觸控屬性越界"
                     );
                 }
             }
             Self::Sync(state) => {
                 ensure!(
                     state.keys.len() <= 254 && state.buttons < 32 && state.serial > 0,
-                    "输入状态无效"
+                    "輸入狀態無效"
                 );
                 for k in &state.keys {
                     key(i32::from(*k))?;
@@ -231,13 +231,13 @@ fn integer(v: &Value, name: &str) -> Result<i32> {
     v.get(name)
         .and_then(Value::as_i64)
         .and_then(|n| n.try_into().ok())
-        .ok_or_else(|| anyhow::anyhow!("输入整数字段无效"))
+        .ok_or_else(|| anyhow::anyhow!("輸入整數字段無效"))
 }
 fn number(v: &Value, name: &str) -> Result<f64> {
     v.get(name)
         .and_then(Value::as_f64)
         .filter(|n| n.is_finite())
-        .ok_or_else(|| anyhow::anyhow!("输入坐标字段无效"))
+        .ok_or_else(|| anyhow::anyhow!("輸入座標字段無效"))
 }
 fn screen(v: &Value) -> Result<Option<i32>> {
     v.get("screen_id")
@@ -245,19 +245,19 @@ fn screen(v: &Value) -> Result<Option<i32>> {
         .transpose()
 }
 fn key(v: i32) -> Result<u16> {
-    ensure!((1..=254).contains(&v), "无效键码");
+    ensure!((1..=254).contains(&v), "無效鍵碼");
     Ok(v as u16)
 }
 fn button(v: i32) -> Result<u8> {
-    ensure!(matches!(v, 1 | 2 | 16 | 32 | 64), "无效鼠标按键");
+    ensure!(matches!(v, 1 | 2 | 16 | 32 | 64), "無效滑鼠按鍵");
     Ok(v as u8)
 }
 
 /// None means an unknown JSON action; callers still consume the JSON envelope.
 pub(crate) fn json(bytes: &[u8]) -> Result<Option<Event>> {
-    ensure!(bytes.len() <= MAX_MESSAGE, "输入消息过大");
-    let v: Value = serde_json::from_slice(bytes).map_err(|_| anyhow::anyhow!("输入JSON无效"))?;
-    ensure!(v.is_object(), "输入必须为对象");
+    ensure!(bytes.len() <= MAX_MESSAGE, "輸入訊息過大");
+    let v: Value = serde_json::from_slice(bytes).map_err(|_| anyhow::anyhow!("輸入JSON無效"))?;
+    ensure!(v.is_object(), "輸入必須為物件");
     if v.get("heartbeat").is_some() {
         if let Some(data) = v.get("openuuyc_held") {
             let event = Event::Sync(serde_json::from_value(data.clone())?);
@@ -284,7 +284,7 @@ pub(crate) fn json(bytes: &[u8]) -> Result<Option<Event>> {
                 .map(|n| match n {
                     0 => Ok(false),
                     128 => Ok(true),
-                    _ => Err(anyhow::anyhow!("锁定键状态无效")),
+                    _ => Err(anyhow::anyhow!("鎖定鍵狀態無效")),
                 })
                 .transpose()?;
             Event::Key {
@@ -305,7 +305,7 @@ pub(crate) fn json(bytes: &[u8]) -> Result<Option<Event>> {
             let (x, y) = (number(&v, "abs_x")?, number(&v, "abs_y")?);
             ensure!(
                 (0.0..=1.0).contains(&x) && (0.0..=1.0).contains(&y),
-                "绝对坐标越界"
+                "絕對座標越界"
             );
             Event::Absolute {
                 screen: screen(&v)?,
@@ -319,7 +319,7 @@ pub(crate) fn json(bytes: &[u8]) -> Result<Option<Event>> {
         },
         "mouse_move_variety_relative" => {
             let (x, y) = (number(&v, "rel_x")?, number(&v, "rel_y")?);
-            ensure!(x.abs() <= 1.0 && y.abs() <= 1.0, "相对坐标越界");
+            ensure!(x.abs() <= 1.0 && y.abs() <= 1.0, "相對座標越界");
             Event::RelativeScaled {
                 screen: screen(&v)?,
                 x,
@@ -342,25 +342,25 @@ pub(crate) fn json(bytes: &[u8]) -> Result<Option<Event>> {
             let text = v
                 .get("content")
                 .and_then(Value::as_str)
-                .ok_or_else(|| anyhow::anyhow!("缺少输入文字"))?;
-            ensure!(text.len() <= MAX_TEXT, "输入文字过长");
+                .ok_or_else(|| anyhow::anyhow!("缺少輸入文字"))?;
+            ensure!(text.len() <= MAX_TEXT, "輸入文字過長");
             Event::Text(text.to_owned())
         }
         "combination_keys_press" | "combination_keys_release" => {
             let encoded = v
                 .get("input_keys")
                 .and_then(Value::as_str)
-                .ok_or_else(|| anyhow::anyhow!("组合键格式无效"))?;
+                .ok_or_else(|| anyhow::anyhow!("組合鍵格式無效"))?;
             let entries: Vec<Value> =
-                serde_json::from_str(encoded).map_err(|_| anyhow::anyhow!("组合键格式无效"))?;
-            ensure!(entries.len() <= 64, "组合键过长");
+                serde_json::from_str(encoded).map_err(|_| anyhow::anyhow!("組合鍵格式無效"))?;
+            ensure!(entries.len() <= 64, "組合鍵過長");
             let mut keys = Vec::with_capacity(entries.len());
             for item in entries {
                 let code = integer(&item, "input_code")?;
                 keys.push(match item.get("input_device").and_then(Value::as_str) {
                     Some("keyboard") => KeyOrButton::Key(key(code)?),
                     Some("mouse") => KeyOrButton::Button(button(code)?),
-                    _ => bail!("组合键设备无效"),
+                    _ => bail!("組合鍵裝置無效"),
                 });
             }
             Event::Combination {
@@ -402,24 +402,24 @@ struct TouchPoint {
     pressure: f32,
 }
 pub(crate) fn touch(bytes: &[u8]) -> Result<Option<Event>> {
-    ensure!(bytes.len() <= MAX_MESSAGE, "触摸消息过大");
-    let input = Input::decode(bytes).map_err(|_| anyhow::anyhow!("触摸消息无效"))?;
+    ensure!(bytes.len() <= MAX_MESSAGE, "觸控訊息過大");
+    let input = Input::decode(bytes).map_err(|_| anyhow::anyhow!("觸控訊息無效"))?;
     let Some(touch) = input.touch else {
         return Ok(None);
     };
     ensure!(
         (1..=4).contains(&touch.kind) && touch.points.len() <= MAX_TOUCH_POINTS,
-        "触摸类型或触点数量无效"
+        "觸控類型或觸點數量無效"
     );
     let mut ids = std::collections::BTreeSet::new();
     let mut points = Vec::with_capacity(touch.points.len());
     for p in touch.points {
-        ensure!(ids.insert(p.id), "重复触点ID");
+        ensure!(ids.insert(p.id), "重複觸點ID");
         ensure!(
             [p.x, p.y, p.rx, p.ry, p.angle, p.pressure]
                 .iter()
                 .all(|n| n.is_finite()),
-            "触摸属性无效"
+            "觸控屬性無效"
         );
         ensure!(
             (0.0..=1.0).contains(&p.x)
@@ -430,7 +430,7 @@ pub(crate) fn touch(bytes: &[u8]) -> Result<Option<Event>> {
                 && p.ry <= 65536.0
                 && (0.0..=360.0).contains(&p.angle)
                 && (0.0..=1.0).contains(&p.pressure),
-            "触摸属性越界"
+            "觸控屬性越界"
         );
         points.push(Point {
             id: p.id,

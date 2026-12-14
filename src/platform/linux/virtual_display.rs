@@ -34,7 +34,7 @@ enum Kernel {
 /// 了就看 sysfs，没加载就问 `modinfo`（普通用户也能跑，只是 Debian 系的 PATH 里没有
 /// /usr/sbin）。
 fn kernel_support() -> Kernel {
-    const TOO_OLD: &str = "VKMS 不支持 configfs，虚拟屏需要 Linux 6.19 或更新的内核";
+    const TOO_OLD: &str = "VKMS 不支援 configfs，虛擬螢幕需要 Linux 6.19 或更新的核心";
     let release = std::fs::read_to_string("/proc/sys/kernel/osrelease")
         .map(|text| text.trim().to_owned())
         .unwrap_or_else(|_| "未知版本".into());
@@ -47,7 +47,7 @@ fn kernel_support() -> Kernel {
         return if std::path::Path::new("/sys/module/vkms/parameters/create_default_dev").exists() {
             Kernel::Supported
         } else {
-            Kernel::Unsupported(format!("本机内核 {release} 加载的 {TOO_OLD}"))
+            Kernel::Unsupported(format!("本機核心 {release} 載入的 {TOO_OLD}"))
         };
     }
     for program in ["modinfo", "/usr/sbin/modinfo", "/sbin/modinfo"] {
@@ -62,13 +62,13 @@ fn kernel_support() -> Kernel {
         if !output.status.success() {
             // modinfo 跑起来了却找不到模块：内核根本没编 VKMS。
             return Kernel::Unsupported(format!(
-                "本机内核 {release} 没有 VKMS 模块（CONFIG_DRM_VKMS），无法添加虚拟屏"
+                "本機核心 {release} 沒有 VKMS 模組（CONFIG_DRM_VKMS），無法新增虛擬螢幕"
             ));
         }
         return if lists_default_dev_parameter(&String::from_utf8_lossy(&output.stdout)) {
             Kernel::Supported
         } else {
-            Kernel::Unsupported(format!("本机内核 {release} 的 {TOO_OLD}"))
+            Kernel::Unsupported(format!("本機核心 {release} 的 {TOO_OLD}"))
         };
     }
     Kernel::Unknown
@@ -118,11 +118,11 @@ impl Session {
     fn client(&mut self) -> Result<&mut openuuyc_vkms::Client> {
         if self.client.is_none() {
             let mut client = openuuyc_vkms::Client::connect_to(&self.socket)?;
-            let status = client.status().context("虚拟显示器辅助程序不可用")?;
-            tracing::debug!(capacity = status.capacity, "虚拟显示器辅助程序已就绪");
+            let status = client.status().context("虛擬顯示器輔助程式不可用")?;
+            tracing::debug!(capacity = status.capacity, "虛擬顯示器輔助程式已準備好");
             self.client = Some(client);
         }
-        self.client.as_mut().context("虚拟显示器辅助程序不可用")
+        self.client.as_mut().context("虛擬顯示器輔助程式不可用")
     }
 
     /// 跑一次请求。连接已经不能用时（辅助程序空闲超时收掉了、或者它重启过）丢掉它
@@ -137,12 +137,12 @@ impl Session {
         match first {
             Ok(value) => Ok(value),
             Err(error) if disconnected(&error) => {
-                tracing::debug!(%error, "虚拟显示器辅助程序的连接已失效，重连一次");
+                tracing::debug!(%error, "虛擬顯示器輔助程式的連線已失效，重新連線一次");
                 self.client = None;
                 if !self.leased.is_empty() {
                     tracing::warn!(
                         connectors = ?self.leased,
-                        "到虚拟显示器辅助程序的连接断过，这些虚拟屏已经被它收回"
+                        "到虛擬顯示器輔助程式的連線斷過，這些虛擬螢幕已經被它收回"
                     );
                     self.lost.append(&mut self.leased);
                 }
@@ -159,7 +159,7 @@ impl Session {
         // 只会让下一次「添加虚拟屏」挑到它然后失败。
         if let Err(error) = super::display::compositor::adopt(&connector, width, height, hz) {
             if let Err(cleanup) = self.call(|client| client.destroy(&connector)) {
-                tracing::error!(%cleanup, connector, "虚拟显示器回滚失败");
+                tracing::error!(%cleanup, connector, "虛擬顯示器回滾失敗");
             }
             return Err(error);
         }
@@ -192,7 +192,7 @@ impl Session {
                 .into_iter()
                 .partition(|name| status.leased.contains(name));
             if !gone.is_empty() {
-                tracing::warn!(connectors = ?gone, "虚拟显示器辅助程序已经不再为本连接保留这些虚拟屏");
+                tracing::warn!(connectors = ?gone, "虛擬顯示器輔助程式已經不再為本連線保留這些虛擬螢幕");
             }
             self.leased = kept;
             self.lost.extend(gone);
@@ -214,10 +214,10 @@ impl Session {
             match client.destroy(&connector) {
                 Ok(()) => {}
                 Err(error) if disconnected(&error) => {
-                    tracing::debug!(%error, "到虚拟显示器辅助程序的连接已断开，它已经收回了这些屏");
+                    tracing::debug!(%error, "到虛擬顯示器輔助程式的連線已中斷，它已經收回了這些螢幕");
                     return;
                 }
-                Err(error) => tracing::warn!(%error, connector, "虚拟显示器归还失败"),
+                Err(error) => tracing::warn!(%error, connector, "虛擬顯示器歸還失敗"),
             }
         }
         // 这里丢掉连接：辅助程序看到它断开，把剩下的（如果有）也一并收回。
@@ -259,30 +259,30 @@ impl Availability {
 pub(crate) fn availability() -> Availability {
     if !openuuyc_vkms::installed() {
         return Availability {
-            label: "未安装".into(),
+            label: "未安裝".into(),
             detail: Some(
-                "安装 openuuyc-vkms 后，被控端才能给主控添加虚拟显示器（需要 systemd 与内核的 VKMS 模块）。"
+                "安裝 openuuyc-vkms 後，被控端才能給主控新增虛擬顯示器（需要 systemd 與核心的 VKMS 模組）。"
                     .into(),
             ),
         };
     }
     if !std::path::Path::new(openuuyc_vkms::SOCKET).exists() {
         return Availability {
-            label: "已安装，服务未启用".into(),
-            detail: Some("运行 systemctl enable --now openuuyc-vkms.socket 之后即可使用。".into()),
+            label: "已安裝，服務未啟用".into(),
+            detail: Some("執行 systemctl enable --now openuuyc-vkms.socket 之後即可使用。".into()),
         };
     }
     // 服务能起来不等于现在能用：合成器接不住的话，屏建出来也没人把它摆进桌面。
     if !super::display::compositor::available() {
         return Availability {
-            label: "已安装，当前桌面不支持".into(),
+            label: "已安裝，目前桌面不支援".into(),
             detail: Some(super::display::compositor::unavailable_reason()),
         };
     }
     // 内核不够新的话不必去连辅助程序（那会把一个 root 服务拉起来）就能说清楚。
     if let Kernel::Unsupported(reason) = kernel_support() {
         return Availability {
-            label: "内核不支持".into(),
+            label: "核心不支援".into(),
             detail: Some(reason),
         };
     }
@@ -290,7 +290,7 @@ pub(crate) fn availability() -> Availability {
         Ok(status) => Availability {
             label: match status.capacity {
                 0 => "可用".into(),
-                capacity => format!("可用（最多 {capacity} 块）"),
+                capacity => format!("可用（最多 {capacity} 塊）"),
             },
             detail: (!status.in_use.is_empty())
                 .then(|| format!("已在使用：{}", status.in_use.join("、"))),
@@ -303,12 +303,12 @@ pub(crate) fn availability() -> Availability {
                 .any(|cause| cause.is::<openuuyc_vkms::Unsupported>()) =>
         {
             Availability {
-                label: "内核不支持".into(),
+                label: "核心不支援".into(),
                 detail: Some(format!("{error:#}")),
             }
         }
         Err(error) => Availability {
-            label: "已安装，当前不可用".into(),
+            label: "已安裝，目前不可用".into(),
             detail: Some(format!("{error:#}")),
         },
     }
@@ -335,7 +335,7 @@ mod tests {
 
     /// 真机：在这台机器上实际问一次（只读 sysfs、跑 modinfo，不加载模块）。
     #[test]
-    #[ignore = "结果取决于本机内核"]
+    #[ignore = "結果取決於本機核心"]
     fn asks_the_running_kernel() {
         println!("{:?}", kernel_support());
     }
@@ -400,7 +400,7 @@ mod tests {
                 }
                 (0, _) => None,
                 (_, Request::Status) => Some(status(&[])),
-                _ => Some(Reply::failed("意外的请求")),
+                _ => Some(Reply::failed("意外的請求")),
             }
         });
         let mut session = Session::open_at(&socket).unwrap();
@@ -425,9 +425,9 @@ mod tests {
                 (_, Request::Status) => Some(status(&[])),
                 (0, Request::Destroy { .. }) => None,
                 (_, Request::Destroy { connector }) => Some(Reply::failed(format!(
-                    "{connector} 不是这条连接创建的虚拟显示器"
+                    "{connector} 不是這條連線建立的虛擬顯示器"
                 ))),
-                _ => Some(Reply::failed("意外的请求")),
+                _ => Some(Reply::failed("意外的請求")),
             }
         });
         let mut session = Session::open_at(&socket).unwrap();
@@ -448,13 +448,13 @@ mod tests {
     /// 它会在桌面上真的多出一块屏再撤掉，所以不放进默认测试集：
     /// `cargo test --lib virtual_display -- --ignored --nocapture`
     #[test]
-    #[ignore = "需要本机装好并启用 openuuyc-vkms，且合成器能接管新输出"]
+    #[ignore = "需要本機裝好並啟用 openuuyc-vkms，且合成器能接管新輸出"]
     fn leases_a_screen_from_the_helper_and_gives_it_back() {
-        let mut session = Session::open().expect("辅助程序不可用");
-        let connector = session.create(1920, 1080, 60).expect("无法创建虚拟屏");
+        let mut session = Session::open().expect("輔助程式不可用");
+        let connector = session.create(1920, 1080, 60).expect("無法建立虛擬螢幕");
         assert!(
             connector.starts_with("Virtual-"),
-            "连接器名异常：{connector}"
+            "連接器名異常：{connector}"
         );
         // 采集那边必须能按连接器名算出屏幕清单里的 identity 看见它——主控点「添加虚拟屏」
         // 就是在等这一步，等不到会报 -1（屏幕上明明多了一块）。
@@ -470,7 +470,7 @@ mod tests {
             }
             assert!(
                 std::time::Instant::now() < deadline,
-                "{connector}（identity {identity}）没进屏幕清单"
+                "{connector}（identity {identity}）沒進螢幕清單"
             );
             std::thread::sleep(std::time::Duration::from_millis(100));
         };

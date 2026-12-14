@@ -34,7 +34,7 @@ pub(super) fn send<T: Wire>(
     let metadata = serde_json::to_vec(&message)?;
     ensure!(
         metadata.len() <= 128 * 1024 && payload.len() < 524288,
-        "剪贴板代理消息过大"
+        "剪貼簿代理訊息過大"
     );
     pipe.send_raw(Frame { metadata, payload }.encode_to_vec(), permitted)
 }
@@ -44,18 +44,18 @@ pub(super) fn receive<T: Wire>(
     permitted: impl Fn() -> bool,
 ) -> Result<T> {
     let bytes = pipe.receive_raw(timeout, permitted)?;
-    ensure!(bytes.len() < 656000, "剪贴板代理消息过大");
+    ensure!(bytes.len() < 656000, "剪貼簿代理訊息過大");
     let frame = Frame::decode(bytes.as_slice())?;
     ensure!(
         frame.metadata.len() <= 128 * 1024 && frame.payload.len() < 524288,
-        "剪贴板代理消息过大"
+        "剪貼簿代理訊息過大"
     );
     let mut message: T = serde_json::from_slice(&frame.metadata)?;
     if let Some(payload) = message.payload() {
-        ensure!(payload.is_empty(), "剪贴板代理重复载荷");
+        ensure!(payload.is_empty(), "剪貼簿代理重複載荷");
         *payload = frame.payload;
     } else {
-        ensure!(frame.payload.is_empty(), "剪贴板代理载荷没有归属");
+        ensure!(frame.payload.is_empty(), "剪貼簿代理載荷沒有歸屬");
     }
     Ok(message)
 }

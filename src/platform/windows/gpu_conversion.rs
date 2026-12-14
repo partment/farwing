@@ -67,7 +67,7 @@ impl Conversion {
         alignment: u32,
         color: Color,
     ) -> Result<Self> {
-        ensure!(format.chroma == 1, "该格式仅使用pixel输入候选");
+        ensure!(format.chroma == 1, "該格式僅使用pixel輸入候選");
         Self::with_path(device, size, format, alignment, color, true, false)
     }
     pub fn pixel(
@@ -95,7 +95,7 @@ impl Conversion {
                 && size.1 > 0
                 && size.0 % 2 == 0
                 && size.1 % 2 == 0,
-            "无效编码纹理参数"
+            "無效編碼紋理參數"
         );
         let (storage, planes, shader): (_, Vec<_>, &[u8]) = match (format.chroma, format.depth) {
             (1, 8) => (
@@ -147,7 +147,7 @@ impl Conversion {
                 ensure!(prefer_compute, "pixel conversion selected");
                 let mut output = None;
                 device.CreateTexture2D(&desc, None, Some(&mut output))?;
-                let output = output.context("创建硬件编码输入纹理")?;
+                let output = output.context("建立硬體編碼輸入紋理")?;
                 let mut views = Vec::new();
                 for &plane in &planes {
                     let mut view = None;
@@ -162,14 +162,14 @@ impl Conversion {
                         }),
                         Some(&mut view),
                     )?;
-                    views.push(Some(view.context("创建编码输入平面视图")?));
+                    views.push(Some(view.context("建立編碼輸入平面視圖")?));
                 }
                 let mut compute = None;
                 device.CreateComputeShader(shader, None, Some(&mut compute))?;
                 Ok((
                     output,
                     Engine::Compute {
-                        shader: compute.context("创建编码色彩转换器")?,
+                        shader: compute.context("建立編碼色彩轉換器")?,
                         views,
                     },
                 ))
@@ -193,7 +193,7 @@ impl Conversion {
                         None,
                         Some(&mut output),
                     )?;
-                    let output = output.context("创建像素转换输出纹理")?;
+                    let output = output.context("建立像素轉換輸出紋理")?;
                     let shaders: Vec<&[u8]> = match (format.chroma, format.depth) {
                         (1, 8) => vec![
                             include_bytes!("encode_nv12_y_ps.cso"),
@@ -235,8 +235,8 @@ impl Conversion {
                             Some(&mut target),
                         )?;
                         targets.push((
-                            shader.context("创建像素转换shader")?,
-                            target.context("创建像素转换目标平面")?,
+                            shader.context("建立像素轉換shader")?,
+                            target.context("建立像素轉換目標平面")?,
                         ));
                     }
                     let mut vertex = None;
@@ -248,7 +248,7 @@ impl Conversion {
                     (
                         output,
                         Engine::Pixel {
-                            vertex: vertex.context("创建像素转换顶点shader")?,
+                            vertex: vertex.context("建立像素轉換頂點shader")?,
                             planes: targets,
                         },
                     )
@@ -270,7 +270,7 @@ impl Conversion {
     pub fn planar_44410(device: &ID3D11Device, size: (u32, u32), color: Color) -> Result<Self> {
         ensure!(
             size.0 > 0 && size.1 > 0 && size.0 <= 16384 && size.1 <= 16384 / 3,
-            "4:4:4 10位输入尺寸超出GPU纹理限制"
+            "4:4:4 10位輸入尺寸超出GPU紋理限制"
         );
         unsafe {
             let mut output = None;
@@ -292,7 +292,7 @@ impl Conversion {
                 None,
                 Some(&mut output),
             )?;
-            let output = output.context("创建44410平面纹理")?;
+            let output = output.context("建立44410平面紋理")?;
             let mut view = None;
             device.CreateUnorderedAccessView(&output, None, Some(&mut view))?;
             let bytes: &[u8] = if color.is_hdr() {
@@ -308,7 +308,7 @@ impl Conversion {
                 device: device.clone(),
                 context: device.GetImmediateContext()?,
                 engine: Engine::Compute {
-                    shader: shader.context("创建44410转换器")?,
+                    shader: shader.context("建立44410轉換器")?,
                     views: vec![view],
                 },
                 output,
@@ -324,7 +324,7 @@ impl Conversion {
             source.GetDesc(&mut desc);
             ensure!(
                 (desc.Width, desc.Height) == self.size,
-                "编码输入尺寸与协商不一致"
+                "編碼輸入尺寸與協商不一致"
             );
             let view = if let Some((_, view)) =
                 self.inputs.iter().find(|(texture, _)| texture == source)
@@ -334,7 +334,7 @@ impl Conversion {
                 let mut view = None;
                 self.device
                     .CreateShaderResourceView(source, None, Some(&mut view))?;
-                let view = view.context("编码输入视图")?;
+                let view = view.context("編碼輸入視圖")?;
                 // Holding the resource prevents pointer reuse from aliasing an
                 // old cache entry. Four entries cover both transfer rings.
                 if self.inputs.len() == 4 {

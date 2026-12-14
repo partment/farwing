@@ -6,14 +6,14 @@ use std::fmt;
 pub fn normalize_connect_id(value: &str) -> Result<String> {
     let id: String = value.chars().filter(|c| !c.is_ascii_whitespace()).collect();
     if id.len() != 9 || !id.bytes().all(|c| c.is_ascii_digit()) {
-        bail!("请输入9位设备 ID");
+        bail!("請輸入9 位數裝置 ID");
     }
     Ok(id)
 }
 
 pub(crate) fn validate_connect_code(code: &str) -> Result<()> {
     if code.len() > 256 || code.chars().any(char::is_control) {
-        bail!("设备验证码格式不正确");
+        bail!("裝置驗證碼格式不正確");
     }
     Ok(())
 }
@@ -90,15 +90,15 @@ pub(crate) struct JoinReply {
 impl JoinReply {
     pub(crate) fn validate(&self, controller_id: &str) -> Result<()> {
         if self.token.is_empty() || self.signaling_list.is_empty() {
-            bail!("远程协助未返回有效的会话凭据");
+            bail!("遠端協助未返回有效的工作階段認證資料");
         }
         if !matches!(self.publisher_platform, 1 | 4) {
-            bail!("暂不支持观看此类设备");
+            bail!("暫時不支援觀看此類裝置");
         }
         if !self.publisher_device_id.is_empty() {
             crate::account::api::validate_device_id(&self.publisher_device_id)?;
             if self.publisher_device_id == controller_id {
-                bail!("不能连接本机身份");
+                bail!("不能連線本機身分");
             }
         }
         Ok(())
@@ -198,18 +198,18 @@ impl AssistLink {
     }
     pub fn parse(uri: &str) -> Result<Self> {
         if !Self::transportable(uri) {
-            bail!("协助链接过长或包含无效字符");
+            bail!("協助連結過長或包含無效字元");
         }
-        let url = url::Url::parse(uri).map_err(|_| anyhow::anyhow!("协助链接格式不正确"))?;
+        let url = url::Url::parse(uri).map_err(|_| anyhow::anyhow!("協助連結格式不正確"))?;
         if !url.scheme().eq_ignore_ascii_case("uuremote") {
-            bail!("不是 UU 远程的链接");
+            bail!("不是 UU 遠端的連結");
         }
         if !url.username().is_empty()
             || url.password().is_some()
             || url.port().is_some()
             || url.fragment().is_some()
         {
-            bail!("协助链接格式不正确");
+            bail!("協助連結格式不正確");
         }
         let route = format!(
             "{}{}",
@@ -217,7 +217,7 @@ impl AssistLink {
             url.path().trim_end_matches('/')
         );
         if !route.eq_ignore_ascii_case("external/assistance") {
-            bail!("暂不支持这种 UU 远程链接");
+            bail!("暫時不支援這種 UU 遠端連結");
         }
         let mut connect_id = None;
         let mut code = String::new();
@@ -227,7 +227,7 @@ impl AssistLink {
             if matches!(key.as_ref(), "deviceId" | "code" | "controlledLogin")
                 && !seen.insert(key.to_string())
             {
-                bail!("协助链接包含重复参数");
+                bail!("協助連結包含重複參數");
             }
             match key.as_ref() {
                 "deviceId" => connect_id = Some(normalize_connect_id(&value)?),
@@ -243,7 +243,7 @@ impl AssistLink {
             }
         }
         Ok(Self {
-            connect_id: connect_id.context("协助链接里没有设备 ID")?,
+            connect_id: connect_id.context("協助連結裡沒有裝置 ID")?,
             code,
             controlled_login,
         })
@@ -295,7 +295,7 @@ mod link_tests {
             "uuremote://external/assistance?deviceId=654677613&code=a b",
             " uuremote://external/assistance?deviceId=654677613",
         ] {
-            assert!(AssistLink::parse(uri).is_err(), "{uri} 不该被接受");
+            assert!(AssistLink::parse(uri).is_err(), "{uri} 不該被接受");
         }
     }
 }

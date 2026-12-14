@@ -253,7 +253,7 @@ impl Microphone {
         s.pending = None;
         s.enabled = false;
         s.confirmed = false;
-        s.error = Some(format!("麦克风请求发送失败，远端状态未确认：{error}"));
+        s.error = Some(format!("麥克風請求傳送失敗，遠端狀態未確認：{error}"));
         self.0.refresh(&s);
         true
     }
@@ -424,7 +424,7 @@ fn capture_owner(shared: Arc<Shared>) {
                 },
                 Err(error) => InputDevices {
                     devices: Vec::new(),
-                    error: Some(format!("读取麦克风设备失败：{error}")),
+                    error: Some(format!("讀取麥克風裝置失敗：{error}")),
                     updated: Some(Instant::now()),
                 },
             };
@@ -495,9 +495,9 @@ fn capture_owner(shared: Arc<Shared>) {
             let result = device
                 .ok_or_else(|| {
                     if selection.is_some() {
-                        anyhow!("所选麦克风已断开，请重新连接或选择其他设备")
+                        anyhow!("所選麥克風已中斷連線，請重新連線或選擇其他裝置")
                     } else {
-                        anyhow!("没有可用的默认麦克风")
+                        anyhow!("沒有可用的預設麥克風")
                     }
                 })
                 .and_then(|device| {
@@ -524,7 +524,7 @@ fn capture_owner(shared: Arc<Shared>) {
                 Err(e) => {
                     let mut state = lock(&shared.state);
                     if shared.current(generation) {
-                        state.error = Some(format!("麦克风不可用：{e:#}"));
+                        state.error = Some(format!("麥克風不可用：{e:#}"));
                     }
                     failures += 1;
                 }
@@ -551,7 +551,7 @@ fn open_input(
 ) -> Result<cpal::Stream> {
     let supported = device
         .default_input_config()
-        .context("读取麦克风格式失败")?;
+        .context("讀取麥克風格式失敗")?;
     let config = supported.config();
     let stream = match supported.sample_format() {
         cpal::SampleFormat::F32 => {
@@ -569,17 +569,17 @@ fn open_input(
         cpal::SampleFormat::F64 => {
             build_input::<f64>(device, config, shared.clone(), attempt, generation, origin)
         }
-        format => Err(anyhow!("麦克风格式不受支持：{format}")),
+        format => Err(anyhow!("麥克風格式不受支援：{format}")),
     }?;
     stream
         .play()
-        .context("启动麦克风失败（请检查系统麦克风权限）")?;
+        .context("啟動麥克風失敗（請檢查系統麥克風權限）")?;
     let mut s = lock(&shared.state);
     if shared.current(generation) {
         s.device = device
             .description()
             .map(|d| d.name().to_owned())
-            .unwrap_or_else(|_| "系统默认麦克风".into());
+            .unwrap_or_else(|_| "系統預設麥克風".into());
         s.error = None;
     }
     tracing::info!(
@@ -619,7 +619,7 @@ fn input_error(
         }
         return;
     }
-    state.error = Some(format!("麦克风设备中断：{error}"));
+    state.error = Some(format!("麥克風裝置中斷：{error}"));
     failed.store(true, Ordering::Release);
     drop(state);
     shared.notify();
@@ -636,7 +636,7 @@ fn build_input<T: cpal::SizedSample + cpal::Sample>(
 where
     f32: cpal::FromSample<T>,
 {
-    ensure!(config.channels > 0, "麦克风没有声道");
+    ensure!(config.channels > 0, "麥克風沒有聲道");
     let channels = config.channels as usize;
     let mut resampler = crate::media::audio::dsp::Resampler::with_rates(config.sample_rate, RATE)?;
     let mut input = [0f32; 320];
@@ -723,5 +723,5 @@ where
             },
             None,
         )
-        .context("打开麦克风失败")
+        .context("開啟麥克風失敗")
 }

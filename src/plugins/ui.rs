@@ -56,7 +56,7 @@ impl AnalysisController {
         self.layers.clear();
         self.shared.generation.fetch_add(1, Ordering::AcqRel);
         self.shared.enabled.store(true, Ordering::Release);
-        lock(&self.shared.display).status = "正在加载…".into();
+        lock(&self.shared.display).status = "正在載入…".into();
         match Runtime::start(self.spec.clone(), self.shared.clone()) {
             Ok(runtime) => self.runtime = Some(runtime),
             Err(error) => self.shared.fail(format!("{error:#}")),
@@ -78,7 +78,7 @@ impl AnalysisController {
             if enabled {
                 ui.label(status);
             } else {
-                ui.label("插件已停止").on_hover_text(status);
+                ui.label("外掛程式已停止").on_hover_text(status);
             }
         }
     }
@@ -191,7 +191,7 @@ impl AnalysisController {
                     .collect(),
             );
             if let Some(position) = upload.position {
-                let texture = self.textures.get_mut(&upload.id).context("未知插件纹理")?;
+                let texture = self.textures.get_mut(&upload.id).context("未知外掛程式紋理")?;
                 let size = texture.size();
                 ensure!(
                     position[0]
@@ -200,13 +200,13 @@ impl AnalysisController {
                         && position[1]
                             .checked_add(upload.size[1])
                             .is_some_and(|v| v <= size[1]),
-                    "纹理更新越界"
+                    "紋理更新越界"
                 );
                 texture.set_partial(position, image, egui::TextureOptions::LINEAR);
             } else if let Some(texture) = self.textures.get_mut(&upload.id) {
                 texture.set(image, egui::TextureOptions::LINEAR);
             } else {
-                ensure!(self.textures.len() < 64, "插件纹理数量超限");
+                ensure!(self.textures.len() < 64, "外掛程式紋理數量超限");
                 self.textures.insert(
                     upload.id,
                     ctx.load_texture(
@@ -223,7 +223,7 @@ impl AnalysisController {
                 .map(|t| t.size()[0] * t.size()[1])
                 .sum::<usize>()
                 <= 4 * 1024 * 1024,
-            "插件纹理内存超限"
+            "外掛程式紋理記憶體超限"
         );
         Ok(())
     }

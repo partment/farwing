@@ -61,7 +61,7 @@ pub(crate) fn bind(
                     &channel,
                     id,
                     Message::Error {
-                        message: "远端未允许文件与诊断包访问".into(),
+                        message: "遠端未允許檔案與診斷檔存取".into(),
                     },
                 )
                 .await;
@@ -72,8 +72,8 @@ pub(crate) fn bind(
                 tokio::pin!(work);
                 loop {
                     tokio::select! {
-                        _=cancel.cancelled()=>break Err(anyhow::anyhow!("诊断连接已关闭")),
-                        _=policy_tick.tick()=>if !allowed(&lease,&connected) {break Err(anyhow::anyhow!("诊断访问权限已撤销或连接已中断"))},
+                        _=cancel.cancelled()=>break Err(anyhow::anyhow!("診斷連線已關閉")),
+                        _=policy_tick.tick()=>if !allowed(&lease,&connected) {break Err(anyhow::anyhow!("診斷存取權限已撤銷或連線已中斷"))},
                         result=&mut work=>break result,
                     }
                 }
@@ -99,8 +99,8 @@ fn allowed(lease: &Lease, connected: &AtomicBool) -> bool {
     lease.file_access() && connected.load(Ordering::Acquire)
 }
 fn check(lease: &Lease, connected: &AtomicBool, cancel: &CancellationToken) -> Result<()> {
-    ensure!(!cancel.is_cancelled(), "诊断连接已关闭");
-    ensure!(allowed(lease, connected), "诊断访问权限已撤销或连接已中断");
+    ensure!(!cancel.is_cancelled(), "診斷連線已關閉");
+    ensure!(allowed(lease, connected), "診斷存取權限已撤銷或連線已中斷");
     Ok(())
 }
 async fn transfer(
@@ -119,17 +119,17 @@ async fn transfer(
         match task.receiver.try_recv() {
             Ok(result) => break result.map_err(anyhow::Error::msg)?,
             Err(std::sync::mpsc::TryRecvError::Disconnected) => {
-                anyhow::bail!("远端诊断导出任务已中断")
+                anyhow::bail!("遠端診斷匯出工作已中斷")
             }
             Err(_) => {}
         }
         tokio::select! {
-            _=cancel.cancelled()=>anyhow::bail!("诊断连接已关闭"),
+            _=cancel.cancelled()=>anyhow::bail!("診斷連線已關閉"),
             _=tick.tick()=>send(channel,id,Message::Progress(task.progress())).await?,
             packet=rx.recv()=>match packet {
-                Some(Packet::Control(other,Message::Cancel)) if other==id=>anyhow::bail!("已取消获取远端诊断包"),
-                Some(_)=>anyhow::bail!("诊断请求顺序错误"),
-                None=>anyhow::bail!("诊断通道已关闭"),
+                Some(Packet::Control(other,Message::Cancel)) if other==id=>anyhow::bail!("已取消取得遠端診斷檔"),
+                Some(_)=>anyhow::bail!("診斷請求順序錯誤"),
+                None=>anyhow::bail!("診斷通道已關閉"),
             }
         }
     };
@@ -138,7 +138,7 @@ async fn transfer(
     check(lease, connected, cancel)?;
     let mut file = tokio::fs::File::open(&exported.path).await?;
     let size = file.metadata().await?.len();
-    ensure!(size > 0 && size <= bundle::ARCHIVE_LIMIT, "诊断包大小无效");
+    ensure!(size > 0 && size <= bundle::ARCHIVE_LIMIT, "診斷檔大小無效");
     let mut digest = Sha256::new();
     let mut buffer = vec![0; CHUNK];
     loop {
@@ -170,7 +170,7 @@ async fn transfer(
         let ack = loop {
             check(lease, connected, cancel)?;
             tokio::select! {
-                _=tokio::time::sleep_until(deadline)=>anyhow::bail!("诊断传输确认超时"),
+                _=tokio::time::sleep_until(deadline)=>anyhow::bail!("診斷傳輸確認逾時"),
                 p=next(rx,cancel)=>break p?,
                 _=tokio::time::sleep(std::time::Duration::from_millis(200))=>{},
             }
@@ -179,9 +179,9 @@ async fn transfer(
             Packet::Control(other, Message::Ack { offset: got })
                 if other == id && got == offset => {}
             Packet::Control(other, Message::Cancel) if other == id => {
-                anyhow::bail!("已取消获取远端诊断包")
+                anyhow::bail!("已取消取得遠端診斷檔")
             }
-            _ => anyhow::bail!("诊断传输确认无效"),
+            _ => anyhow::bail!("診斷傳輸確認無效"),
         }
         check(lease, connected, cancel)?;
         if offset == size {
@@ -191,7 +191,7 @@ async fn transfer(
         let count = file.read(&mut buffer).await?;
         ensure!(
             count > 0 && offset + count as u64 <= size,
-            "诊断包读取长度不一致"
+            "診斷檔讀取長度不一致"
         );
         send_data(channel, id, offset, &buffer[..count]).await?;
         offset += count as u64;

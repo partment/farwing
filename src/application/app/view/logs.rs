@@ -25,7 +25,7 @@ fn level_picker(ui: &mut egui::Ui, id: &str, level: &mut Level) {
 impl DeviceCenterApp {
     pub(super) fn logs_page(&mut self, ui: &mut egui::Ui) {
         let Some(snapshot) = logging::snapshot() else {
-            ui.label("日志系统尚未初始化");
+            ui.label("記錄系統尚未初始化");
             return;
         };
         ui.ctx().request_repaint_after(Duration::from_secs(1));
@@ -38,13 +38,13 @@ impl DeviceCenterApp {
         }
         ui.horizontal(|ui| {
             ui.label(
-                RichText::new("日志设置")
+                RichText::new("記錄設定")
                     .size(crate::ui::theme::TITLE)
                     .strong(),
             );
             ui.with_layout(egui::Layout::right_to_left(Align::Center), |ui| {
                 if ui
-                    .button("打开日志文件夹")
+                    .button("開啟記錄檔夾")
                     .on_hover_text(snapshot.directory.display().to_string())
                     .clicked()
                     && let Err(e) = logging::open_directory()
@@ -58,23 +58,23 @@ impl DeviceCenterApp {
         ui.add_space(8.0);
         let state = &mut self.center_ui.logs;
         ui.horizontal(|ui| {
-            if ui.add(primary("保存")).clicked() {
+            if ui.add(primary("儲存")).clicked() {
                 match logging::apply(state.draft.as_ref().unwrap().clone()) {
                     Ok(()) => {
                         let saved = logging::snapshot().unwrap().settings;
                         state.baseline = Some(saved.clone());
                         state.draft = Some(saved);
-                        state.message = Some((true, "已保存".into()));
+                        state.message = Some((true, "已儲存".into()));
                     }
-                    Err(e) => state.message = Some((false, format!("保存失败：{e:#}"))),
+                    Err(e) => state.message = Some((false, format!("儲存失敗：{e:#}"))),
                 }
             }
-            if ui.button("恢复默认").clicked() {
+            if ui.button("恢復預設").clicked() {
                 state.draft = Some(Settings::default());
                 state.message = None;
             }
             if ui
-                .add_enabled(state.draft != state.baseline, egui::Button::new("撤销修改"))
+                .add_enabled(state.draft != state.baseline, egui::Button::new("撤銷修改"))
                 .clicked()
             {
                 state.draft = Some(snapshot.settings.clone());
@@ -82,14 +82,14 @@ impl DeviceCenterApp {
                 state.message = None;
             }
             if state.draft != state.baseline {
-                ui.label(RichText::new("未保存").small().color(AMBER));
+                ui.label(RichText::new("未儲存").small().color(AMBER));
             }
         });
         if let Some((ok, message)) = state.message.take() {
             crate::ui::controls::notice(
                 ui.ctx(),
                 "log-settings-result",
-                "日志设置",
+                "記錄設定",
                 if ok {
                     crate::ui::controls::DialogIcon::Ready
                 } else {
@@ -101,32 +101,32 @@ impl DeviceCenterApp {
         crate::ui::controls::observe_notice(
             ui.ctx(),
             "log-settings-error",
-            "日志设置",
+            "記錄設定",
             crate::ui::controls::DialogIcon::Error,
             snapshot.error.as_deref(),
         );
         if let Some(filter) = &snapshot.override_filter {
-            ui.label(RichText::new("命令行级别生效中").color(AMBER))
+            ui.label(RichText::new("指令列等級生效中").color(AMBER))
                 .on_hover_text(filter);
         }
         if snapshot.dropped != 0 {
-            ui.label(RichText::new(format!("日志丢弃：{} 条", snapshot.dropped)).color(AMBER));
+            ui.label(RichText::new(format!("記錄捨棄：{} 條", snapshot.dropped)).color(AMBER));
         }
         ui.add_space(8.0);
         ui.separator();
         crate::ui::controls::page_scroll("log-settings-scroll").show(ui, |ui| {
             let draft = state.draft.as_mut().unwrap();
             ui.horizontal(|ui| {
-                ui.label("客户端默认");
+                ui.label("用戶端預設");
                 level_picker(ui, "application-level", &mut draft.application);
                 ui.add_space(12.0);
-                ui.label("第三方默认");
+                ui.label("第三方預設");
                 level_picker(ui, "dependency-level", &mut draft.dependencies);
             });
             ui.add_space(12.0);
             ui.add(
                 singleline_input(&mut state.search)
-                    .hint_text("搜索模块")
+                    .hint_text("搜尋模組")
                     .desired_width(ui.available_width()),
             );
             let search = state.search.trim().to_lowercase();
@@ -134,9 +134,9 @@ impl DeviceCenterApp {
                 ui.add_space(12.0);
                 ui.label(
                     RichText::new(if external {
-                        "第三方组件"
+                        "第三方元件"
                     } else {
-                        "客户端模块"
+                        "用戶端模組"
                     })
                     .strong(),
                 );
@@ -179,9 +179,9 @@ impl DeviceCenterApp {
                             egui::ComboBox::from_id_salt("level")
                                 .width(148.0)
                                 .height(320.0)
-                                .selected_text(value.map_or("继承上级", Level::label))
+                                .selected_text(value.map_or("繼承上級", Level::label))
                                 .show_ui(ui, |ui| {
-                                    ui.selectable_value(&mut value, None, "继承上级");
+                                    ui.selectable_value(&mut value, None, "繼承上級");
                                     for level in Level::ALL {
                                         ui.selectable_value(&mut value, Some(level), level.label());
                                     }

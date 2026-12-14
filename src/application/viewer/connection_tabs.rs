@@ -81,7 +81,7 @@ impl ConnectionTabs {
             key,
             alias,
             state: ConnectionTabState::Connecting {
-                detail: "正在连接".to_owned(),
+                detail: "正在連線".to_owned(),
             },
         });
         true
@@ -297,7 +297,7 @@ impl ConnectionTabs {
                                 crate::ui::controls::notice(
                                     ui.ctx(),
                                     format!("viewer-connection-tab-error-{}", tab.key),
-                                    &format!("{} 连接失败", tab.alias),
+                                    &format!("{} 連線失敗", tab.alias),
                                     crate::ui::controls::DialogIcon::Error,
                                     error,
                                 );
@@ -309,7 +309,7 @@ impl ConnectionTabs {
                         }
                         response.on_hover_text(match &tab.state {
                             ConnectionTabState::Connecting { detail } => detail.as_str(),
-                            ConnectionTabState::Ready => "切换到此设备会话",
+                            ConnectionTabState::Ready => "切換到這台裝置工作階段",
                             ConnectionTabState::Failed { detail } => detail.as_str(),
                         });
                     }
@@ -437,13 +437,13 @@ mod tests {
     #[test]
     fn single_tab_is_not_detachable_until_second_ready_tab_exists() {
         let tabs = ConnectionTabs::default();
-        tabs.add("viewer:a", "设备 A");
+        tabs.add("viewer:a", "裝置 A");
         tabs.set_ready("viewer:a");
         let single = tabs.snapshot();
         assert_eq!(single.len(), 1);
         assert!(!(single.len() > 1 && matches!(single[0].state, ConnectionTabState::Ready)));
 
-        tabs.add("viewer:b", "设备 B");
+        tabs.add("viewer:b", "裝置 B");
         let two_connecting = tabs.snapshot();
         assert!(
             two_connecting.len() > 1

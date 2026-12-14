@@ -286,7 +286,7 @@ impl DeviceSync {
         if self.list_requested && self.list_read.is_none() {
             self.list_requested = false;
             let client = Arc::clone(client);
-            let _ = events.send(GuiEvent::Working("正在同步设备状态".into()));
+            let _ = events.send(GuiEvent::Working("正在同步裝置狀態".into()));
             self.list_read = Some(Read {
                 task: tokio::spawn(async move { client.list_devices().await }),
                 changes: HashMap::new(),

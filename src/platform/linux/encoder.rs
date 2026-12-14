@@ -23,7 +23,7 @@ pub(crate) fn probe(
     let mut frame = None;
     for _ in 0..FIRST_PICTURE_TRIES {
         if !is_active() {
-            bail!("被控准备已取消");
+            bail!("被控準備已取消");
         }
         if let Some(captured) = desktop.next(50, 1, false, false, (1280, 720))? {
             frame = Some(captured);
@@ -32,8 +32,8 @@ pub(crate) fn probe(
     }
     let frame = match (frame, desktop.waiting()) {
         (Some(frame), _) => frame,
-        (None, Some(stage)) => bail!("尚未取得所选桌面画面：{stage}"),
-        (None, None) => bail!("尚未取得所选桌面画面"),
+        (None, Some(stage)) => bail!("尚未取得所選桌面畫面：{stage}"),
+        (None, None) => bail!("尚未取得所選桌面畫面"),
     };
     let mut candidates = Vec::new();
     if crate::media::encoding::nvenc::Api::load().is_ok() {
@@ -73,7 +73,7 @@ pub(crate) fn probe(
     let mut result = Vec::new();
     for (backend, format) in candidates {
         if !is_active() {
-            bail!("被控准备已取消");
+            bail!("被控準備已取消");
         }
         let probe = (|| -> Result<Capability> {
             let size = (frame.width, frame.height);
@@ -97,13 +97,13 @@ pub(crate) fn probe(
                     break;
                 }
             }
-            let output = output.context("编码器未输出可验证的序列头")?;
+            let output = output.context("編碼器未輸出可驗證的序列頭")?;
             ensure!(
                 output.chroma_format_idc == format.chroma
                     && output.bit_depth_luma == format.depth
                     && output.bit_depth_chroma == format.depth
                     && (output.visible_width, output.visible_height) == size,
-                "编码器实际码流与请求格式不一致"
+                "編碼器實際位元流與請求格式不一致"
             );
             Ok(Capability {
                 adapter: desktop.screen.adapter,
@@ -122,7 +122,7 @@ pub(crate) fn probe(
             }
         }
     }
-    ensure!(!result.is_empty(), "所选桌面没有可用的视频编码器");
+    ensure!(!result.is_empty(), "所選桌面沒有可用的視訊編碼器");
     // 未经实证的档位：只看驱动有没有对应的 profile/entrypoint，不做真实编码。
     // 真有问题时 `capture_worker` 里那套 `failed` + 候选回退会把它换掉（代价是
     // 一次会话启动失败）。AV1 故意不在列：它在探测里从来没通过过（`编码器实际码流
@@ -193,7 +193,7 @@ impl Encoder {
         color: Color,
     ) -> Result<Self> {
         // The capture backends deliver 8-bit SDR BGRA only.
-        ensure!(!color.is_hdr(), "Linux 版暂不支持 HDR 采集");
+        ensure!(!color.is_hdr(), "Linux 版暫時不支援 HDR 擷取");
         match backend {
             Backend::Amd | Backend::Intel => Ok(Self::Libavcodec {
                 backend,
@@ -203,14 +203,14 @@ impl Encoder {
             Backend::Nvidia => {
                 ensure!(
                     super::nvenc::Encoder::accepts(format),
-                    "NVENC 的 CUDA 输入不支持该格式"
+                    "NVENC 的 CUDA 輸入不支援該格式"
                 );
                 let context = cuda::display_context()?;
                 Ok(Self::Nvidia(super::nvenc::Encoder::new(
                     &context, size, format, rate,
                 )?))
             }
-            Backend::Software => bail!("软件编码请走 software_format"),
+            Backend::Software => bail!("軟體編碼請走 software_format"),
         }
     }
     /// 这个后端能不能直接吃采集留在显存里的帧（零拷贝）。只有 VA-API（走
@@ -236,17 +236,17 @@ impl Encoder {
         let Some(buffer) = image.dmabuf() else {
             return Self::hardware_format(backend, device, size, format, rate, color);
         };
-        ensure!(!color.is_hdr(), "Linux 版暂不支持 HDR 采集");
+        ensure!(!color.is_hdr(), "Linux 版暫時不支援 HDR 擷取");
         ensure!(
             matches!(backend, Backend::Amd | Backend::Intel),
-            "这个编码后端吃不了显存帧"
+            "這個編碼後端吃不了顯示記憶體影格"
         );
         let transform = match image {
             Image::DmaBuf { transform, .. } => *transform,
             _ => unreachable!(),
         };
         let rotation = super::capture::rotation_of(transform)
-            .context("这块屏的旋转没法在 GPU 上还原")?;
+            .context("這個螢幕的旋轉沒法在 GPU 上還原")?;
         let node = super::capture::dmabuf::card_path()?;
         let scaler = super::ffmpeg::drm::Scaler::new(
             &node,
@@ -299,9 +299,9 @@ impl Encoder {
             Self::Nvidia(_) => "NVENC",
             Self::Libavcodec {
                 scaler: Some(_), ..
-            } => "VA-API · libavcodec · 零拷贝",
+            } => "VA-API · libavcodec · 零複製",
             Self::Libavcodec { .. } => "VA-API · libavcodec",
-            Self::Software(_) => "软件编码",
+            Self::Software(_) => "軟體編碼",
         }
     }
     pub(crate) fn implementation(&self) -> i32 {
@@ -352,7 +352,7 @@ impl Encoder {
         }
         ensure!(
             !cancel.load(std::sync::atomic::Ordering::Acquire),
-            "编码已取消"
+            "編碼已取消"
         );
         match self {
             Self::Nvidia(encoder) => encoder.encode(image, timestamp, keyframe),
@@ -366,7 +366,7 @@ impl Encoder {
                 let buffer = match image {
                     Image::DmaBuf { buffer, .. } => buffer,
                     // 滤镜图是按显存帧建起来的，别的帧到这里就是调用方搞错了。
-                    _ => bail!("零拷贝编码器只吃显存帧"),
+                    _ => bail!("零複製編碼器只吃顯示記憶體影格"),
                 };
                 let scaled = scaler.scale(
                     &super::ffmpeg::drm::Frame {
@@ -427,7 +427,7 @@ mod tests {
             width: size.0,
             height: size.1,
         };
-        let backend = super::super::vaapi::hardware_backend().expect("没有 VA-API 后端");
+        let backend = super::super::vaapi::hardware_backend().expect("沒有 VA-API 後端");
         // 用环境变量挑编码器与轮数，方便现场二分：PROBE_CODECS=h264|hevc|av1，逗号分隔。
         let codecs: Vec<Codec> = std::env::var("PROBE_CODECS")
             .unwrap_or_else(|_| "h264,hevc,av1".into())
@@ -443,7 +443,7 @@ mod tests {
             .ok()
             .and_then(|value| value.parse().ok())
             .unwrap_or(60);
-        eprintln!("尺寸 {size:?} 编码器 {codecs:?} 轮数 {rounds}");
+        eprintln!("尺寸 {size:?} 編碼器 {codecs:?} 輪數 {rounds}");
         for round in 0..rounds {
             for codec in codecs.iter().copied() {
                 let format = Format {
@@ -453,11 +453,11 @@ mod tests {
                 };
                 let mut encoder =
                     super::Encoder::hardware_format(backend, &Device, size, format, rate, Color::Sdr)
-                        .expect("建编码器失败");
+                        .expect("建編碼器失敗");
                 // 与 probe 相同：拿到序列头就不再编，此时最后一帧还留在硬件里。
-                eprintln!("round={round} {codec:?} 开始");
+                eprintln!("round={round} {codec:?} 開始");
                 'probe: for index in 0..20 {
-                    let packets = encoder.encode(&image, index * 333_333, true).expect("编码失败");
+                    let packets = encoder.encode(&image, index * 333_333, true).expect("編碼失敗");
                     if packets.iter().any(|encoded| {
                         crate::media::video_format::parse_stream_format(codec.media(), &encoded.data)
                             .is_some()
@@ -501,7 +501,7 @@ mod tests {
             width: size.0,
             height: size.1,
         };
-        let backend = super::super::vaapi::hardware_backend().expect("没有 VA-API 后端");
+        let backend = super::super::vaapi::hardware_backend().expect("沒有 VA-API 後端");
         for codec in [Codec::H264, Codec::H265, Codec::Av1] {
             let format = Format {
                 codec,
@@ -518,8 +518,8 @@ mod tests {
                 }
             }
             let signature = crate::media::video_format::parse_stream_format(codec.media(), &bytes);
-            println!("{codec:?}: {} 字节，序列头 {signature:?}", bytes.len());
-            assert!(signature.is_some(), "{codec:?} 没有可解析的序列头");
+            println!("{codec:?}: {} 位元組，序列頭 {signature:?}", bytes.len());
+            assert!(signature.is_some(), "{codec:?} 沒有可解析的序列頭");
             std::fs::write(format!("/tmp/vaapi-{codec:?}.bin"), &bytes).unwrap();
         }
     }
@@ -554,7 +554,7 @@ mod throughput_tests {
             assert_eq!(
                 fit_size(size.0, size.1, size),
                 size,
-                "{width}x{height} 会被再缩一次"
+                "{width}x{height} 會被再縮一次"
             );
         }
         // 这块 5120x2160 的屏在最高画质下缩到 3840x1620。

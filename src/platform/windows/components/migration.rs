@@ -42,13 +42,13 @@ fn load() -> Result<Option<Record>> {
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
         Err(e) => return Err(e.into()),
     };
-    ensure!(file.metadata()?.len() < 65536, "迁移记录过大");
+    ensure!(file.metadata()?.len() < 65536, "遷移記錄過大");
     let record: Record = serde_json::from_reader(file)?;
     ensure!(
         record.schema == 1
             && record.target.len() == 64
             && record.target.bytes().all(|c| c.is_ascii_hexdigit()),
-        "迁移记录格式无效"
+        "遷移記錄格式無效"
     );
     Ok(Some(record))
 }
@@ -91,7 +91,7 @@ pub(crate) fn begin() -> Result<()> {
     save(&Record {
         schema: 1,
         target: process::image_hash(&application::directory()?.join("OpenUUYC.exe"))?,
-        owner: vault::owner()?.context("安装所有者缺失")?,
+        owner: vault::owner()?.context("安裝所有者遺失")?,
         user_ready: false,
         report: Report::default(),
     })
@@ -99,7 +99,7 @@ pub(crate) fn begin() -> Result<()> {
 pub(crate) fn legacy_directory() -> Result<PathBuf> {
     Ok(application::directory()?
         .parent()
-        .context("安装目录无效")?
+        .context("安裝資料夾無效")?
         .join("OpenUUYCInputService"))
 }
 pub(crate) fn active_directory(current: &Path) -> Result<PathBuf> {
@@ -136,7 +136,7 @@ pub(crate) fn legacy_service_command(command: &str) -> Result<bool> {
     }
     ensure!(
         matches_record(&old.join("owner.txt"))?,
-        "既有组件归属不匹配"
+        "既有元件歸屬不相符"
     );
     Ok(true)
 }
@@ -147,15 +147,15 @@ pub(crate) fn registered_client(candidate: &Path) -> Result<bool> {
     application::verify_directory(&directory)?;
     let path = directory.join("images.json");
     files::reject_reparse(&path)?;
-    ensure!(std::fs::metadata(&path)?.len() < 4096, "旧程序身份记录过大");
+    ensure!(std::fs::metadata(&path)?.len() < 4096, "舊程式身分記錄過大");
     let value: serde_json::Value = serde_json::from_slice(&std::fs::read(path)?)?;
     let expected = value
         .get("client")
         .and_then(|v| v.as_str())
-        .context("旧主程序身份缺失")?;
+        .context("舊主程式身分遺失")?;
     ensure!(
         expected.len() == 64 && expected.bytes().all(|v| v.is_ascii_hexdigit()),
-        "旧主程序身份无效"
+        "舊主程式身分無效"
     );
     Ok(process::image_hash(candidate)? == expected)
 }
@@ -173,7 +173,7 @@ fn matches_record(file: &Path) -> Result<bool> {
     if !file.is_file() {
         return Ok(false);
     }
-    ensure!(std::fs::metadata(file)?.len() < 1024, "安装归属记录无效");
+    ensure!(std::fs::metadata(file)?.len() < 1024, "安裝歸屬記錄無效");
     Ok(std::fs::read_to_string(file)? == application::RECEIPT)
 }
 fn pin_directory(dir: &Path) -> Result<std::fs::File> {
@@ -184,7 +184,7 @@ fn pin_directory(dir: &Path) -> Result<std::fs::File> {
         .open(dir)?;
     ensure!(
         file.metadata()?.is_dir() && file.metadata()?.file_attributes() & 0x400 == 0,
-        "旧目录不可为重解析点"
+        "舊資料夾不可為重解析點"
     );
     Ok(file)
 }
@@ -220,18 +220,18 @@ fn inventory(dir: &Path) -> Result<Vec<std::fs::DirEntry>> {
     let items = std::fs::read_dir(dir)?
         .take(LIMIT + 1)
         .collect::<std::io::Result<Vec<_>>>()?;
-    ensure!(items.len() <= LIMIT, "旧安装目录条目过多，已保留");
+    ensure!(items.len() <= LIMIT, "舊安裝資料夾項目過多，已保留");
     Ok(items)
 }
 fn clean(current: &Path, legacy: &Path, owner: &str) -> Result<Report> {
     let mut report = Report::default();
     let _current = pin_directory(current)?;
     match live_display(&current.join("display-agent.json")) {
-        Ok(Some(_)) => report.pending.push("旧显示维护进程仍在运行".into()),
+        Ok(Some(_)) => report.pending.push("舊顯示維護處理程序仍在執行".into()),
         Ok(None) => {
             remove_file(&current.join("display-agent.json"), &mut report);
         }
-        Err(error) => report.preserved.push(format!("旧显示维护记录：{error:#}")),
+        Err(error) => report.preserved.push(format!("舊顯示維護記錄：{error:#}")),
     }
     remove_file(&current.join("OpenUUYCHost.exe"), &mut report);
     for item in inventory(current)? {
@@ -245,14 +245,14 @@ fn clean(current: &Path, legacy: &Path, owner: &str) -> Result<Report> {
             if !matches_record(&legacy.join("owner.txt"))? {
                 report
                     .preserved
-                    .push(format!("{}：无法确认归属", legacy.display()));
+                    .push(format!("{}：無法確認歸屬", legacy.display()));
             } else {
                 let old_suite = legacy.join("suite.json");
                 let same_owner = if old_suite.exists() {
                     files::reject_reparse(&old_suite)?;
                     ensure!(
                         std::fs::metadata(&old_suite)?.len() < 4096,
-                        "旧安装记录过大"
+                        "舊安裝記錄過大"
                     );
                     serde_json::from_slice::<serde_json::Value>(&std::fs::read(&old_suite)?)?
                         .get("owner")
@@ -264,9 +264,9 @@ fn clean(current: &Path, legacy: &Path, owner: &str) -> Result<Report> {
                 if !same_owner {
                     report
                         .preserved
-                        .push(format!("{}：属于另一Windows用户", legacy.display()));
+                        .push(format!("{}：屬於另一Windows使用者", legacy.display()));
                 } else if live_display(&legacy.join("display-agent.json"))?.is_some() {
-                    report.pending.push("旧目录的显示维护进程仍在运行".into());
+                    report.pending.push("舊資料夾的顯示維護處理程序仍在執行".into());
                 } else {
                     let executable_removed =
                         remove_file(&legacy.join("OpenUUYCHost.exe"), &mut report)
@@ -285,7 +285,7 @@ fn clean(current: &Path, legacy: &Path, owner: &str) -> Result<Report> {
                             files::reject_reparse(&policy)?;
                             ensure!(
                                 std::fs::metadata(&policy)?.len() < 65536,
-                                "旧策略恢复记录过大"
+                                "舊策略恢復記錄過大"
                             );
                             if std::fs::read(current.join("sas-policy.json"))
                                 .ok()
@@ -295,7 +295,7 @@ fn clean(current: &Path, legacy: &Path, owner: &str) -> Result<Report> {
                                 remove_file(&policy, &mut report);
                             } else {
                                 report.preserved.push(format!(
-                                    "{}：保留未合并的策略恢复记录",
+                                    "{}：保留未合併的策略恢復記錄",
                                     policy.display()
                                 ));
                             }
@@ -351,14 +351,14 @@ pub(crate) fn finish_machine(target: &str) -> Result<Report> {
     ensure!(
         dunce::canonicalize(std::env::current_exe()?)?
             == dunce::canonicalize(current.join("OpenUUYC.exe"))?,
-        "仅当前安装服务可以清理旧安装"
+        "僅目前安裝服務可以清理舊安裝"
     );
-    let mut record = load()?.context("迁移记录缺失")?;
+    let mut record = load()?.context("遷移記錄遺失")?;
     ensure!(
         record.target == target
             && process::image_hash(&current.join("OpenUUYC.exe"))? == target
             && vault::owner()?.as_deref() == Some(record.owner.as_str()),
-        "迁移目标已改变"
+        "遷移目標已改變"
     );
     if record.report.complete {
         return Ok(record.report);
@@ -393,7 +393,7 @@ pub(crate) fn finish_user() -> Result<bool> {
     let result = unsafe { WaitForSingleObject(mutex.0, 0) };
     ensure!(
         result == WAIT_OBJECT_0 || result == WAIT_ABANDONED,
-        "安装入口迁移正在进行"
+        "安裝入口遷移正在進行"
     );
     let _serial = UserSerial(mutex);
     let Some(record) = load()? else {
@@ -404,11 +404,11 @@ pub(crate) fn finish_user() -> Result<bool> {
     }
     ensure!(
         vault::sid(std::process::id())? == record.owner,
-        "迁移用户不匹配"
+        "遷移使用者不相符"
     );
     ensure!(
         process::image_hash(&std::env::current_exe()?)? == record.target,
-        "请由新版本完成安装迁移"
+        "請由新版本完成安裝遷移"
     );
     if !record.user_ready {
         host_service::startup::configure_installation(false)?;
@@ -421,7 +421,7 @@ pub(crate) fn finish_user() -> Result<bool> {
     .checked()?
     {
         host_service::resident::Reply::Migration(report) => Ok(report.complete),
-        _ => anyhow::bail!("迁移服务未返回清理结果"),
+        _ => anyhow::bail!("遷移服務未返回清理結果"),
     }
 }
 pub(crate) struct UserRecovery {
@@ -481,7 +481,7 @@ fn live_display(path: &Path) -> Result<Option<DisplayIdentity>> {
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
         Err(e) => return Err(e.into()),
     };
-    ensure!(bytes.len() < 1024, "显示维护记录过大");
+    ensure!(bytes.len() < 1024, "顯示維護記錄過大");
     let value: DisplayIdentity = serde_json::from_slice(&bytes)?;
     Ok(crate::platform::display::recovery::owner_alive(value.pid, value.birth)?.then_some(value))
 }

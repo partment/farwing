@@ -55,7 +55,7 @@ impl PolicyFailure {
     fn not_allowed() -> Self {
         Self {
             code: errors::NOT_ALLOWED,
-            detail: "本次会话不允许麦克风输入".into(),
+            detail: "這次工作階段不允許麥克風輸入".into(),
         }
     }
     fn bridge(error: anyhow::Error) -> anyhow::Error {
@@ -132,7 +132,7 @@ impl Session {
         let worker = std::thread::Builder::new()
             .name("host-microphone".into())
             .spawn(move || run(worker_shared, rx))
-            .context("无法创建虚拟麦克风线程")?;
+            .context("無法建立虛擬麥克風執行緒")?;
         Ok(Self {
             receiver: Receiver { shared, commands },
             worker: Some(worker),
@@ -174,11 +174,11 @@ impl Receiver {
                 intent,
                 done,
             })
-            .map_err(|_| anyhow::anyhow!("麦克风设置繁忙"))?;
+            .map_err(|_| anyhow::anyhow!("麥克風設定繁忙"))?;
         tokio::time::timeout(Duration::from_secs(3), result)
             .await
-            .context("麦克风设置超时")?
-            .context("麦克风执行线程已结束")?
+            .context("麥克風設定逾時")?
+            .context("麥克風執行緒已結束")?
     }
     pub fn status(&self) -> tokio::sync::watch::Receiver<Status> {
         self.shared.status.subscribe()
@@ -420,7 +420,7 @@ fn run(shared: Arc<Shared>, commands: mpsc::Receiver<Command>) {
                 if command.done.is_closed()
                     || command.intent != shared.intent.load(Ordering::Acquire)
                 {
-                    anyhow::bail!("麦克风请求已撤销");
+                    anyhow::bail!("麥克風請求已撤銷");
                 }
                 shared.enabled.store(true, Ordering::Release);
                 shared.retained.store(true, Ordering::Release);

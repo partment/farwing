@@ -40,13 +40,13 @@ pub(crate) fn image_in(directory: &Path) -> Result<PathBuf> {
 pub(crate) fn verify_directory(directory: &Path) -> Result<()> {
     ensure!(
         super::migration::known_directory(directory)?,
-        "安装目录无效"
+        "安裝資料夾無效"
     );
-    reject_reparse(directory.parent().context("安装目录无效")?)?;
+    reject_reparse(directory.parent().context("安裝資料夾無效")?)?;
     reject_reparse(directory)?;
     ensure!(
         std::fs::read_to_string(directory.join("owner.txt"))? == RECEIPT,
-        "安装目录归属不匹配"
+        "安裝資料夾歸屬不相符"
     );
     Ok(())
 }
@@ -71,12 +71,12 @@ impl Deployment {
         let directory = directory()?;
         let old = active_directory()?;
         let created = !directory.join("owner.txt").exists();
-        reject_reparse(directory.parent().context("安装目录无效")?)?;
+        reject_reparse(directory.parent().context("安裝資料夾無效")?)?;
         reject_reparse(&directory)?;
         if created {
             ensure!(
                 !directory.exists() || std::fs::read_dir(&directory)?.next().is_none(),
-                "安装目录已有未登记文件"
+                "安裝資料夾已有未登記檔案"
             );
         } else {
             verify_directory(&directory)?;
@@ -99,7 +99,7 @@ impl Deployment {
                 let source = old.join(name);
                 if old != transaction.directory && source.exists() {
                     reject_reparse(&source)?;
-                    ensure!(std::fs::metadata(&source)?.len() < 4096, "安装记录无效");
+                    ensure!(std::fs::metadata(&source)?.len() < 4096, "安裝記錄無效");
                     std::fs::copy(source, transaction.directory.join(name))?;
                 }
             }
@@ -118,7 +118,7 @@ impl Deployment {
             )?
         {
             let _ = std::fs::remove_file(&staged);
-            anyhow::bail!("复制后的程序校验失败");
+            anyhow::bail!("複製後的程式驗證失敗");
         }
         if image.exists() {
             let backup = transaction
@@ -188,7 +188,7 @@ pub(crate) fn needs_handoff() -> Result<bool> {
     if !image.is_file() {
         return Ok(false);
     }
-    verify_directory(image.parent().context("安装路径无效")?)?;
+    verify_directory(image.parent().context("安裝路徑無效")?)?;
     Ok(std::fs::canonicalize(std::env::current_exe()?)? != std::fs::canonicalize(image)?)
 }
 pub(crate) fn installed_version() -> Result<String> {
@@ -199,7 +199,7 @@ pub(crate) fn installed_version() -> Result<String> {
         time::{Duration, Instant},
     };
     let image = image()?;
-    verify_directory(image.parent().context("安装路径无效")?)?;
+    verify_directory(image.parent().context("安裝路徑無效")?)?;
     // --version exits in clap, before logging, account initialization or GUI.
     let mut child = std::process::Command::new(image)
         .arg("--version")
@@ -215,25 +215,25 @@ pub(crate) fn installed_version() -> Result<String> {
         if started.elapsed() >= Duration::from_secs(3) {
             let _ = child.kill();
             let _ = child.wait();
-            anyhow::bail!("读取已安装版本超时");
+            anyhow::bail!("讀取已安裝版本逾時");
         }
         std::thread::sleep(Duration::from_millis(10));
     };
-    ensure!(status.success(), "读取已安装版本失败");
+    ensure!(status.success(), "讀取已安裝版本失敗");
     let mut output = String::new();
     child
         .stdout
         .take()
-        .context("版本输出缺失")?
+        .context("版本輸出遺失")?
         .take(256)
         .read_to_string(&mut output)?;
     let version = output
         .trim()
         .strip_prefix("OpenUUYC ")
-        .context("已安装版本信息无效")?;
+        .context("已安裝版本資訊無效")?;
     ensure!(
         !version.is_empty() && version.len() <= 80 && !version.chars().any(char::is_control),
-        "已安装版本信息无效"
+        "已安裝版本資訊無效"
     );
     Ok(version.to_owned())
 }
@@ -242,14 +242,14 @@ pub(crate) fn start_installed(
 ) -> Result<()> {
     use std::os::windows::process::CommandExt;
     let image = image()?;
-    verify_directory(image.parent().context("安装路径无效")?)?;
-    ensure!(image.is_file(), "安装程序缺失，请修复安装");
+    verify_directory(image.parent().context("安裝路徑無效")?)?;
+    ensure!(image.is_file(), "安裝程式遺失，請修復安裝");
     let child = std::process::Command::new(&image)
         .args(arguments)
         .current_dir(image.parent().unwrap())
         .creation_flags(0x08000000)
         .spawn()
-        .context("启动已安装程序失败")?;
+        .context("啟動已安裝程式失敗")?;
     // Hand off foreground permission while the launching UI is still alive.
     // Only this child receives it; services and unrelated processes do not.
     if let Err(error) =
@@ -271,7 +271,7 @@ pub(crate) fn request_uninstall(removal: super::RemovalOptions) -> Result<bool> 
     if let Some(owner) = vault::owner()? {
         ensure!(
             owner == vault::sid(std::process::id())?,
-            "请由安装此程序的Windows用户卸载"
+            "請由安裝此程式的Windows使用者解除安裝"
         );
         if !removal.remove_data {
             crate::account::auth::restore_portable()?;
@@ -283,7 +283,7 @@ pub(crate) fn request_uninstall(removal: super::RemovalOptions) -> Result<bool> 
     startup::set(false)?;
     integration::shortcuts(false)?;
     crate::platform::windows::notifications::unregister(&notification_image)?;
-    crate::platform::windows::assist_link::disable().context("交回 uuremote:// 协助链接失败")?;
+    crate::platform::windows::assist_link::disable().context("交回 uuremote:// 協助連結失敗")?;
     if removal.remove_data && !reboot {
         data::user()?;
     }
@@ -294,13 +294,13 @@ pub(crate) fn uninstall(removal: super::RemovalOptions) -> Result<bool> {
     let directory = active_directory()?;
     removal.preflight()?;
     crate::platform::windows::virtual_audio::Defaults::recover_defaults()
-        .context("卸载前恢复默认音频设备失败")?;
+        .context("解除安裝前恢復預設音訊裝置失敗")?;
     if !directory.exists() {
         // Allow a failed data-cleanup step to be retried after the application
         // image has already been removed. All component removals remain scoped.
         ensure!(
             !host_service::install::status()?.installed,
-            "服务安装目录缺失，请先修复安装"
+            "服務安裝資料夾遺失，請先修復安裝"
         );
         let mut reboot = removal.remove_optional_drivers()?;
         reboot |= input::install::uninstall()?;
@@ -317,7 +317,7 @@ pub(crate) fn uninstall(removal: super::RemovalOptions) -> Result<bool> {
         reboot |= input::install::uninstall()?;
         reboot | host_service::install::uninstall()?
     };
-    ensure!(!reboot, "组件移除需要重启Windows；重启后可继续卸载程序");
+    ensure!(!reboot, "元件移除需要重新啟動Windows。重新啟動後可繼續解除安裝程式");
     remove_directory(&directory)?;
     let legacy = legacy_directory()?;
     if legacy != directory && legacy.join("owner.txt").is_file() {
@@ -343,7 +343,7 @@ fn remove_directory(directory: &Path) -> Result<()> {
         reject_reparse(&file)?;
         if file.exists() {
             std::fs::remove_file(&file)
-                .with_context(|| format!("无法移除{}，请先退出运行中的程序", file.display()))?;
+                .with_context(|| format!("無法移除{}，請先結束執行中的程式", file.display()))?;
         }
     }
     std::fs::remove_file(directory.join("owner.txt"))?;

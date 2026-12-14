@@ -24,8 +24,8 @@ impl Rpc {
         })
     }
     async fn send(&self, packet: Packet) -> Result<()> {
-        ensure!(packet.data.len() < PAYLOAD_LIMIT, "文件响应过大");
-        tokio::select! {biased;_=self.stop.cancelled()=>anyhow::bail!("文件任务已暂停"),r=tokio::time::timeout(Duration::from_secs(30),self.output.send(packet))=>{r.context("文件发送队列超时")??;Ok(())}}
+        ensure!(packet.data.len() < PAYLOAD_LIMIT, "檔案回應過大");
+        tokio::select! {biased;_=self.stop.cancelled()=>anyhow::bail!("檔案工作已暫停"),r=tokio::time::timeout(Duration::from_secs(30),self.output.send(packet))=>{r.context("檔案傳送佇列逾時")??;Ok(())}}
     }
     async fn res(&self, value: Res) -> Result<()> {
         self.send(response(self.reply_header, value)).await
@@ -36,9 +36,9 @@ impl Rpc {
     async fn next(&mut self) -> Result<Payload> {
         let deadline = tokio::time::Instant::now() + Duration::from_secs(60);
         loop {
-            let message = tokio::select! {biased;_=self.stop.cancelled()=>anyhow::bail!("文件任务已暂停"),v=tokio::time::timeout_at(deadline,self.rx.recv())=>v.context("文件任务等待超时")?.context("文件连接已结束")?};
-            let id = message.payload.task().context("传输消息缺少TaskId")?;
-            ensure!(id.task_id == self.task, "文件任务编号不符");
+            let message = tokio::select! {biased;_=self.stop.cancelled()=>anyhow::bail!("檔案工作已暫停"),v=tokio::time::timeout_at(deadline,self.rx.recv())=>v.context("檔案工作等待逾時")?.context("檔案連線已結束")?};
+            let id = message.payload.task().context("傳輸訊息缺少TaskId")?;
+            ensure!(id.task_id == self.task, "檔案工作編號不符");
             if let Payload::Response(Res::Result(v)) = &message.payload {
                 super::super::success(v.file_error)?;
                 if self.direction == Direction::Send {
@@ -206,7 +206,7 @@ async fn receive(
             } else {
                 ensure!(
                     init_store.load(&v.task_unique_id)?.is_none(),
-                    "任务标识已有记录，请继续原任务或先取消"
+                    "工作識別碼已有記錄，請繼續原工作或先取消"
                 );
                 let root =
                     filesystem::receiving_root(&destination, &v.folder_name, v.file_op_strategy)?;
@@ -267,13 +267,13 @@ async fn receive(
         loop {
             match rpc.next().await? {
                 Payload::Request(Req::FileAsk(v)) => {
-                    ensure!(open.is_none(), "前一个文件尚未完成");
-                    let index = v.id.as_ref().context("文件编号缺失")?.file_index;
-                    ensure!(index > 0 && !completed.contains(&index), "文件序号重复");
+                    ensure!(open.is_none(), "前一個檔案尚未完成");
+                    let index = v.id.as_ref().context("檔案編號遺失")?.file_index;
+                    ensure!(index > 0 && !completed.contains(&index), "檔案序號重複");
                     let info = record
                         .files
                         .get((index - 1) as usize)
-                        .context("文件序号越界")?
+                        .context("檔案序號越界")?
                         .clone();
                     contract::metadata(&info, &v)?;
                     let old = record
@@ -338,7 +338,7 @@ async fn receive(
                     .await?;
                 }
                 Payload::Request(Req::FileBlock(v)) => {
-                    let (index, p) = open.as_mut().context("文件尚未打开")?;
+                    let (index, p) = open.as_mut().context("檔案尚未開啟")?;
                     rpc.check(&v.id, *index)?;
                     // The reliable ordered carrier owns ordering. block_id is
                     // an opaque ACK correlation value, not a required 1-based
@@ -358,7 +358,7 @@ async fn receive(
                     .await?;
                 }
                 Payload::Request(Req::Complete(v)) => {
-                    let index = v.id.as_ref().context("完成消息编号缺失")?.file_index;
+                    let index = v.id.as_ref().context("完成訊息編號遺失")?.file_index;
                     tracing::debug!(
                         task = rpc.task,
                         request = ?rpc.reply_header,
@@ -392,14 +392,14 @@ async fn receive(
                     if index == -1 {
                         ensure!(
                             open.is_none() && completed.len() == record.files.len(),
-                            "文件任务提前结束"
+                            "檔案工作提前結束"
                         );
                         clear = true;
                         terminal_reply = Some((index, 1));
                         return Ok(());
                     }
-                    let (current, p) = open.take().context("未打开的文件不能完成")?;
-                    ensure!(current == index, "完成文件编号不符");
+                    let (current, p) = open.take().context("未開啟的檔案不能完成")?;
+                    ensure!(current == index, "完成檔案編號不符");
                     let item = storage::finish(p, &record.root, &record.key, record.policy).await?;
                     rpc.progress.saved();
                     upsert(&mut record, item);
@@ -407,7 +407,7 @@ async fn receive(
                     completed.insert(index);
                     rpc.result(index, 1).await?;
                 }
-                _ => anyhow::bail!("接收任务状态与消息不匹配"),
+                _ => anyhow::bail!("接收工作狀態與訊息不相符"),
             }
         }
     }
@@ -452,7 +452,7 @@ async fn send(rpc: &mut Rpc, v: FileTransferSendRequest) -> Result<()> {
         "host file send request"
     );
     let scan = tokio::task::spawn_blocking(move || -> Result<_> {
-        ensure!(!path.is_empty(), "下载请求未给出源路径");
+        ensure!(!path.is_empty(), "下載請求未給出源路徑");
         let source = filesystem::local_path(&path)?;
         let (root, folder, mut files) = storage::scan(&source, &stop)?;
         if !v.list_data.is_empty() {
@@ -530,7 +530,7 @@ async fn send(rpc: &mut Rpc, v: FileTransferSendRequest) -> Result<()> {
                 rpc.result(-1, v.error).await?;
                 return Ok(());
             }
-            _ => anyhow::bail!("文件准备响应不符"),
+            _ => anyhow::bail!("檔案準備回應不符"),
         };
         rpc.check_response(&confirm.id, index)?;
         super::super::success(confirm.err)?;
@@ -538,7 +538,7 @@ async fn send(rpc: &mut Rpc, v: FileTransferSendRequest) -> Result<()> {
             rpc.progress.advance(info.size);
             continue;
         }
-        ensure!(confirm.resume_point <= info.size, "续传位置超过文件大小");
+        ensure!(confirm.resume_point <= info.size, "續傳位置超過檔案大小");
         let dir = root.clone();
         let item = info.clone();
         let file = tokio::task::spawn_blocking(move || storage::open_source(&dir, &item)).await??;
@@ -554,8 +554,8 @@ async fn send(rpc: &mut Rpc, v: FileTransferSendRequest) -> Result<()> {
             if position < info.size && pending.len() < window {
                 let len = BLOCK.min((info.size - position) as usize);
                 let mut data = vec![0; len];
-                tokio::select! {biased;_=rpc.stop.cancelled()=>anyhow::bail!("发送已暂停"),r=file.read_exact(&mut data)=>{r?;}}
-                sequence = sequence.checked_add(1).context("文件块编号溢出")?;
+                tokio::select! {biased;_=rpc.stop.cancelled()=>anyhow::bail!("傳送已暫停"),r=file.read_exact(&mut data)=>{r?;}}
+                sequence = sequence.checked_add(1).context("檔案塊編號溢出")?;
                 rpc.req(
                     Req::FileBlock(FileTransferBlock {
                         id: rpc.id(index),
@@ -589,7 +589,7 @@ async fn send(rpc: &mut Rpc, v: FileTransferSendRequest) -> Result<()> {
                     rpc.result(-1, v.error).await?;
                     return Ok(());
                 }
-                _ => anyhow::bail!("文件块响应不符"),
+                _ => anyhow::bail!("檔案塊回應不符"),
             }
         }
         drop(file);

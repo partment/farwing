@@ -15,8 +15,8 @@ impl DevicePolicy {
     pub(crate) const ALL: [Self; 3] = [Self::Follow, Self::Allow, Self::Deny];
     pub(crate) fn label(self) -> &'static str {
         match self {
-            Self::Follow => "跟随全局",
-            Self::Allow => "允许",
+            Self::Follow => "使用共用設定",
+            Self::Allow => "允許",
             Self::Deny => "禁止",
         }
     }

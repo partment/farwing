@@ -26,7 +26,7 @@ pub(crate) struct Encoder {
 }
 
 #[derive(Debug, thiserror::Error)]
-#[error("NVENC输入候选被拒绝：{0}")]
+#[error("NVENC輸入候選被拒絕：{0}")]
 struct InputRejected(String);
 
 impl Encoder {
@@ -78,7 +78,7 @@ impl Encoder {
     ) -> Result<Self> {
         ensure!(
             Backend::Nvidia.accepts(format),
-            "NVENC当前D3D输入路径不支持该格式"
+            "NVENC目前D3D輸入路徑不支援該格式"
         );
         let cuda = if format.chroma == 3 && format.depth == 10 {
             Some(cuda_input::Input::new(

@@ -176,7 +176,7 @@ impl Offer {
     /// Take the clipboard and answer for `paths` until told otherwise.
     pub(super) fn publish_files(paths: Vec<std::path::PathBuf>) -> Result<Self> {
         if paths.is_empty() {
-            bail!("没有要发布的文件");
+            bail!("沒有要發布的檔案");
         }
         Self::publish(Content::Files(paths))
     }
@@ -187,9 +187,9 @@ impl Offer {
     }
 
     fn publish(content: Content) -> Result<Self> {
-        let (connection, screen) = x11rb::connect(None).context("连接 X11 显示失败")?;
+        let (connection, screen) = x11rb::connect(None).context("連線 X11 顯示失敗")?;
         let root = connection.setup().roots[screen].root;
-        let window = connection.generate_id().context("分配 X11 窗口失败")?;
+        let window = connection.generate_id().context("設定 X11 視窗失敗")?;
         connection
             .create_window(
                 x11rb::COPY_DEPTH_FROM_PARENT,
@@ -205,7 +205,7 @@ impl Offer {
                 &CreateWindowAux::new().event_mask(EventMask::PROPERTY_CHANGE),
             )?
             .check()
-            .context("创建 X11 剪贴板窗口失败")?;
+            .context("建立 X11 剪貼簿視窗失敗")?;
 
         let atoms = Atoms {
             clipboard: intern(&connection, "CLIPBOARD")?,
@@ -239,7 +239,7 @@ impl Offer {
         connection
             .set_selection_owner(window, atoms.clipboard, time)?
             .check()
-            .context("取得剪贴板所有权失败")?;
+            .context("取得剪貼簿所有權失敗")?;
         connection.flush()?;
         if connection
             .get_selection_owner(atoms.clipboard)?
@@ -247,7 +247,7 @@ impl Offer {
             .owner
             != window
         {
-            bail!("剪贴板所有权被其他程序抢占");
+            bail!("剪貼簿所有權被其他程式搶佔");
         }
 
         let stop = Arc::new(AtomicBool::new(false));
@@ -255,7 +255,7 @@ impl Offer {
         let thread = std::thread::Builder::new()
             .name("UU clipboard owner".into())
             .spawn(move || serve(&connection, window, &atoms, &content, &worker_stop))
-            .context("启动剪贴板所有权线程失败")?;
+            .context("啟動剪貼簿所有權執行緒失敗")?;
         Ok(Self {
             stop,
             thread: Some(thread),
@@ -317,7 +317,7 @@ fn serve(
         if !expired.is_empty() {
             tracing::debug!(
                 count = expired.len(),
-                "对方迟迟不取下一段，放弃剪贴板分段传输"
+                "對方遲遲不取下一段，放棄剪貼簿分段傳輸"
             );
             transfers.retain(|transfer| transfer.deadline > now);
             for requestor in expired {
@@ -334,7 +334,7 @@ fn serve(
                 continue;
             }
             Err(error) => {
-                tracing::debug!(%error, "剪贴板所有权连接中断");
+                tracing::debug!(%error, "剪貼簿所有權連線中斷");
                 return;
             }
         };
@@ -364,7 +364,7 @@ fn serve(
                         unwatch(connection, &transfers, event.window);
                     }
                     Err(error) => {
-                        tracing::debug!(error = format!("{error:#}"), "剪贴板分段传输失败");
+                        tracing::debug!(error = format!("{error:#}"), "剪貼簿分段傳輸失敗");
                         transfers.swap_remove(index);
                         unwatch(connection, &transfers, event.window);
                     }
@@ -426,7 +426,7 @@ fn answer(
     ) {
         Ok(accepted) => accepted,
         Err(error) => {
-            tracing::debug!(error = format!("{error:#}"), "写剪贴板属性失败，按拒绝回应");
+            tracing::debug!(error = format!("{error:#}"), "寫剪貼簿屬性失敗，按拒絕回應");
             false
         }
     };
@@ -508,7 +508,7 @@ fn reply(
             tracing::debug!(
                 size = data.len(),
                 chunk,
-                "剪贴板内容超过单个请求上限，分段传输"
+                "剪貼簿內容超過單個請求上限，分段傳輸"
             );
             transfers.push(Transfer {
                 requestor,
@@ -576,7 +576,7 @@ fn notify(connection: &impl Connection, request: &SelectionRequestEvent, propert
         .map(|_| ())
         .and_then(|()| connection.flush());
     if let Err(error) = sent {
-        tracing::debug!(%error, "回应剪贴板请求失败");
+        tracing::debug!(%error, "回應剪貼簿請求失敗");
     }
 }
 
@@ -594,7 +594,7 @@ mod tests {
         assert_eq!(
             content.payload("UTF8_STRING"),
             "caf\u{e9} 中文".as_bytes(),
-            "现代程序读的是 UTF-8"
+            "現代程式讀的是 UTF-8"
         );
         assert_eq!(
             content.payload("text/plain;charset=utf-8"),

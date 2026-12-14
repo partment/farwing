@@ -85,7 +85,7 @@ impl ControlIngress {
                             .text
                             .as_ref()
                             .and_then(std::sync::Weak::upgrade)
-                            .context("批注回执通道尚未就绪")?;
+                            .context("標註確認回覆通道尚未準備好")?;
                         if let Some(annotation_generation) = control_annotation.generation(&text) {
                             if let crate::features::stream_control::annotation::wire::PbDrawRequestKind::Toggle(toggle) = &request.command {
                                 tracing::info!(enabled=toggle.enable, carrier="CONTROL", "host annotation request received");
@@ -99,7 +99,7 @@ impl ControlIngress {
                                     request,
                                     at: std::time::Instant::now(),
                                 })
-                                .map_err(|_| anyhow::anyhow!("批注请求队列不可用"))?;
+                                .map_err(|_| anyhow::anyhow!("標註請求佇列不可用"))?;
                         }
                         return Ok(());
                     }

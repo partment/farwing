@@ -19,7 +19,7 @@ impl Redactor {
             salt: *uuid::Uuid::new_v4().as_bytes(),
             known,
             secrets: Regex::new(
-                r#"(?i)(?:password|passwd|verification[_-]?code|verify[_-]?code|auth[_-]?code|access[_-]?token|refresh[_-]?token|authorization|cookie|secret|private[_-]?key|ice[_-]?(?:pwd|ufrag)|credential|signature|(?:\b|_)sign\b|\btoken\b|\bbody\b|\bpayload\b|\bsdp\b|验证码|密码)"#,
+                r#"(?i)(?:password|passwd|verification[_-]?code|verify[_-]?code|auth[_-]?code|access[_-]?token|refresh[_-]?token|authorization|cookie|secret|private[_-]?key|ice[_-]?(?:pwd|ufrag)|credential|signature|(?:\b|_)sign\b|\btoken\b|\bbody\b|\bpayload\b|\bsdp\b|验证码|密码|驗證碼|密碼)"#,
             )?,
             fields: Regex::new(r#"\b([A-Za-z_][A-Za-z0-9_]*)=("(?:\\.|[^"\\])*"|[^\s,;]+)"#)?,
             patterns: vec![
@@ -149,10 +149,10 @@ impl Redactor {
         }
         if self.secrets.is_match(line) || line.contains("{\"") || line.contains(r#"{\""#) {
             // Raw protocol/authentication dumps are excluded as a whole, including unquoted tails.
-            return "[已移除认证或原始协议内容]\n".into();
+            return "[已移除驗證資料或原始通訊協定內容]\n".into();
         }
         if !line.starts_with("session=") && !line.starts_with("pid=") {
-            return "[已移除非结构化日志内容]\n".into();
+            return "[已移除非結構化記錄]\n".into();
         }
         let mut s = self.text(line);
         s.push('\n');

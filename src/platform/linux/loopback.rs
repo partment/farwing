@@ -148,7 +148,7 @@ impl Api {
     unsafe fn load() -> Result<Self> {
         unsafe {
             let library = libloading::Library::new("libpulse.so.0")
-                .context("没有找到 PulseAudio 客户端库（libpulse.so.0）")?;
+                .context("沒有找到 PulseAudio 用戶端庫（libpulse.so.0）")?;
             macro_rules! symbol {
                 ($name:literal) => {
                     *library
@@ -216,7 +216,7 @@ impl Connection {
     fn open() -> Result<Self> {
         let api = Api::get()?;
         let mainloop = unsafe { (api.mainloop_new)() };
-        ensure!(!mainloop.is_null(), "创建 PulseAudio 事件循环失败");
+        ensure!(!mainloop.is_null(), "建立 PulseAudio 事件迴圈失敗");
         let name = c"OpenUUYC";
         let context = unsafe { (api.context_new)((api.mainloop_get_api)(mainloop), name.as_ptr()) };
         let connection = Self {
@@ -224,7 +224,7 @@ impl Connection {
             mainloop,
             context,
         };
-        ensure!(!context.is_null(), "创建 PulseAudio 连接失败");
+        ensure!(!context.is_null(), "建立 PulseAudio 連線失敗");
         let connected = unsafe {
             (api.context_connect)(
                 context,
@@ -233,30 +233,30 @@ impl Connection {
                 std::ptr::null(),
             )
         };
-        ensure!(connected >= 0, "连接声音服务失败：{}", connection.error());
+        ensure!(connected >= 0, "連線聲音服務失敗：{}", connection.error());
         let deadline = Instant::now() + Duration::from_secs(3);
         loop {
             match unsafe { (api.context_get_state)(context) } {
                 CONTEXT_READY => return Ok(connection),
                 CONTEXT_FAILED | CONTEXT_TERMINATED => {
-                    bail!("连接声音服务失败：{}", connection.error())
+                    bail!("連線聲音服務失敗：{}", connection.error())
                 }
                 _ => {}
             }
-            ensure!(Instant::now() < deadline, "连接声音服务超时");
+            ensure!(Instant::now() < deadline, "連線聲音服務逾時");
             connection.run(Duration::from_millis(100))?;
         }
     }
 
     fn error(&self) -> String {
         unsafe { text((self.api.strerror)((self.api.context_errno)(self.context))) }
-            .unwrap_or_else(|| "未知错误".into())
+            .unwrap_or_else(|| "未知錯誤".into())
     }
 
     fn check(&self) -> Result<()> {
         ensure!(
             unsafe { (self.api.context_get_state)(self.context) } == CONTEXT_READY,
-            "与声音服务的连接已断开：{}",
+            "與聲音服務的連線已中斷：{}",
             self.error()
         );
         Ok(())
@@ -270,7 +270,7 @@ impl Connection {
                 (self.api.mainloop_prepare)(self.mainloop, timeout) >= 0
                     && (self.api.mainloop_poll)(self.mainloop) >= 0
                     && (self.api.mainloop_dispatch)(self.mainloop) >= 0,
-                "声音服务事件循环已停止"
+                "聲音服務事件迴圈已停止"
             );
         }
         Ok(())
@@ -279,12 +279,12 @@ impl Connection {
     /// Runs the loop until `operation` completes. Its callback's user data
     /// must outlive this call.
     fn wait(&self, operation: *mut c_void) -> Result<()> {
-        ensure!(!operation.is_null(), "声音服务请求失败：{}", self.error());
+        ensure!(!operation.is_null(), "聲音服務請求失敗：{}", self.error());
         let deadline = Instant::now() + Duration::from_secs(3);
         let result = (|| {
             while unsafe { (self.api.operation_get_state)(operation) } == OPERATION_RUNNING {
                 self.check()?;
-                ensure!(Instant::now() < deadline, "声音服务请求超时");
+                ensure!(Instant::now() < deadline, "聲音服務請求逾時");
                 self.run(Duration::from_millis(100))?;
             }
             Ok(())
@@ -468,7 +468,7 @@ impl Devices {
                 None => return Ok(None),
             },
         };
-        let name = CString::new(name).context("播放设备标识无效")?;
+        let name = CString::new(name).context("播放裝置識別碼無效")?;
         // A missing sink ends the lookup with no entry.
         let sinks = self.connection.sinks(Some(&name))?;
         Ok(sinks.into_iter().next().map(|sink| self.describe(sink)))
@@ -515,12 +515,12 @@ pub(crate) fn open(endpoint: &Endpoint, samples: Samples) -> Result<Capture> {
         rate: RATE,
         channels: 2,
     };
-    let name = c"桌面声音";
+    let name = c"系統聲音";
     let stream =
         unsafe { (api.stream_new)(connection.context, name.as_ptr(), &spec, std::ptr::null()) };
     ensure!(
         !stream.is_null(),
-        "创建桌面声音采集失败：{}",
+        "建立系統聲音擷取失敗：{}",
         connection.error()
     );
     let capture = Capture {
@@ -539,7 +539,7 @@ pub(crate) fn open(endpoint: &Endpoint, samples: Samples) -> Result<Capture> {
         minreq: u32::MAX,
         fragsize: (BLOCK * 2 * size_of::<f32>()) as u32,
     };
-    let monitor = CString::new(endpoint.monitor.as_str()).context("播放设备标识无效")?;
+    let monitor = CString::new(endpoint.monitor.as_str()).context("播放裝置識別碼無效")?;
     // The stream follows this device only; a device change is decided by the
     // caller, and a removed device fails the stream.
     let connected = unsafe {
@@ -552,7 +552,7 @@ pub(crate) fn open(endpoint: &Endpoint, samples: Samples) -> Result<Capture> {
     };
     ensure!(
         connected >= 0,
-        "初始化桌面声音采集失败：{}",
+        "初始化系統聲音擷取失敗：{}",
         capture.connection.error()
     );
     let deadline = Instant::now() + Duration::from_secs(3);
@@ -560,11 +560,11 @@ pub(crate) fn open(endpoint: &Endpoint, samples: Samples) -> Result<Capture> {
         match unsafe { (api.stream_get_state)(stream) } {
             STREAM_READY => break,
             STREAM_FAILED | STREAM_TERMINATED => {
-                bail!("初始化桌面声音采集失败：{}", capture.connection.error())
+                bail!("初始化系統聲音擷取失敗：{}", capture.connection.error())
             }
             _ => {}
         }
-        ensure!(Instant::now() < deadline, "初始化桌面声音采集超时");
+        ensure!(Instant::now() < deadline, "初始化系統聲音擷取逾時");
         capture.connection.run(Duration::from_millis(100))?;
     }
     Ok(capture)
@@ -581,13 +581,13 @@ impl Capture {
         self.connection.run(Duration::ZERO)?;
         ensure!(
             unsafe { (api.stream_get_state)(self.stream) } == STREAM_READY,
-            "桌面声音采集已中断：{}",
+            "系統聲音擷取已中斷：{}",
             self.connection.error()
         );
         // Bound a single poll, so a malfunctioning server cannot delay revocation.
         for _ in 0..32 {
             let readable = unsafe { (api.stream_readable_size)(self.stream) };
-            ensure!(readable != usize::MAX, "读取桌面声音失败");
+            ensure!(readable != usize::MAX, "讀取系統聲音失敗");
             if readable == 0 {
                 break;
             }
@@ -595,7 +595,7 @@ impl Capture {
             let mut bytes = 0;
             ensure!(
                 unsafe { (api.stream_peek)(self.stream, &mut data, &mut bytes) } >= 0,
-                "读取桌面声音失败：{}",
+                "讀取系統聲音失敗：{}",
                 self.connection.error()
             );
             if bytes == 0 {
@@ -619,7 +619,7 @@ impl Capture {
             }
             ensure!(
                 unsafe { (api.stream_drop)(self.stream) } >= 0,
-                "读取桌面声音失败"
+                "讀取系統聲音失敗"
             );
             self.delivered = Some(now);
         }
@@ -630,11 +630,11 @@ impl Capture {
         match self.delivered {
             Some(last) => ensure!(
                 last.elapsed() < Duration::from_secs(1),
-                "桌面音频缓冲停止交付"
+                "桌面音訊緩衝停止交付"
             ),
             None => ensure!(
                 self.opened.elapsed() < Duration::from_secs(5),
-                "播放设备没有开始工作"
+                "播放裝置沒有開始工作"
             ),
         }
         Ok(())

@@ -143,7 +143,7 @@ pub(super) fn descriptor_bytes(
     items: &[ClipboardFileDescriptor],
     unsafe_name: &'static str,
 ) -> Result<Vec<u8>> {
-    ensure!(items.len() <= MAX_FILES, "文件数量过多");
+    ensure!(items.len() <= MAX_FILES, "檔案數量過多");
     let mut bytes = vec![0; 4 + items.len() * 592];
     bytes[..4].copy_from_slice(&(items.len() as u32).to_le_bytes());
     for (b, f) in bytes[4..].chunks_exact_mut(592).zip(items) {
@@ -266,7 +266,7 @@ pub(super) fn outgoing(ids: &[(u32, String)], platform: i32, files: bool) -> Vec
     out
 }
 fn utf16(bytes: &[u8]) -> Result<String> {
-    ensure!(bytes.len() % 2 == 0, "无效的Unicode剪贴板");
+    ensure!(bytes.len() % 2 == 0, "無效的Unicode剪貼簿");
     let mut words: Vec<u16> = bytes
         .chunks_exact(2)
         .map(|b| u16::from_le_bytes([b[0], b[1]]))
@@ -320,10 +320,10 @@ pub(super) fn convert(data: Vec<u8>, f: &Format, platform: i32, outbound: bool) 
         "public.html" => {
             if outbound {
                 let start =
-                    field(&data, "StartHTML:").ok_or_else(|| anyhow!("HTML剪贴板缺少起始位置"))?;
+                    field(&data, "StartHTML:").ok_or_else(|| anyhow!("HTML剪貼簿缺少起始位置"))?;
                 let end =
-                    field(&data, "EndHTML:").ok_or_else(|| anyhow!("HTML剪贴板缺少结束位置"))?;
-                ensure!(start <= end && end <= data.len(), "无效的HTML剪贴板范围");
+                    field(&data, "EndHTML:").ok_or_else(|| anyhow!("HTML剪貼簿缺少結束位置"))?;
+                ensure!(start <= end && end <= data.len(), "無效的HTML剪貼簿範圍");
                 data[start..end].to_vec()
             } else {
                 let html = std::str::from_utf8(&data)?.trim_end_matches('\0');
@@ -375,22 +375,22 @@ pub(super) fn convert(data: Vec<u8>, f: &Format, platform: i32, outbound: bool) 
             if outbound {
                 data
             } else {
-                ensure!(data.len() >= 14, "无效的位图输出");
+                ensure!(data.len() >= 14, "無效的點陣圖輸出");
                 data[14..].to_vec()
             }
         }
         _ => data,
     };
-    ensure!(out.len() <= MAX_DATA, "转换后的剪贴板内容过大");
+    ensure!(out.len() <= MAX_DATA, "轉換後的剪貼簿內容過大");
     Ok(out)
 }
 fn dib_to_bmp(d: &[u8]) -> Result<Vec<u8>> {
-    ensure!(d.len() >= 40, "无效的DIB");
+    ensure!(d.len() >= 40, "無效的DIB");
     let u32at = |i| u32::from_le_bytes(d[i..i + 4].try_into().unwrap());
     let header = u32at(0) as usize;
     ensure!(
         matches!(header, 40 | 52 | 56 | 108 | 124) && header <= d.len(),
-        "不支持的DIB头"
+        "不支援的DIB頭"
     );
     let bits = u16::from_le_bytes([d[14], d[15]]);
     let compression = u32at(16);
@@ -413,7 +413,7 @@ fn dib_to_bmp(d: &[u8]) -> Result<Vec<u8>> {
         .checked_add(masks)
         .and_then(|v| v.checked_add(palette.checked_mul(4)?))
         .ok_or_else(|| anyhow!("DIB尺寸溢出"))?;
-    ensure!(offset <= d.len(), "无效的DIB像素偏移");
+    ensure!(offset <= d.len(), "無效的DIB像素偏移");
     let mut out = Vec::with_capacity(14 + d.len());
     out.extend_from_slice(b"BM");
     out.extend_from_slice(&((14 + d.len()) as u32).to_le_bytes());
@@ -438,7 +438,7 @@ mod tests {
             last_write_time: 0x1234_5678_9abc_def0,
             file_size: 5,
         }];
-        let bytes = descriptor_bytes(&items, "不安全的文件名称").expect("编码失败");
+        let bytes = descriptor_bytes(&items, "不安全的檔名").expect("編碼失敗");
         assert_eq!(bytes.len(), 4 + 592);
         assert_eq!(u32::from_le_bytes(bytes[..4].try_into().unwrap()), 1);
         // FD_ATTRIBUTES | FD_WRITESTIME | FD_FILESIZE | FD_PROGRESSUI

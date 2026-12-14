@@ -44,8 +44,8 @@ impl StreamControlHandle {
         pending: Pending,
     ) -> Result<i64> {
         ensure_ready(s)?;
-        let token = s.annotation.native_token.context("批注扩展尚未协商")?;
-        anyhow::ensure!(s.annotation.pending.len() < MAX_PENDING, "批注请求仍在等待");
+        let token = s.annotation.native_token.context("標註擴展尚未協商")?;
+        anyhow::ensure!(s.annotation.pending.len() < MAX_PENDING, "標註請求仍在等待");
         let id = s.next_sequence;
         let bytes = protocol::encode(Packet {
             token,

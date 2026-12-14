@@ -65,7 +65,7 @@ fn header(ui: &mut Ui, card: &Card) -> bool {
     let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), height), Sense::hover());
     let close = Rect::from_min_size(pos2(rect.right() - height, rect.top()), Vec2::splat(height));
     let mut close_ui = ui.new_child(UiBuilder::new().max_rect(close));
-    let dismiss = super::close_button(&mut close_ui, "收起通知", height).clicked();
+    let dismiss = super::close_button(&mut close_ui, "收合通知", height).clicked();
     let mut end = close.left() - theme::NOTIFICATION_GAP;
     if card.confirmation() {
         let seconds = format!(

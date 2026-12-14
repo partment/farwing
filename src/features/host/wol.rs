@@ -146,7 +146,7 @@ fn allowed(client: &HostClient, revision: u64, stop: &CancellationToken) -> bool
 async fn inventory() -> Result<Vec<network::Interface>> {
     tokio::task::spawn_blocking(network::inventory)
         .await
-        .map_err(|_| anyhow::anyhow!("网络读取任务中断"))?
+        .map_err(|_| anyhow::anyhow!("網路讀取工作中斷"))?
 }
 struct ReportTask {
     revision: u64,
@@ -185,11 +185,11 @@ async fn run(client: HostClient, mut requests: mpsc::Receiver<Queued>, stop: Can
                 while requests.try_recv().is_ok() {}
                 status = Status {
                     message: if !client.host.wol_allowed() && !client.host.wol_setup.enabled() {
-                        "远程开机与唤醒协助均未开启"
+                        "遠端開機與喚醒協助均未開啟"
                     } else if !client.host.remotely_controllable() {
-                        "需先允许被控"
+                        "需先允許遠端控制"
                     } else {
-                        "等待账号上线"
+                        "等待帳號上線"
                     }
                     .into(),
                     ..Default::default()
@@ -205,12 +205,12 @@ async fn run(client: HostClient, mut requests: mpsc::Receiver<Queued>, stop: Can
                     ensure!(
                         allowed(&client, revision, &stop)
                             && network_revision == changes.revision.load(Ordering::Acquire),
-                        "网络或唤醒许可已变化"
+                        "網路或喚醒授權已變化"
                     );
                     let primary = list
                         .iter()
                         .find(|i| i.default_metric.is_some())
-                        .ok_or_else(|| anyhow::anyhow!("没有可登记的物理IPv4默认网络"))?;
+                        .ok_or_else(|| anyhow::anyhow!("沒有可登記的實體IPv4預設網路"))?;
                     let info = primary.registration();
                     status.interface_name = Some(primary.name.clone());
                     status.network = Some(info.clone());
@@ -230,7 +230,7 @@ async fn run(client: HostClient, mut requests: mpsc::Receiver<Queued>, stop: Can
                     }
                     status.reporting = true;
                     status.support_wol = None;
-                    status.message = "正在登记局域网信息…".into();
+                    status.message = "正在登記區域網路資訊…".into();
                     status.error = None;
                     client.host.wol_status(revision, status.clone());
                     let reporting_client = client.clone();
@@ -252,7 +252,7 @@ async fn run(client: HostClient, mut requests: mpsc::Receiver<Queued>, stop: Can
                     status.support_wol = None;
                     status.registered_at = None;
                     status.reporting = false;
-                    status.message = "局域网登记未完成".into();
+                    status.message = "區域網路登記未完成".into();
                     status.error = Some(e.to_string());
                 }
                 client.host.wol_status(revision, status.clone());
@@ -273,9 +273,9 @@ async fn run(client: HostClient, mut requests: mpsc::Receiver<Queued>, stop: Can
                 let completed=report.take().unwrap();
                 if allowed(&client,completed.revision,&stop)&&completed.network_revision==changes.revision.load(Ordering::Acquire) {
                     last_attempt=Some(completed.info.clone());status.reporting=false;
-                    match result.map_err(|_|anyhow::anyhow!("网络登记任务中断")).and_then(|r|r) {
-                        Ok(supported)=>{status.support_wol=Some(supported);status.registered_at=Some(chrono::Utc::now().timestamp());status.message="局域网信息已登记".into();status.error=None;},
-                        Err(error)=>{status.message="局域网登记未完成".into();status.error=Some(error.to_string());}
+                    match result.map_err(|_|anyhow::anyhow!("網路登記工作中斷")).and_then(|r|r) {
+                        Ok(supported)=>{status.support_wol=Some(supported);status.registered_at=Some(chrono::Utc::now().timestamp());status.message="區域網路資訊已登記".into();status.error=None;},
+                        Err(error)=>{status.message="區域網路登記未完成".into();status.error=Some(error.to_string());}
                     }
                     client.host.wol_status(completed.revision,status.clone());
                 } else {dirty=true;}
@@ -283,22 +283,22 @@ async fn run(client: HostClient, mut requests: mpsc::Receiver<Queued>, stop: Can
             request=requests.recv()=>{
                 let Some(request)=request else{break;};
                 if !client.host.wol_permitted() || !allowed(&client,request.revision,&stop)||request.room.is_cancelled()||request.network_revision!=changes.revision.load(Ordering::Acquire){continue;}
-                if request.received.elapsed()>Duration::from_secs(5){status.skipped+=1;status.error=Some("唤醒请求已过期".into());client.host.wol_status(request.revision,status.clone());continue;}
+                if request.received.elapsed()>Duration::from_secs(5){status.skipped+=1;status.error=Some("喚醒請求已過期".into());client.host.wol_status(request.revision,status.clone());continue;}
                 recent.retain(|(_,at)|at.elapsed()<Duration::from_secs(2));
                 if recent.iter().any(|(target,_)|*target==request.target){status.skipped+=1;client.host.wol_status(request.revision,status.clone());continue;}
                 if recent.len()==64{recent.pop_front();}recent.push_back((request.target,Instant::now()));
                 let watched=watcher.is_some();
                 let result=async {
-                    ensure!(watched,"网络监听尚未就绪");let network_revision=request.network_revision;
+                    ensure!(watched,"網路監聽尚未準備好");let network_revision=request.network_revision;
                     let interfaces=inventory().await?;
-                    let interface=interfaces.into_iter().find(|i|request.target.matches(i.ip,i.prefix)).ok_or_else(||anyhow::anyhow!("目标网段与本机物理网络不匹配"))?;
+                    let interface=interfaces.into_iter().find(|i|request.target.matches(i.ip,i.prefix)).ok_or_else(||anyhow::anyhow!("目標網段與本機實體網路不相符"))?;
                     let packet=request.target.packet();let destinations=request.target.destinations();
                     let sender=client.clone();let stopped=stop.clone();let network_changes=changes.clone();let room=request.room.clone();let revision=request.revision;
                     tokio::task::spawn_blocking(move||network::send(&interface,&packet,&destinations,||{
                         sender.host.wol_permitted() && allowed(&sender,revision,&stopped)&&!room.is_cancelled()&&network_changes.revision.load(Ordering::Acquire)==network_revision
-                    })).await.map_err(|_|anyhow::anyhow!("唤醒发送任务中断"))?
+                    })).await.map_err(|_|anyhow::anyhow!("喚醒傳送工作中斷"))?
                 }.await;
-                match result {Ok(sent)=>{status.packets_sent+=u64::from(sent.sent);status.last_sent_at=Some(chrono::Utc::now().timestamp());status.message=format!("已发送 {}/{} 个唤醒报文",sent.sent,sent.attempted);status.error=None;tracing::info!(sent=sent.sent,attempted=sent.attempted,"WoL relay packets submitted");},Err(e)=>{status.skipped+=1;status.error=Some(e.to_string());tracing::warn!(%e,"WoL relay request not completed");}}
+                match result {Ok(sent)=>{status.packets_sent+=u64::from(sent.sent);status.last_sent_at=Some(chrono::Utc::now().timestamp());status.message=format!("已傳送 {}/{} 個喚醒封包",sent.sent,sent.attempted);status.error=None;tracing::info!(sent=sent.sent,attempted=sent.attempted,"WoL relay packets submitted");},Err(e)=>{status.skipped+=1;status.error=Some(e.to_string());tracing::warn!(%e,"WoL relay request not completed");}}
                 client.host.wol_status(request.revision,status.clone());
             }
         }

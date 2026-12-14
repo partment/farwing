@@ -71,7 +71,7 @@ pub(super) fn register(aumid: &str) -> Result<()> {
             old.as_ref()
                 .is_some_and(|v| v.eq_ignore_ascii_case(&command(&image)))
                 || owner.as_deref() == Some(OWNER),
-            "通知协议已登记到其他程序"
+            "通知通訊協定已登記到其他程式"
         );
     } else if opened != ERROR_FILE_NOT_FOUND && opened != ERROR_PATH_NOT_FOUND {
         opened.ok()?;
@@ -88,7 +88,7 @@ pub(super) fn register(aumid: &str) -> Result<()> {
                 PCWSTR(wide(&path.to_string_lossy()).as_ptr()),
                 STGM_READWRITE,
             )
-            .context("以读写方式打开通知快捷方式")?;
+            .context("以讀寫方式開啟通知捷徑")?;
         }
         let mut target = [0u16; 32768];
         unsafe {
@@ -97,11 +97,11 @@ pub(super) fn register(aumid: &str) -> Result<()> {
         let end = target
             .iter()
             .position(|&v| v == 0)
-            .context("快捷方式目标无效")?;
+            .context("捷徑目標無效")?;
         let target = PathBuf::from(String::from_utf16_lossy(&target[..end]));
         ensure!(
             target == image || owns_shortcut(&link, &target),
-            "已有OpenUUYC快捷方式指向其他程序，已保留"
+            "已有OpenUUYC捷徑指向其他程式，已保留"
         );
     }
     unsafe {
@@ -122,17 +122,17 @@ pub(super) fn register(aumid: &str) -> Result<()> {
         )?;
     }
     let activator = unsafe { InitPropVariantFromCLSID(&ACTIVATOR)? };
-    std::fs::create_dir_all(path.parent().context("快捷方式目录无效")?)?;
+    std::fs::create_dir_all(path.parent().context("捷徑資料夾無效")?)?;
     unsafe {
         properties
             .SetValue(&APP_KEY, &app)
-            .context("写入通知应用标识")?;
+            .context("寫入通知應用程式識別碼")?;
         properties
             .SetValue(&TOAST_KEY, &activator)
-            .context("写入通知激活标识")?;
-        properties.Commit().context("提交通知快捷方式属性")?;
+            .context("寫入通知激活識別碼")?;
+        properties.Commit().context("提交通知捷徑屬性")?;
         file.Save(PCWSTR(wide(&path.to_string_lossy()).as_ptr()), true)
-            .context("保存通知快捷方式")?;
+            .context("儲存通知捷徑")?;
     }
     let root = key(SCHEME)?;
     set(root.0, "", "URL:OpenUUYC notification")?;

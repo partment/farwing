@@ -60,7 +60,7 @@ impl Allocator {
         let mut state = lock(&self.state);
         ensure!(
             state.allocations.is_empty(),
-            "QSV关闭后仍持有原生分配，不能复用会话"
+            "QSV關閉後仍持有原生設定，不能複用工作階段"
         );
         state.surfaces.clear();
         // The callback object and pthis remain stable; only future allocations
@@ -88,7 +88,7 @@ pub(super) fn dxgi(fourcc: u32) -> Result<DXGI_FORMAT> {
         v::MFX_FOURCC_RGB4 => Ok(DXGI_FORMAT_B8G8R8A8_UNORM),
         v::MFX_FOURCC_BGR4 => Ok(DXGI_FORMAT_R8G8B8A8_UNORM),
         v::MFX_FOURCC_YUY2 => Ok(DXGI_FORMAT_YUY2),
-        _ => anyhow::bail!("QSV不支持的外部纹理格式 {fourcc}"),
+        _ => anyhow::bail!("QSV不支援的外部紋理格式 {fourcc}"),
     }
 }
 unsafe extern "C" fn allocate(
@@ -99,7 +99,7 @@ unsafe extern "C" fn allocate(
     ffi(|| unsafe {
         ensure!(
             !owner.is_null() && !request.is_null() && !response.is_null(),
-            "QSV Alloc空参数"
+            "QSV Alloc空參數"
         );
         let allocator = &*owner.cast::<Allocator>();
         let request = &*request;
@@ -107,7 +107,7 @@ unsafe extern "C" fn allocate(
         let count = request.NumFrameSuggested.max(request.NumFrameMin);
         ensure!(
             count > 0 && count <= 128 && dimensions.Width > 0 && dimensions.Height > 0,
-            "QSV分配范围无效"
+            "QSV設定範圍無效"
         );
         let mut surfaces = Vec::new();
         for _ in 0..count {
@@ -123,7 +123,7 @@ unsafe extern "C" fn allocate(
                     None,
                     Some(&mut buffer),
                 )?;
-                surfaces.push(Box::new(Surface::Buffer(buffer.context("QSV P8缓冲")?)));
+                surfaces.push(Box::new(Surface::Buffer(buffer.context("QSV P8緩衝")?)));
                 continue;
             }
             let format = dxgi(request.Info.FourCC)?;
@@ -146,7 +146,7 @@ unsafe extern "C" fn allocate(
                 None,
                 Some(&mut texture),
             )?;
-            surfaces.push(Box::new(Surface::Texture(texture.context("QSV分配纹理")?)));
+            surfaces.push(Box::new(Surface::Texture(texture.context("QSV設定紋理")?)));
         }
         let mut ids = surfaces
             .iter()
@@ -173,13 +173,13 @@ unsafe extern "C" fn free(
     response: *mut v::mfxFrameAllocResponse,
 ) -> v::mfxStatus {
     ffi(|| unsafe {
-        ensure!(!owner.is_null() && !response.is_null(), "QSV Free空参数");
+        ensure!(!owner.is_null() && !response.is_null(), "QSV Free空參數");
         let allocator = &*owner.cast::<Allocator>();
         let mut state = lock(&allocator.state);
         let ids = state
             .allocations
             .remove(&((*response).mids as usize))
-            .context("QSV未知分配");
+            .context("QSV未知設定");
         for id in ids?.iter() {
             state.surfaces.remove(&(*id as usize));
         }
@@ -194,12 +194,12 @@ unsafe extern "C" fn handle(
     out: *mut v::mfxHDL,
 ) -> v::mfxStatus {
     ffi(|| unsafe {
-        ensure!(!owner.is_null() && !out.is_null(), "QSV GetHDL空参数");
+        ensure!(!owner.is_null() && !out.is_null(), "QSV GetHDL空參數");
         let state = lock(&(*owner.cast::<Allocator>()).state);
         let surface = state
             .surfaces
             .get(&(id as usize))
-            .context("QSV未知内存句柄")?;
+            .context("QSV未知記憶體控制代碼")?;
         *out.cast::<v::mfxHDLPair>() = v::mfxHDLPair {
             first: surface.raw(),
             second: ptr::null_mut(),
@@ -213,12 +213,12 @@ unsafe extern "C" fn map(
     out: *mut v::mfxFrameData,
 ) -> v::mfxStatus {
     ffi(|| unsafe {
-        ensure!(!owner.is_null() && !out.is_null(), "QSV Lock空参数");
+        ensure!(!owner.is_null() && !out.is_null(), "QSV Lock空參數");
         ensure!(
             lock(&(*owner.cast::<Allocator>()).state)
                 .surfaces
                 .contains_key(&(id as usize)),
-            "QSV未知内存句柄"
+            "QSV未知記憶體控制代碼"
         );
         (*out).MemId = id;
         Ok(())
@@ -230,12 +230,12 @@ unsafe extern "C" fn unmap(
     out: *mut v::mfxFrameData,
 ) -> v::mfxStatus {
     ffi(|| unsafe {
-        ensure!(!owner.is_null(), "QSV Unlock空参数");
+        ensure!(!owner.is_null(), "QSV Unlock空參數");
         ensure!(
             lock(&(*owner.cast::<Allocator>()).state)
                 .surfaces
                 .contains_key(&(id as usize)),
-            "QSV未知内存句柄"
+            "QSV未知記憶體控制代碼"
         );
         if !out.is_null() {
             (*out).MemId = ptr::null_mut();

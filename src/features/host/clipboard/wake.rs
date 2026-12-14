@@ -51,7 +51,7 @@ impl Wake {
         let handle = Handle(unsafe { CreateEventW(None, false, false, PCWSTR(wide.as_ptr()))? });
         ensure!(
             unsafe { GetLastError() } != ERROR_ALREADY_EXISTS,
-            "剪贴板唤醒事件已存在"
+            "剪貼簿喚醒事件已存在"
         );
         Ok((Self(handle), name))
     }
@@ -59,7 +59,7 @@ impl Wake {
         let suffix = name
             .strip_prefix(PREFIX)
             .filter(|s| s.len() == 32 && s.bytes().all(|b| b.is_ascii_hexdigit()));
-        ensure!(suffix.is_some(), "剪贴板唤醒事件名称无效");
+        ensure!(suffix.is_some(), "剪貼簿喚醒事件名稱無效");
         let wide: Vec<u16> = name.encode_utf16().chain(Some(0)).collect();
         Ok(Self(Handle(unsafe {
             OpenEventW(SYNCHRONIZATION_SYNCHRONIZE, false, PCWSTR(wide.as_ptr()))?
@@ -80,7 +80,7 @@ impl Wake {
             result == WAIT_TIMEOUT
                 || (result.0 >= WAIT_OBJECT_0.0
                     && result.0 < WAIT_OBJECT_0.0 + handles.len() as u32),
-            "剪贴板队列等待失败"
+            "剪貼簿佇列等待失敗"
         );
         Ok(())
     }

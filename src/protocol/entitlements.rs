@@ -103,7 +103,7 @@ impl Schedule {
     pub fn from_features(features: BTreeMap<String, Value>) -> Result<Self> {
         ensure!(
             !features.is_empty() && features.len() <= 512,
-            "权益功能数量无效"
+            "會員權益功能數量無效"
         );
         let mut result = BTreeMap::new();
         for (name, value) in features {
@@ -115,16 +115,16 @@ impl Schedule {
                 result.insert(name, feature);
             }
         }
-        ensure!(!result.is_empty(), "权益表缺少有效功能");
+        ensure!(!result.is_empty(), "會員權益表缺少有效功能");
         Ok(Self { features: result })
     }
 
     pub fn parse(text: &str) -> Result<Self> {
-        ensure!(text.len() <= 1024 * 1024, "权益同步数据过大");
-        let mut value: Value = serde_json::from_str(text).context("权益同步 JSON 无效")?;
+        ensure!(text.len() <= 1024 * 1024, "會員權益同步資料過大");
+        let mut value: Value = serde_json::from_str(text).context("會員權益同步 JSON 無效")?;
         let features = value
             .get_mut("features")
-            .context("权益同步缺少 features")?
+            .context("會員權益同步缺少 features")?
             .take();
         Self::from_features(serde_json::from_value(features)?)
     }
@@ -164,7 +164,7 @@ impl Snapshot {
     }
 
     pub fn new(mut schedule: Schedule, server_time: i64) -> Result<Self> {
-        ensure!(server_time >= 0, "权益服务器时间无效");
+        ensure!(server_time >= 0, "會員權益伺服器時間無效");
         if server_time == 0 {
             // Official built-in snapshots have no server clock. Their periods
             // describe static limits, so the host drops both time bounds.

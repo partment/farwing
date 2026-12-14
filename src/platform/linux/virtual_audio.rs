@@ -6,13 +6,13 @@ use anyhow::{Result, bail};
 #[cfg(target_os = "macos")]
 const UNSUPPORTED: &str = "Mac 被控端尚未支援虛擬麥克風";
 #[cfg(target_os = "linux")]
-const UNSUPPORTED: &str = "Linux 被控端暂不支持虚拟麦克风";
+const UNSUPPORTED: &str = "Linux 被控端暫時不支援虛擬麥克風";
 
 /// No real-time audio class on Linux; the thread keeps its scheduling.
 pub(crate) struct AudioPriority;
 impl AudioPriority {
     pub fn enter() -> Result<Self> {
-        bail!("Linux 未设置音频线程优先级")
+        bail!("Linux 未設定音訊執行緒優先順序")
     }
 }
 

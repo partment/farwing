@@ -52,7 +52,7 @@ impl Timer {
                     }
                 }
             })
-            .context("创建鼠标发送定时线程失败")?;
+            .context("建立滑鼠傳送定時執行緒失敗")?;
         Ok(Self {
             shared,
             thread: Some(thread),

@@ -32,7 +32,7 @@ impl Backend {
         }
         match command.as_ref().map(Action::toggle) {
             None | Some(Some(false)) => Ok(0),
-            Some(Some(true)) => anyhow::bail!("Linux 暂不支持被控端批注（远程画笔）"),
+            Some(Some(true)) => anyhow::bail!("Linux 暫時不支援被控端標註（遠端畫筆）"),
             Some(None) => Ok(4),
         }
     }

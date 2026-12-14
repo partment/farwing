@@ -211,7 +211,7 @@ fn load() -> Result<Api> {
     // are declared with their C signatures from pipewire-0.3.
     unsafe {
         let library = libloading::Library::new("libpipewire-0.3.so.0")
-            .context("没有找到 PipeWire（libpipewire-0.3.so.0）")?;
+            .context("沒有找到 PipeWire（libpipewire-0.3.so.0）")?;
         macro_rules! symbol {
             ($name:literal) => {
                 *library
@@ -607,22 +607,22 @@ unsafe extern "C" fn on_state_changed(
     match state {
         STATE_STREAMING => {
             if !guard.streaming {
-                tracing::info!("PipeWire 画面流已开始传输");
+                tracing::info!("PipeWire 畫面流已開始傳輸");
             }
             guard.streaming = true;
         }
         STATE_ERROR => {
             let text = if error.is_null() {
-                "未知错误".to_owned()
+                "未知錯誤".to_owned()
             } else {
                 unsafe { CStr::from_ptr(error) }
                     .to_string_lossy()
                     .into_owned()
             };
-            guard.error = Some(format!("PipeWire 画面流出错：{text}"));
+            guard.error = Some(format!("PipeWire 畫面流出錯：{text}"));
         }
         STATE_UNCONNECTED if guard.streaming => {
-            guard.error = Some("屏幕共享已结束".into());
+            guard.error = Some("螢幕分享已結束".into());
         }
         _ => {}
     }
@@ -657,7 +657,7 @@ unsafe extern "C" fn on_param_changed(data: *mut c_void, id: u32, param: *const 
     callbacks.shared.changed.notify_all();
     // info 级别：默认日志里也要能看见「格式谈成了没有、谈成多大」——首帧迟迟不来的
     // 时候，这是唯一能区分「门户没回话」和「回话了但什么都没送」的证据。
-    tracing::info!(?format, dmabuf, "PipeWire 画面格式已协商");
+    tracing::info!(?format, dmabuf, "PipeWire 畫面格式已協商");
     let buffers = buffers(dmabuf).aligned();
     let meta = crop_meta().aligned();
     let mut params = [buffers.as_ptr().cast::<c_void>(), meta.as_ptr().cast()];
@@ -691,7 +691,7 @@ unsafe extern "C" fn on_process(data: *mut c_void) {
     };
     let picture = match format {
         Some(format) => unsafe { read_picture(&callbacks.shared, newest, format) },
-        None => Err("画面格式还没协商".to_owned()),
+        None => Err("畫面格式還沒協商".to_owned()),
     };
     // 缓冲自己带的是什么类型：`stage` 报告里要写进去，用户和日志都靠它判断是
     // 门户送错了东西，还是我们没读出来。
@@ -708,15 +708,15 @@ unsafe extern "C" fn on_process(data: *mut c_void) {
             tracing::info!(
                 data_type = kind,
                 readable = picture.is_ok(),
-                "PipeWire 收到第一个缓冲"
+                "PipeWire 收到第一個緩衝"
             );
         }
         if let Err(reason) = &picture {
             if state.unreadable.is_none() {
-                tracing::warn!(data_type = kind, %reason, "PipeWire 缓冲里没有可读的画面");
+                tracing::warn!(data_type = kind, %reason, "PipeWire 緩衝裡沒有可讀的畫面");
             }
             state.unreadable = Some(match kind {
-                Some(kind) => format!("数据类型 {kind}：{reason}"),
+                Some(kind) => format!("資料類型 {kind}：{reason}"),
                 None => reason.clone(),
             });
         }
@@ -766,11 +766,11 @@ unsafe fn read_picture(
     } = negotiated;
     let spa = unsafe { (*pw).buffer };
     if spa.is_null() {
-        return Err("缓冲指针为空".to_owned());
+        return Err("緩衝指標為空".to_owned());
     }
     let spa = unsafe { &*spa };
     if spa.n_datas == 0 || spa.datas.is_null() {
-        return Err("缓冲里没有数据块".to_owned());
+        return Err("緩衝裡沒有資料塊".to_owned());
     }
     // 缓冲自己的类型说了算，不是格式里的修饰符：门户谈崩之后格式还带着它。
     // 交付过来的缓冲带的是单一类型，不是请求时的位掩码。
@@ -796,17 +796,17 @@ unsafe fn read_dmabuf(
     // 只认线性（`DRM_FORMAT_MOD_LINEAR`）。Scaler 只会按线性导入，别的排布读出来
     // 就是花屏；门户没给修饰符（`None`/`INVALID`）也一样没法导。
     if modifier != Some(DRM_MOD_LINEAR) {
-        tracing::debug!(?modifier, "DMA-BUF 不是线性排布，这一帧不采");
-        return Err("DMA-BUF 不是线性排布".to_owned());
+        tracing::debug!(?modifier, "DMA-BUF 不是線性排布，這一影格不採");
+        return Err("DMA-BUF 不是線性排布".to_owned());
     }
     // VA-API 只认 AR24/XR24 这两种 32 位 BGRA 排布。
     let Some(fourcc) = drm_fourcc(format) else {
-        tracing::debug!(format, "DMA-BUF 的 SPA 格式不是 BGRA/BGRX，这一帧不采");
+        tracing::debug!(format, "DMA-BUF 的 SPA 格式不是 BGRA/BGRX，這一影格不採");
         return Err("DMA-BUF 的 SPA 格式不是 BGRA/BGRX".to_owned());
     };
     let data = unsafe { &*spa.datas };
     if data.fd < 0 || data.chunk.is_null() {
-        return Err("DMA-BUF 缓冲没有描述符".to_owned());
+        return Err("DMA-BUF 緩衝沒有描述元".to_owned());
     }
     let chunk = unsafe { &*data.chunk };
     let stride = if chunk.stride > 0 {
@@ -817,12 +817,12 @@ unsafe fn read_dmabuf(
     // Scaler 导入时把平面偏移写死成 0（见 `ffmpeg::drm`），偏了就会读错地方。
     // 单平面线性缓冲实测都是 0，不是就当作没协商到。
     if chunk.offset != 0 {
-        tracing::debug!(offset = chunk.offset, "DMA-BUF 平面有偏移，这一帧不采");
+        tracing::debug!(offset = chunk.offset, "DMA-BUF 平面有偏移，這一影格不採");
         return Err(format!("DMA-BUF 平面有偏移 {}", chunk.offset));
     }
     if width == 0 || height == 0 || stride < width * 4 {
-        tracing::debug!(width, height, stride, "DMA-BUF 尺寸不合理，这一帧不采");
-        return Err(format!("DMA-BUF 尺寸不合理（{width}×{height}，行宽 {stride}）"));
+        tracing::debug!(width, height, stride, "DMA-BUF 尺寸不合理，這一影格不採");
+        return Err(format!("DMA-BUF 尺寸不合理（{width}×{height}，行寬 {stride}）"));
     }
     // 流的句柄：租约靠它保证归还时流还活着。取不到（流正在销毁）就不采这一帧。
     let session = shared
@@ -830,12 +830,12 @@ unsafe fn read_dmabuf(
         .lock()
         .unwrap_or_else(|e| e.into_inner())
         .upgrade()
-        .ok_or_else(|| "画面流正在销毁".to_owned())?;
+        .ok_or_else(|| "畫面流正在銷燬".to_owned())?;
     // 门户的 fd 随 `pw_buffer` 回收，不能长期攥着；dup 一份自己拿着。
     // SAFETY: `data.fd` 是刚交付的缓冲上的有效描述符。
     let prime = unsafe { BorrowedFd::borrow_raw(data.fd as RawFd) }
         .try_clone_to_owned()
-        .map_err(|error| format!("复制 DMA-BUF 描述符失败：{error}"))?;
+        .map_err(|error| format!("複製 DMA-BUF 描述元失敗：{error}"))?;
     let size = u64::from(stride) * u64::from(height);
     let buffer = Arc::new(dmabuf::Buffer::import(
         prime,
@@ -850,7 +850,7 @@ unsafe fn read_dmabuf(
             buffer: pw,
         })),
     ));
-    tracing::debug!(fourcc, width, height, stride, "DMA-BUF 画面已导入");
+    tracing::debug!(fourcc, width, height, stride, "DMA-BUF 畫面已匯入");
     Ok(Delivered::Dmabuf(buffer))
 }
 
@@ -875,7 +875,7 @@ fn read_shm(
 ) -> std::result::Result<Delivered, String> {
     let data = unsafe { &*spa.datas };
     if data.chunk.is_null() {
-        return Err("缓冲没有 chunk".to_owned());
+        return Err("緩衝沒有 chunk".to_owned());
     }
     // PipeWire 只映射合成器标了「可映射」的缓冲。KWin 的共享内存缓冲没标，到手
     // 就是光秃秃一个 MemFd（`data.data` 为空），得自己 mmap 才读得到像素——
@@ -887,7 +887,7 @@ fn read_shm(
         mapped = MemFdMap::new(data.fd as RawFd, data.mapoffset, data.maxsize)?;
         mapped.bytes()
     } else {
-        return Err("缓冲没有映射到内存，也不是能自己映射的 MemFd".to_owned());
+        return Err("緩衝沒有對應到記憶體，也不是能自己對應的 MemFd".to_owned());
     };
     let chunk = unsafe { &*data.chunk };
     let stride = if chunk.stride > 0 {
@@ -915,7 +915,7 @@ fn read_shm(
     let needed = base + (y + h).saturating_sub(1) * stride + (x + w) * 4;
     if w == 0 || h == 0 || needed > data.maxsize as usize {
         return Err(format!(
-            "缓冲放不下 {width}×{height} 的画面（行宽 {stride}，偏移 {base}，大小 {}）",
+            "緩衝放不下 {width}×{height} 的畫面（行寬 {stride}，偏移 {base}，大小 {}）",
             data.maxsize
         ));
     }
@@ -967,7 +967,7 @@ struct MemFdMap {
 impl MemFdMap {
     fn new(fd: RawFd, offset: u32, size: u32) -> std::result::Result<Self, String> {
         if size == 0 {
-            return Err("MemFd 缓冲大小为 0".to_owned());
+            return Err("MemFd 緩衝大小為 0".to_owned());
         }
         let page = unsafe { libc::sysconf(libc::_SC_PAGESIZE) }.max(1) as u64;
         let aligned = u64::from(offset) / page * page;
@@ -987,7 +987,7 @@ impl MemFdMap {
         };
         if pointer == libc::MAP_FAILED {
             return Err(format!(
-                "映射 MemFd 缓冲失败：{}",
+                "對應 MemFd 緩衝失敗：{}",
                 std::io::Error::last_os_error()
             ));
         }
@@ -1170,7 +1170,7 @@ impl Stream {
         // down in reverse order.
         let session = unsafe {
             let thread_loop = (api.thread_loop_new)(name.as_ptr(), std::ptr::null());
-            ensure!(!thread_loop.is_null(), "无法创建 PipeWire 线程");
+            ensure!(!thread_loop.is_null(), "無法建立 PipeWire 執行緒");
             let context = (api.context_new)(
                 (api.thread_loop_get_loop)(thread_loop),
                 std::ptr::null_mut(),
@@ -1178,7 +1178,7 @@ impl Stream {
             );
             if context.is_null() {
                 (api.thread_loop_destroy)(thread_loop);
-                bail!("无法创建 PipeWire 上下文");
+                bail!("無法建立 PipeWire 上下文");
             }
             let mut this = Session {
                 api,
@@ -1205,13 +1205,13 @@ impl Stream {
             };
             ensure!(
                 (api.thread_loop_start)(thread_loop) >= 0,
-                "无法启动 PipeWire 线程"
+                "無法啟動 PipeWire 執行緒"
             );
             (api.thread_loop_lock)(thread_loop);
             let result = (|| -> Result<()> {
                 this.core =
                     (api.context_connect_fd)(context, fd.into_raw_fd(), std::ptr::null_mut(), 0);
-                ensure!(!this.core.is_null(), "无法连接屏幕共享的 PipeWire 远端");
+                ensure!(!this.core.is_null(), "無法連線螢幕分享的 PipeWire 遠端");
                 let key = |s: &str| CString::new(s).unwrap();
                 let (media_type, video, category, capture, role, screen) = (
                     key("media.type"),
@@ -1231,7 +1231,7 @@ impl Stream {
                     std::ptr::null::<c_char>(),
                 );
                 this.stream = (api.stream_new)(this.core, name.as_ptr(), props);
-                ensure!(!this.stream.is_null(), "无法创建 PipeWire 画面流");
+                ensure!(!this.stream.is_null(), "無法建立 PipeWire 畫面流");
                 this.callbacks = Box::into_raw(Box::new(Callbacks {
                     api,
                     stream: this.stream,
@@ -1239,8 +1239,8 @@ impl Stream {
                 }));
                 (api.stream_add_listener)(
                     this.stream,
-                    this.hook.as_deref_mut().expect("刚建好的钩子"),
-                    this.events.as_deref().expect("刚建好的事件表"),
+                    this.hook.as_deref_mut().expect("剛建好的鉤子"),
+                    this.events.as_deref().expect("剛建好的事件表"),
                     this.callbacks.cast(),
                 );
                 // 只有格式随连接一起给出去；缓冲类型等 `on_param_changed` 报出
@@ -1255,7 +1255,7 @@ impl Stream {
                     params.as_mut_ptr(),
                     1,
                 );
-                ensure!(connected >= 0, "连接 PipeWire 画面流失败：{connected}");
+                ensure!(connected >= 0, "連線 PipeWire 畫面流失敗：{connected}");
                 Ok(())
             })();
             (api.thread_loop_unlock)(thread_loop);
@@ -1272,7 +1272,7 @@ impl Stream {
         // 所以在这里等第一份格式落地（有上限；谈不到就按共享内存算，只是不走
         // 零拷贝，采集本身照常）。
         if !stream.wait_first_format(Duration::from_millis(500)) {
-            tracing::debug!("PipeWire 还没有报出格式，先按共享内存继续");
+            tracing::debug!("PipeWire 還沒有報出格式，先按共用記憶體繼續");
         }
         Ok(stream)
     }
@@ -1356,16 +1356,16 @@ fn stage(
     unreadable: Option<&str>,
 ) -> String {
     match (streaming, format, buffers_seen, unreadable) {
-        (false, None, _, _) => "门户的画面流没有开始传输".to_owned(),
-        (true, None, _, _) => "门户的画面流已开始，但没有协商出画面格式".to_owned(),
+        (false, None, _, _) => "入口服務的畫面流沒有開始傳輸".to_owned(),
+        (true, None, _, _) => "入口服務的畫面流已開始，但沒有協商出畫面格式".to_owned(),
         (_, Some((width, height)), 0, _) => format!(
-            "画面格式已协商（{width}×{height}），但合成器还没送来画面；有的桌面在画面静止时不发帧"
+            "畫面格式已協商（{width}×{height}），但合成器還沒送來畫面。有的桌面在畫面靜止時不發影格"
         ),
         (_, Some(_), buffers_seen, Some(reason)) => {
-            format!("合成器送来了 {buffers_seen} 个缓冲，但读不出画面（{reason}）")
+            format!("合成器送來了 {buffers_seen} 個緩衝，但讀不出畫面（{reason}）")
         }
         (_, Some(_), buffers_seen, None) => {
-            format!("合成器送来了 {buffers_seen} 个缓冲，画面还在处理")
+            format!("合成器送來了 {buffers_seen} 個緩衝，畫面還在處理")
         }
     }
 }
@@ -1407,7 +1407,7 @@ mod tests {
         let key = words
             .windows(2)
             .position(|pair| pair[0] == FORMAT_VIDEO_MODIFIER)
-            .expect("格式里没有修饰符属性");
+            .expect("格式裡沒有修飾符屬性");
         assert_eq!(words[key + 1], SPA_POD_PROP_FLAG_MANDATORY | SPA_POD_PROP_FLAG_DONT_FIXATE);
         // choice 的排布：size、TYPE_CHOICE、choice 种类、flags、子 pod 的 size 与
         // 类型（Long），之后才是值，每个 u64 占两个字。
@@ -1442,7 +1442,7 @@ mod tests {
         assert_eq!(words[3], PARAM_BUFFERS);
         assert_eq!(words[4], BUFFERS_COUNT);
         assert_eq!(words[8], CHOICE_RANGE);
-        assert_eq!(words[12], 8, "显存帧要的池子得比默认的四块深");
+        assert_eq!(words[12], 8, "顯示記憶體影格要的池子得比預設的四塊深");
         assert_eq!(words[16], BUFFERS_DATA_TYPE);
         assert_eq!(words[20], CHOICE_FLAGS);
         // DMA-BUF alone: `MemPtr` alongside it would win the collapse inside
@@ -1460,13 +1460,13 @@ mod tests {
     fn the_stage_names_where_the_first_picture_stopped() {
         assert_eq!(
             stage(false, None, 0, None),
-            "门户的画面流没有开始传输".to_owned()
+            "入口服務的畫面流沒有開始傳輸".to_owned()
         );
-        assert!(stage(true, None, 0, None).contains("没有协商出画面格式"));
+        assert!(stage(true, None, 0, None).contains("沒有協商出畫面格式"));
         assert!(stage(true, Some((1920, 1080)), 0, None).contains("1920×1080"));
         assert!(
-            stage(true, Some((1920, 1080)), 3, Some("数据类型 2：缓冲为空"))
-                .contains("数据类型 2：缓冲为空")
+            stage(true, Some((1920, 1080)), 3, Some("資料類型 2：緩衝為空"))
+                .contains("資料類型 2：緩衝為空")
         );
     }
 
@@ -1507,21 +1507,21 @@ mod tests {
             metas: std::ptr::null_mut(),
             datas: &mut data,
         };
-        let picture = read_shm(&buffer, VIDEO_BGRX, 2, 2).expect("MemFd 缓冲读不出画面");
+        let picture = read_shm(&buffer, VIDEO_BGRX, 2, 2).expect("MemFd 緩衝讀不出畫面");
         let Delivered::Shm {
             width,
             height,
             pixels: read,
         } = picture
         else {
-            panic!("共享内存那条路交回了显存画面");
+            panic!("共用記憶體那條路交回了顯示記憶體畫面");
         };
         assert_eq!((width, height), (2, 2));
         assert_eq!(read, pixels);
         // 缓冲装不下这个格式时要说明白，而不是安静地失败。
         data.maxsize = 8;
         let Err(error) = read_shm(&buffer, VIDEO_BGRX, 2, 2) else {
-            panic!("装不下的缓冲居然读出了画面");
+            panic!("裝不下的緩衝居然讀出了畫面");
         };
         assert!(error.contains("放不下"), "{error}");
         drop(buffer);

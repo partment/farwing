@@ -96,16 +96,16 @@ impl Ticket {
     pub fn commit(&self, point: Point) -> Result<()> {
         ensure!(
             point.valid() && self.alive.load(Ordering::Acquire),
-            "拖放已结束"
+            "拖放已結束"
         );
         let state = self.snapshot();
         ensure!(
             state.stage == Stage::Dragging && state.effect == wire::COPY,
-            "目标尚未接受拖放"
+            "目標尚未接受拖放"
         );
         self.input
             .try_send(Command::Commit(self.id, point))
-            .map_err(|_| anyhow::anyhow!("拖放提交队列不可用"))
+            .map_err(|_| anyhow::anyhow!("拖放提交佇列不可用"))
     }
     pub fn cancel(&self) {
         self.alive.store(false, Ordering::Release);
@@ -284,11 +284,11 @@ impl Endpoint {
         };
         self.input
             .try_send(Command::Incoming(packet))
-            .map_err(|_| anyhow::anyhow!("拖放接收队列已满或关闭"))?;
+            .map_err(|_| anyhow::anyhow!("拖放接收佇列已滿或關閉"))?;
         Ok(true)
     }
     pub fn begin(&self, paths: Vec<PathBuf>, point: Point) -> Result<Arc<Ticket>> {
-        ensure!(self.available() && point.valid(), "当前连接未允许原生拖放");
+        ensure!(self.available() && point.valid(), "目前連線未允許原生拖放");
         let id = (uuid::Uuid::new_v4().as_u128() as u64).max(1);
         let ticket = Arc::new(Ticket {
             id,
@@ -311,7 +311,7 @@ impl Endpoint {
                 .pointer_owner
                 .compare_exchange(0, id, Ordering::AcqRel, Ordering::Acquire)
                 .is_ok(),
-            "另一个拖放尚未交接完成"
+            "另一個拖放尚未交接完成"
         );
         if self
             .input
@@ -324,14 +324,14 @@ impl Endpoint {
                 Ordering::AcqRel,
                 Ordering::Acquire,
             );
-            anyhow::bail!("拖放启动队列已满或关闭");
+            anyhow::bail!("拖放啟動佇列已滿或關閉");
         }
         Ok(ticket)
     }
     fn probe(&self, point: Point, release: ReleaseSource) -> Result<Arc<Ticket>> {
         ensure!(
             self.available() && point.valid(),
-            "当前连接不能接管文件拖动"
+            "目前連線不能接管檔案拖曳"
         );
         let id = (uuid::Uuid::new_v4().as_u128() as u64).max(1);
         ensure!(
@@ -339,7 +339,7 @@ impl Endpoint {
                 .pointer_owner
                 .compare_exchange(0, id, Ordering::AcqRel, Ordering::Acquire)
                 .is_ok(),
-            "已有拖放正在进行"
+            "已有拖放正在進行"
         );
         self.shared.source_held.store(id, Ordering::Release);
         let ticket = Arc::new(Ticket {
@@ -375,7 +375,7 @@ impl Endpoint {
                 Ordering::AcqRel,
                 Ordering::Acquire,
             );
-            anyhow::bail!("拖出队列不可用");
+            anyhow::bail!("拖出佇列不可用");
         }
         Ok(ticket)
     }
@@ -504,7 +504,7 @@ impl Actor {
             entry.sequence = entry
                 .sequence
                 .checked_add(1)
-                .ok_or_else(|| anyhow::anyhow!("拖放序号用尽"))?;
+                .ok_or_else(|| anyhow::anyhow!("拖放序號用盡"))?;
             entry.sequence
         } else {
             u64::from(id != 0)
@@ -524,7 +524,7 @@ impl Actor {
             sequence,
             payload: Some(payload),
         })?;
-        tokio::select! { _=self.shared.stop.cancelled()=>{}, sent=self.output.send(Outgoing { token: self.token, bulk, data })=>{sent.map_err(|_| anyhow::anyhow!("拖放发送通道已关闭"))?;} }
+        tokio::select! { _=self.shared.stop.cancelled()=>{}, sent=self.output.send(Outgoing { token: self.token, bulk, data })=>{sent.map_err(|_| anyhow::anyhow!("拖放傳送通道已關閉"))?;} }
         if let Some(notify) = lock(&self.shared.output_ready).clone() {
             notify();
         }
@@ -539,7 +539,7 @@ impl Actor {
     ) -> Result<Entry> {
         ensure!(
             self.entries.len() < 4 && !self.entries.contains_key(&id),
-            "拖放会话已存在或数量过多"
+            "拖放工作階段已存在或數量過多"
         );
         let ticket = ticket.unwrap_or_else(|| {
             Arc::new(Ticket {
@@ -641,7 +641,7 @@ impl Actor {
             .iter()
             .find(|s| s.id == point.screen && s.width > 0 && s.height > 0)
             .cloned()
-            .ok_or_else(|| anyhow::anyhow!("拖放显示器已不可用"))
+            .ok_or_else(|| anyhow::anyhow!("拖放顯示器已不可用"))
     }
     fn position(&self, point: Point) -> Result<native::Position> {
         Self::screen_position(point, &self.screen(point)?)
@@ -823,7 +823,7 @@ impl Actor {
                         // 这一句就是主控接手的发令枪（见 `SourceReleased` 那条：
                         // 它拿它当「原按下已经交还」的证据）。没有它，拖出会一直
                         // 停在「正在准备文件」，所以两侧都记一笔。
-                        tracing::info!(drag = id, "原文件拖动已收场，交还主控");
+                        tracing::info!(drag = id, "原檔案拖曳已收場，交還主控");
                         let entry = self.entries.get_mut(&id).unwrap();
                         entry.source_released = true;
                         let _ = self.shared.pointer_owner.compare_exchange(
@@ -1043,7 +1043,7 @@ impl Actor {
                 point,
                 target
                     .as_ref()
-                    .ok_or_else(|| anyhow::anyhow!("拖放目标缺失"))?,
+                    .ok_or_else(|| anyhow::anyhow!("拖放目標遺失"))?,
             )?
         };
         offer.dragging(true);
@@ -1054,7 +1054,7 @@ impl Actor {
                     .pointer_owner
                     .compare_exchange(0, id, Ordering::AcqRel, Ordering::Acquire)
                     .is_ok(),
-            "另一个拖放正在使用鼠标"
+            "另一個拖放正在使用滑鼠"
         );
         let file = offer.clone();
         let commands = self.input.clone();
@@ -1231,8 +1231,8 @@ impl Actor {
                         .entries
                         .get_mut(&id)
                         .filter(|e| e.reverse && !e.sending)
-                        .ok_or_else(|| anyhow::anyhow!("未请求这个反向拖放"))?;
-                    ensure!(entry.point == begin.point.unwrap(), "拖出来源屏幕不符");
+                        .ok_or_else(|| anyhow::anyhow!("未請求這個反向拖放"))?;
+                    ensure!(entry.point == begin.point.unwrap(), "拖出來源螢幕不符");
                     entry.preserve_source &= begin.preserve;
                     if !entry.preserve_source {
                         drop(entry.release_source.take());
@@ -1249,10 +1249,10 @@ impl Actor {
                     self.role == Role::Host
                         && !begin.reverse
                         && self.shared.ready.load(Ordering::Acquire),
-                    "拖放方向未获许可"
+                    "拖放方向未獲授權"
                 );
                 if !self.shared.enabled.load(Ordering::Acquire) {
-                    self.finish(id, 4, "远端未允许文件拖放".into()).await?;
+                    self.finish(id, 4, "遠端未允許檔案拖放".into()).await?;
                     return Ok(());
                 }
                 let point = begin.point.unwrap();
@@ -1291,7 +1291,7 @@ impl Actor {
                         ensure!(
                             lock(&entry.ticket.snapshot).stage == Stage::Dragging
                                 && entry.native.is_some(),
-                            "拖放尚未就绪"
+                            "拖放尚未準備好"
                         );
                         entry.committed = true;
                         if let Some(offer) = &entry.offer {
@@ -1359,21 +1359,21 @@ impl Actor {
                     self.role == Role::Host
                         && self.shared.enabled.load(Ordering::Acquire)
                         && self.shared.ready.load(Ordering::Acquire),
-                    "当前不允许拖出文件"
+                    "目前不允許拖出檔案"
                 );
                 ensure!(
                     self.shared
                         .pointer_owner
                         .compare_exchange(0, id, Ordering::AcqRel, Ordering::Acquire)
                         .is_ok(),
-                    "已有拖放正在进行"
+                    "已有拖放正在進行"
                 );
                 let mut entry = self.entry(id, point, true, None)?;
                 entry.reverse = true;
                 let target = entry
                     .target
                     .clone()
-                    .ok_or_else(|| anyhow::anyhow!("拖出来源缺失"))?;
+                    .ok_or_else(|| anyhow::anyhow!("拖出來源遺失"))?;
                 let position = Self::screen_position(point, &target)?;
                 let alive = entry.ticket.alive.clone();
                 let binding = self.shared.clone();
@@ -1435,7 +1435,7 @@ impl Actor {
                     tracing::info!(
                         drag = id,
                         preserve = entry.preserve_source,
-                        "原文件拖动已收场，可以接手本地拖动了"
+                        "原檔案拖曳已收場，可以接手本機拖曳了"
                     );
                     entry.source_released = true;
                     if entry.preserve_source && !entry.committed && !entry.resuming {
@@ -1480,7 +1480,7 @@ impl Actor {
                     .as_ref()
                     .is_some_and(|target| !target_current(&self.shared, target))
             {
-                self.finish(id, 4, "显示器布局已变化，拖放已取消".into())
+                self.finish(id, 4, "顯示器設定已變化，拖放已取消".into())
                     .await?;
                 continue;
             }
@@ -1489,7 +1489,7 @@ impl Actor {
                     || (lock(&entry.ticket.snapshot).stage == Stage::Preparing
                         && entry.created_at.elapsed() > Duration::from_secs(30)))
             {
-                self.finish(id, 4, "拖放准备超时或显示器已断开".into())
+                self.finish(id, 4, "拖放準備逾時或顯示器已中斷連線".into())
                     .await?;
                 continue;
             }

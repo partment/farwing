@@ -35,7 +35,7 @@ impl Handle {
     pub(crate) fn send(&self, command: Command) -> Result<()> {
         self.commands
             .try_send(command)
-            .context("请等待当前操作完成")
+            .context("請等待目前操作完成")
     }
     pub(crate) fn set_enabled(&self, enabled: bool) {
         self.enabled.send_replace(enabled);
@@ -162,29 +162,29 @@ async fn connect(
     stop: &CancellationToken,
     takeover: Option<crate::session::controller::takeover::Approval>,
 ) -> Result<ControllerConnection> {
-    let list = tokio::select! {biased;_=stop.cancelled()=>anyhow::bail!("已取消连接"),result=client.list_devices()=>result?};
+    let list = tokio::select! {biased;_=stop.cancelled()=>anyhow::bail!("已取消連線"),result=client.list_devices()=>result?};
     let current = list
         .my_binded_devices
         .iter()
         .find(|d| d.device_id == device.device_id)
-        .context("设备已不在当前账号中")?;
+        .context("裝置已不在目前帳號中")?;
     ensure!(
         matches!(current.platform, 1 | 4)
             && current.controllable
             && current.controlled_support
             && current.is_connected(),
-        "设备当前不可连接"
+        "裝置目前不可連線"
     );
     ensure!(
         current.device_id != client.device_id(),
-        "不能连接本机虚拟设备"
+        "不能連線本機虛擬裝置"
     );
     let policy = client
         .feature_catalog()
         .policy(current.platform, &current.version_name);
     ensure!(
         policy.supports(crate::account::feature_ability::Feature::PortMapping),
-        "被控端版本不支持端口转发，请更新被控端"
+        "被控端版本不支援連接埠轉送，請更新被控端"
     );
     ControllerConnection::connect_mapping(client, current, policy, transport, stop, takeover).await
 }
@@ -255,7 +255,7 @@ async fn run(
                 let controller = connect(&client, &device, network, &cancel, approval).await?;
                 let ready = tokio::select! {
                     biased;
-                    _=cancel.cancelled()=>Err(anyhow::anyhow!("已取消连接")),
+                    _=cancel.cancelled()=>Err(anyhow::anyhow!("已取消連線")),
                     result=controller.wait_port_mapping_ready()=>result,
                 };
                 if let Err(error) = ready {
@@ -300,7 +300,7 @@ async fn run(
             lock(&state).error = Some(match result {
                 Ok(Err(e)) => e.to_string(),
                 Err(e) => e.to_string(),
-                _ => "设备连接已关闭".into(),
+                _ => "裝置連線已關閉".into(),
             });
             connection = None;
             request_stop = None;
@@ -428,10 +428,10 @@ async fn run(
                                 let old=&next[index];
                                 if old.enabled && (old.protocol!=rule.protocol || old.target!=rule.target || old.remote_port!=rule.remote_port || old.local_addr!=rule.local_addr || old.local_port!=rule.local_port) {rule.id=new_id();}
                                 next[index]=rule;
-                            } else {ensure!(next.len()<256,"规则过多");next.push(rule);}
+                            } else {ensure!(next.len()<256,"規則過多");next.push(rule);}
                         },
                         Command::Delete(id)=>next.retain(|r|r.id!=id),
-                        Command::Enable(id,value)=>{next.iter_mut().find(|r|r.id==id).context("规则不存在")?.enabled=value;},
+                        Command::Enable(id,value)=>{next.iter_mut().find(|r|r.id==id).context("規則不存在")?.enabled=value;},
                         Command::Retry|Command::Probe(_)|Command::Takeover(..)=>{},
                     }
                     store.save(&next)?;rules=next;Ok(())

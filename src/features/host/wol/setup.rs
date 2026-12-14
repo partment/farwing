@@ -48,14 +48,14 @@ impl Handle {
         }
         ensure!(
             !self.0.busy.swap(true, Ordering::AcqRel),
-            "远程开机设置正在处理，请等待完成"
+            "遠端開機設定正在處理，請等待完成"
         );
         let result = super::super::lock(&self.0.sender)
             .as_ref()
-            .context("本机账号后台尚未就绪")
+            .context("本機帳號背景尚未準備好")
             .and_then(|tx| {
                 tx.try_send(action)
-                    .map_err(|_| anyhow::anyhow!("远程开机设置任务不可用"))
+                    .map_err(|_| anyhow::anyhow!("遠端開機設定工作不可用"))
             });
         if result.is_err() {
             self.0.busy.store(false, Ordering::Release);
@@ -88,7 +88,7 @@ impl Running {
                     client.host.wol.change();
                 }
                 Err(e) => {
-                    status.error = Some(format!("读取远程开机状态失败：{e}"));
+                    status.error = Some(format!("讀取遠端開機狀態失敗：{e}"));
                 }
             }
             client.host.wol_setup_status(status.clone());
@@ -96,7 +96,7 @@ impl Running {
                 let action = tokio::select! {biased;_=token.cancelled()=>break,v=rx.recv()=>match v {Some(v)=>v,None=>break}};
                 status.busy = true;
                 status.error = None;
-                status.message = "正在处理远程开机设置…".into();
+                status.message = "正在處理遠端開機設定…".into();
                 client.host.wol_setup_status(status.clone());
                 let result = perform(&client, action, &mut status, &token).await;
                 let enabled = status.enabled == Some(true);
@@ -106,7 +106,7 @@ impl Running {
                 status.busy = false;
                 if let Err(e) = result {
                     status.error = Some(format!("{e:#}"));
-                    status.message = "操作未完成，请检查当前状态".into();
+                    status.message = "操作未完成，請檢查目前狀態".into();
                 }
                 client.host.wol_setup_status(status.clone());
                 worker.0.busy.store(false, Ordering::Release);
@@ -131,13 +131,13 @@ async fn hardware(
 ) -> Result<Vec<Adapter>> {
     tokio::task::spawn_blocking(move || {
         if configure {
-            network::setup::configure(key.as_ref().context("未选择网卡")?, &token)
+            network::setup::configure(key.as_ref().context("未選擇網路卡")?, &token)
         } else {
             network::setup::inspect(key.as_ref(), false, &token)
         }
     })
     .await
-    .context("网卡设置任务中断")?
+    .context("網路卡設定工作中斷")?
 }
 async fn inventory() -> Result<Vec<network::Interface>> {
     tokio::task::spawn_blocking(network::inventory).await?
@@ -145,7 +145,7 @@ async fn inventory() -> Result<Vec<network::Interface>> {
 fn active(client: &HostClient, stop: &CancellationToken) -> Result<()> {
     ensure!(
         !stop.is_cancelled() && client.is_active() && !client.is_guest(),
-        "账号已结束"
+        "帳號已結束"
     );
     Ok(())
 }
@@ -180,23 +180,23 @@ async fn perform(
             status.checked = true;
             status.enabled = None;
             status.enabled = Some(cloud?);
-            status.message = "检查完成".into();
+            status.message = "檢查完成".into();
         }
         Action::Configure(key) => {
             ensure!(
                 status.checked && status.adapters.iter().any(|a| a.key == key),
-                "请先检查并选择网卡"
+                "請先檢查並選擇網路卡"
             );
             let rows = hardware(Some(key.clone()), true, stop.clone()).await?;
             active(client, stop)?;
-            let adapter = rows.into_iter().next().context("目标网卡已移除")?;
+            let adapter = rows.into_iter().next().context("目標網路卡已移除")?;
             let partial = !adapter.errors.is_empty();
             status.adapters.retain(|a| a.key != key);
             status.adapters.push(adapter);
             status.message = if partial {
-                "部分网卡设置未完成；请查看各项结果"
+                "部分網路卡設定未完成。請查看各項結果"
             } else {
-                "已配置并复查；部分驱动设置需下次重启生效，未重启网卡"
+                "已設定並複查。部分驅動程式設定需下次重新啟動生效，未重新啟動網路卡"
             }
             .into();
         }
@@ -204,16 +204,16 @@ async fn perform(
             adapter: key,
             confirmed,
         } => {
-            ensure!(confirmed, "请先确认网卡与 BIOS 已配置");
-            ensure!(client.host.remotely_controllable(), "请先允许被控");
+            ensure!(confirmed, "請先確認網路卡與 BIOS 已設定");
+            ensure!(client.host.remotely_controllable(), "請先允許遠端控制");
             ensure!(
                 status.checked && status.adapters.iter().any(|a| a.key == key),
-                "请先检查并选择网卡"
+                "請先檢查並選擇網路卡"
             );
             // Revalidate physical identity and current network just before any cloud write.
             let rows = hardware(Some(key.clone()), false, stop.clone()).await?;
-            let adapter = rows.into_iter().next().context("目标网卡已移除")?;
-            ensure!(adapter.connected, "选中的有线网卡尚未连接");
+            let adapter = rows.into_iter().next().context("目標網路卡已移除")?;
+            ensure!(adapter.connected, "選取的有線網路卡尚未連線");
             let info = inventory()
                 .await?
                 .into_iter()
@@ -225,58 +225,58 @@ async fn perform(
                             .collect::<String>()
                             .eq_ignore_ascii_case(&key.mac)
                 })
-                .context("网卡没有可登记的IPv4网络")?;
+                .context("網路卡沒有可登記的IPv4網路")?;
             // Relay registration also uses the primary route; avoid two independent owners
             // repeatedly replacing a device's LAN identity with different adapters.
             ensure!(
                 info.default_metric.is_some(),
-                "请选择当前默认网络的有线网卡"
+                "請選擇目前預設網路的有線網路卡"
             );
             ensure!(
                 inventory()
                     .await?
                     .first()
                     .is_some_and(|i| i.index == info.index),
-                "默认网络已变化，请重新检查"
+                "預設網路已變化，請重新檢查"
             );
             active(client, stop)?;
             client
                 .wol_info(info.registration())
                 .await
-                .context("网络登记失败，未开启远程开机")?;
+                .context("網路登記失敗，未開啟遠端開機")?;
             active(client, stop)?;
-            ensure!(client.host.remotely_controllable(), "允许被控已关闭");
+            ensure!(client.host.remotely_controllable(), "允許遠端控制已關閉");
             status.enabled = None;
             let saved = client.set_wol_enabled(true).await;
             let readback = client.wol_enabled().await;
             status.enabled = readback.as_ref().ok().copied();
-            saved.context("开启请求未确认；不会自动重发，请重新检查云端状态")?;
+            saved.context("開啟請求未確認。不會自動重發，請重新檢查雲端狀態")?;
             ensure!(
-                readback.context("服务器已接受设置，但状态回读失败；请重新检查")?,
-                "服务器已接受设置，但回读仍为关闭；未确认生效"
+                readback.context("伺服器已接受設定，但狀態回讀失敗。請重新檢查")?,
+                "伺服器已接受設定，但回讀仍為關閉。未確認生效"
             );
             active(client, stop)?;
             // Only the validated portable account owner installs login startup,
             // after cloud confirmation. A rejected/stale GUI request has no side effects.
             if !crate::platform::host_service::resident::is_owner() {
                 crate::platform::host_service::startup::set_image(true, &std::env::current_exe()?)
-                    .context("云端开机许可已开启，但登录自启动设置失败")?;
+                    .context("雲端開機授權已開啟，但登入自動啟動設定失敗")?;
             }
             client.host.wol.refresh();
-            status.message = "已开启本设备远程开机；硬件实际唤醒仍取决于网卡和 BIOS".into();
+            status.message = "已開啟這台裝置遠端開機。硬體實際喚醒仍取決於網路卡和 BIOS".into();
         }
         Action::Disable => {
             status.enabled = None;
             let saved = client.set_wol_enabled(false).await;
             let readback = client.wol_enabled().await;
             status.enabled = readback.as_ref().ok().copied();
-            saved.context("关闭请求未确认；不会自动重发，请重新检查云端状态")?;
+            saved.context("關閉請求未確認。不會自動重發，請重新檢查雲端狀態")?;
             ensure!(
-                !readback.context("服务器已接受设置，但状态回读失败；请重新检查")?,
-                "服务器已接受设置，但回读仍为开启；未确认生效"
+                !readback.context("伺服器已接受設定，但狀態回讀失敗。請重新檢查")?,
+                "伺服器已接受設定，但回讀仍為開啟。未確認生效"
             );
             client.host.wol.refresh();
-            status.message = "已关闭本设备远程开机；网卡配置保持不变".into();
+            status.message = "已關閉這台裝置遠端開機。網路卡設定保持不變".into();
         }
     }
     Ok(())

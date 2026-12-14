@@ -23,7 +23,7 @@ const STATUS_CONFIRMED: i32 = 4;
 pub(crate) struct QrExpired;
 impl std::fmt::Display for QrExpired {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str("二维码已过期")
+        f.write_str("QR Code 已過期")
     }
 }
 impl std::error::Error for QrExpired {}
@@ -50,26 +50,26 @@ pub enum LoginProgress {
 pub async fn interactive_login() -> Result<LoginOutcome> {
     login_with_progress(|progress| match progress {
         LoginProgress::ValidatingSavedSession => {
-            println!("正在验证保存的登录态……");
+            println!("正在驗證儲存的登入狀態…");
         }
         LoginProgress::RegisteringDevice => {
-            println!("正在初始化本机设备身份……");
+            println!("正在初始化本機裝置身分…");
         }
         LoginProgress::DeviceRegistered => {
-            println!("本机设备已注册，并保存到系统凭据存储。");
+            println!("本機裝置已註冊，並儲存到系統認證資料儲存。");
         }
         LoginProgress::QrReady(content) => {
             if let Ok(code) = QrCode::with_error_correction_level(content.as_bytes(), EcLevel::L) {
                 let image = code.render::<unicode::Dense1x2>().quiet_zone(true).build();
-                println!("请使用 UU 手机端扫描以下二维码（二维码内容不会以明文写入日志）：\n");
+                println!("請使用 UU 手機版掃描以下 QR Code（QR Code 內容不會以明文寫入記錄）：\n");
                 println!("{image}");
             }
         }
-        LoginProgress::WaitingForScan => println!("状态：等待扫码"),
-        LoginProgress::Scanned => println!("状态：已扫码，等待手机确认"),
-        LoginProgress::CanceledRefreshing => println!("状态：手机端已取消，正在生成新的二维码"),
-        LoginProgress::Confirmed => println!("状态：手机端已确认"),
-        LoginProgress::SubmittingSms => println!("正在验证短信验证码……"),
+        LoginProgress::WaitingForScan => println!("狀態：等待掃描 QR Code"),
+        LoginProgress::Scanned => println!("狀態：已掃描 QR Code，等待手機確認"),
+        LoginProgress::CanceledRefreshing => println!("狀態：手機版已取消，正在產生新的 QR Code"),
+        LoginProgress::Confirmed => println!("狀態：手機版已確認"),
+        LoginProgress::SubmittingSms => println!("正在驗證簡訊驗證碼…"),
     })
     .await
 }
@@ -104,7 +104,7 @@ impl LoginCommitGate {
     pub(crate) async fn enter(&self) -> Result<tokio::sync::OwnedMutexGuard<bool>> {
         let permit = self.0.clone().lock_owned().await;
         if *permit {
-            bail!("登录已完成");
+            bail!("登入已完成");
         }
         Ok(permit)
     }
@@ -120,7 +120,7 @@ impl PreparedLogin {
                 mut permit,
             } => {
                 if !KeyringSessionStore::new()?.save_if_matches(expected.as_ref(), &session)? {
-                    bail!("登录状态已在其他进程中改变，请重新登录");
+                    bail!("登入狀態已在其他處理程序中改變，請重新登入");
                 }
                 *permit = true;
                 Ok(LoginOutcome::New)

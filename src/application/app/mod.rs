@@ -75,7 +75,7 @@ pub fn run(options: GuiOptions) -> Result<()> {
         Err(error) => (
             LocalDisplayInfo::FALLBACK,
             Some(format!(
-                "显示器探测失败（{error:#}），暂用 1920×1080 @ 60 Hz"
+                "顯示器探測失敗（{error:#}），暫用 1920×1080 @ 60 Hz"
             )),
         ),
     };
@@ -88,7 +88,7 @@ pub fn run(options: GuiOptions) -> Result<()> {
             Ok(mode) => (mode, None),
             Err(error) => (
                 crate::application::viewer::ViewerWindowMode::default(),
-                Some(format!("读取设备窗口模式失败，暂用共享窗口：{error:#}")),
+                Some(format!("讀取裝置視窗模式失敗，暫用分享視窗：{error:#}")),
             ),
         };
     let display_warning = match (display_warning, mode_warning) {
@@ -173,22 +173,22 @@ impl StartupStage {
     }
     fn title(self) -> &'static str {
         match self {
-            Self::Identity => "读取本机身份",
-            Self::Credentials => "读取登录凭据",
-            Self::Media => "检查本机媒体能力",
-            Self::Device => "初始化设备会话",
-            Self::Account => "校验账号登录状态",
-            Self::Devices => "获取设备清单",
+            Self::Identity => "讀取本機身分",
+            Self::Credentials => "讀取登入認證資料",
+            Self::Media => "檢查本機媒體能力",
+            Self::Device => "初始化裝置工作階段",
+            Self::Account => "驗證帳號登入狀態",
+            Self::Devices => "取得裝置清單",
         }
     }
     fn detail(self) -> &'static str {
         match self {
-            Self::Identity => "正在读取系统凭据库中的本机身份并启动会话服务。",
-            Self::Credentials => "正在读取已保存的账号凭据，准备恢复上次登录。",
-            Self::Media => "正在检查显示器和视频编码能力，完成后连接将复用检查结果。",
-            Self::Device => "正在与 UU 服务同步本机身份，建立设备会话。",
-            Self::Account => "正在向 UU 服务验证已保存的登录凭据并读取账号信息。",
-            Self::Devices => "正在获取账号设备列表和在线状态，首批设备就绪后进入主界面。",
+            Self::Identity => "正在讀取系統認證資料庫中的本機身分並啟動工作階段服務。",
+            Self::Credentials => "正在讀取已儲存的帳號認證資料，準備恢復上次登入。",
+            Self::Media => "正在檢查顯示器和視訊編碼能力，完成後連線將複用檢查結果。",
+            Self::Device => "正在與 UU 服務同步本機身分，建立裝置工作階段。",
+            Self::Account => "正在向 UU 服務驗證已儲存的登入認證資料並讀取帳號資訊。",
+            Self::Devices => "正在取得帳號裝置清單和上線狀態，首批裝置準備完成後進入主介面。",
         }
     }
 }
@@ -299,7 +299,7 @@ impl DeviceCenterApp {
             host: None,
             notifications: notifications::Center::new(ctx),
             status: display_warning.map_or_else(
-                || StatusMessage::info("正在读取设备并建立本机在线状态"),
+                || StatusMessage::info("正在讀取裝置並建立本機已上線狀態"),
                 StatusMessage::warning,
             ),
             #[cfg(target_os = "linux")]
@@ -342,7 +342,7 @@ impl DeviceCenterApp {
                         }
                         Err(error) => {
                             self.exit_requested = false;
-                            self.status = StatusMessage::error(format!("后台尚未退出：{error}"));
+                            self.status = StatusMessage::error(format!("背景尚未結束：{error}"));
                             ctx.send_viewport_cmd(egui::ViewportCommand::Visible(true));
                         }
                     }
@@ -402,10 +402,10 @@ impl DeviceCenterApp {
                         match result {
                             Ok(()) => {
                                 self.status =
-                                    StatusMessage::success("远端文件已挂载，可在文件管理器中打开")
+                                    StatusMessage::success("遠端檔案已掛載，可在檔案管理員中開啟")
                             }
                             Err(error) => {
-                                self.status = StatusMessage::error(format!("挂载失败：{error}"))
+                                self.status = StatusMessage::error(format!("掛載失敗：{error}"))
                             }
                         }
                     }
@@ -416,7 +416,7 @@ impl DeviceCenterApp {
                     if generation == self.login_generation
                         && let Err(error) = result
                     {
-                        self.status = StatusMessage::error(format!("结束挂载失败：{error}"));
+                        self.status = StatusMessage::error(format!("結束掛載失敗：{error}"));
                     }
                 }
                 GuiEvent::PowerDispatched(generation, id, action) => {
@@ -444,7 +444,7 @@ impl DeviceCenterApp {
                     self.refreshed_at = Some(Instant::now());
                     self.refresh_pending = false;
                     if !self.status.kind.is_alert() {
-                        self.status = StatusMessage::success("设备状态已刷新");
+                        self.status = StatusMessage::success("裝置狀態已重新整理");
                     }
                     self.login_restoring = false;
                     self.auto_connect_after_power(&back_online);
@@ -465,7 +465,7 @@ impl DeviceCenterApp {
                             Err(error) => {
                                 self.tags = None;
                                 self.status =
-                                    StatusMessage::error(format!("标签存储不可用：{error:#}"));
+                                    StatusMessage::error(format!("標籤儲存不可用：{error:#}"));
                             }
                         }
                     }
@@ -504,7 +504,7 @@ impl DeviceCenterApp {
                         }
                         Ok(MutationOutcome::Power(accepted)) => {
                             self.accept_power(*accepted);
-                            StatusMessage::info("电源请求已受理，正在观察设备状态")
+                            StatusMessage::info("電源請求已接受，正在觀察裝置狀態")
                         }
                         Err(message) => StatusMessage::warning(message),
                     };
@@ -554,7 +554,7 @@ impl DeviceCenterApp {
                     self.status = StatusMessage::warning(message);
                     self.login_restoring = false;
                     self.login_error = Some(self.status.text.clone());
-                    self.login_status = "无法恢复登录".into();
+                    self.login_status = "無法恢復登入".into();
                     self.login_qr = None;
                 }
                 GuiEvent::SignedOut => {
@@ -575,8 +575,8 @@ impl DeviceCenterApp {
                         if attempt == self.phone.generation && self.phone.submitting {
                             self.phone.error = None;
                             self.phone.status = match progress {
-                                LoginProgress::SubmittingSms => "正在验证验证码…",
-                                _ => "正在准备登录…",
+                                LoginProgress::SubmittingSms => "正在核對驗證碼…",
+                                _ => "正在準備登入…",
                             }
                             .into();
                         }
@@ -588,40 +588,40 @@ impl DeviceCenterApp {
                     self.login_error = None;
                     match progress {
                         LoginProgress::ValidatingSavedSession => {
-                            self.login_status = "正在恢复登录…".to_owned();
+                            self.login_status = "正在恢復登入…".to_owned();
                         }
                         LoginProgress::RegisteringDevice => {
-                            self.login_status = "正在准备登录…".to_owned();
+                            self.login_status = "正在準備登入…".to_owned();
                         }
                         LoginProgress::DeviceRegistered => {
-                            self.login_status = "正在获取二维码…".to_owned();
+                            self.login_status = "正在取得 QR Code…".to_owned();
                         }
                         LoginProgress::QrReady(content) => match qr_texture(ctx, &content) {
                             Ok(texture) => {
                                 self.login_qr = Some(texture);
-                                self.login_status = "使用 UU 远程手机端扫码".to_owned();
+                                self.login_status = "使用 手機上的 UU 遠端掃描 QR Code".to_owned();
                             }
                             Err(error) => {
                                 self.cancel_qr_login();
-                                self.login_status = "二维码生成失败".into();
-                                self.login_error = Some(format!("生成登录二维码失败：{error:#}"));
+                                self.login_status = "QR Code 產生失敗".into();
+                                self.login_error = Some(format!("產生登入 QR Code 失敗：{error:#}"));
                             }
                         },
                         LoginProgress::WaitingForScan => {
-                            self.login_status = "使用 UU 远程手机端扫码".to_owned();
+                            self.login_status = "使用 手機上的 UU 遠端掃描 QR Code".to_owned();
                         }
                         LoginProgress::Scanned => {
-                            self.login_status = "已扫码，请在手机端确认".to_owned();
+                            self.login_status = "已掃描 QR Code，請在手機版確認".to_owned();
                         }
                         LoginProgress::CanceledRefreshing => {
                             self.login_qr = None;
-                            self.login_status = "正在刷新二维码…".to_owned();
+                            self.login_status = "正在重新整理 QR Code…".to_owned();
                         }
                         LoginProgress::Confirmed => {
-                            self.login_status = "正在登录…".to_owned();
+                            self.login_status = "正在登入…".to_owned();
                         }
                         LoginProgress::SubmittingSms => {
-                            self.login_status = "正在验证验证码…".into()
+                            self.login_status = "正在核對驗證碼…".into()
                         }
                     }
                 }
@@ -640,8 +640,8 @@ impl DeviceCenterApp {
                             self.login_restoring = true;
                             self.startup_stage = StartupStage::Device;
                             self.startup_stage_since = Instant::now();
-                            self.login_status = "登录成功，正在加载设备…".to_owned();
-                            self.status = StatusMessage::success("登录成功，正在加载设备");
+                            self.login_status = "登入成功，正在載入裝置…".to_owned();
+                            self.status = StatusMessage::success("登入成功，正在載入裝置");
                             self.refresh_pending = true;
                         }
                         Err(error) if method == LoginMethod::Phone => {
@@ -663,14 +663,14 @@ impl DeviceCenterApp {
                                     .downcast_ref::<crate::account::api::ApiFailure>()
                                     .is_some_and(|e| e.code == 1190)
                             {
-                                "二维码已过期，请刷新后重新扫码".into()
+                                "QR Code 已過期，請重新整理後重新掃描 QR Code".into()
                             } else {
                                 format!("{error:#}")
                             };
                             self.login_restoring = false;
                             self.login_error = Some(message.clone());
-                            self.login_status = "登录未完成".to_owned();
-                            self.status = StatusMessage::error(format!("登录失败：{message}"));
+                            self.login_status = "登入未完成".to_owned();
+                            self.status = StatusMessage::error(format!("登入失敗：{message}"));
                         }
                     }
                 }
@@ -686,7 +686,7 @@ impl DeviceCenterApp {
                     self.presence = PresenceState::Offline;
                     self.status = StatusMessage::warning(message);
                     self.refresh_pending = false;
-                    self.login_status = "登录已失效".into();
+                    self.login_status = "登入已失效".into();
                 }
                 GuiEvent::LoggedOut(outcome) => {
                     self.qr_running = false;
@@ -699,12 +699,12 @@ impl DeviceCenterApp {
                     self.presence = PresenceState::Offline;
                     self.status = match (outcome.remote_error, outcome.local_error) {
                         (_, Some(error)) => StatusMessage::error(format!(
-                            "账号会话已停止，但本地凭据删除失败：{error}"
+                            "帳號工作階段已停止，但本機認證資料刪除失敗：{error}"
                         )),
                         (Some(error), None) => StatusMessage::warning(format!(
-                            "已清除本地登录，服务端退出未确认：{error}"
+                            "已清除本機登入，伺服器端結束未確認：{error}"
                         )),
-                        (None, None) => StatusMessage::success("已退出登录，本机设备已从账号移除"),
+                        (None, None) => StatusMessage::success("已登出，本機裝置已從帳號移除"),
                     };
                     self.login_restoring = false;
                     self.login_running = false;
@@ -715,7 +715,7 @@ impl DeviceCenterApp {
                         .is_alert()
                         .then(|| self.status.text.clone());
                     self.login_status = if self.login_error.is_some() {
-                        "退出未完成".into()
+                        "結束未完成".into()
                     } else {
                         String::new()
                     };
@@ -741,7 +741,7 @@ impl DeviceCenterApp {
                     }
                     match result {
                         Ok(()) => {
-                            self.phone.status = "验证码已发送".into();
+                            self.phone.status = "驗證碼已傳送".into();
                             self.phone.error = None;
                         }
                         Err(error) => {
@@ -792,11 +792,11 @@ impl DeviceCenterApp {
             }
             self.status = match result {
                 Ok(crate::session::controller::windows::ViewerEnd::Closed) => {
-                    StatusMessage::success(format!("{alias} 的观看窗口已关闭"))
+                    StatusMessage::success(format!("{alias} 的觀看視窗已關閉"))
                 }
                 Ok(crate::session::controller::windows::ViewerEnd::RoomReleased) => {
                     StatusMessage::notice(format!(
-                        "与 {alias} 的连接已结束，可能已被其他设备断开或接管"
+                        "與 {alias} 的連線已結束，可能已被其他裝置中斷連線或接管"
                     ))
                 }
                 Ok(crate::session::controller::windows::ViewerEnd::TakeoverRequired(
@@ -807,10 +807,10 @@ impl DeviceCenterApp {
                         self.takeover_waiting
                             .push_back((generation, *device, audio_only));
                     }
-                    StatusMessage::info("等待确认接管")
+                    StatusMessage::info("等待確認接管")
                 }
                 Err(error) => StatusMessage::error(format!(
-                    "{alias} 的观看窗口已停止（{error}），请查看诊断日志"
+                    "{alias} 的觀看視窗已停止（{error}），請查看診斷記錄"
                 )),
             };
             if self.devices.is_some() && !self.logout_pending {
@@ -830,7 +830,7 @@ impl DeviceCenterApp {
             self.logout_sent = self.worker.commands.send(GuiCommand::Logout).is_ok();
             if !self.logout_sent {
                 self.logout_pending = false;
-                self.status = StatusMessage::error("设备后台服务已经停止，尚未执行账号退出");
+                self.status = StatusMessage::error("裝置背景服務已經停止，尚未執行帳號結束");
             }
         }
         if let Some(id) = self
@@ -868,7 +868,7 @@ impl DeviceCenterApp {
         self.sync_login_running();
         self.login_qr = None;
         self.login_error = None;
-        self.login_status = "正在准备登录…".to_owned();
+        self.login_status = "正在準備登入…".to_owned();
         if self
             .worker
             .commands
@@ -880,8 +880,8 @@ impl DeviceCenterApp {
         {
             self.qr_running = false;
             self.sync_login_running();
-            self.login_status = "登录服务不可用".into();
-            self.login_error = Some("设备后台服务已经停止".to_owned());
+            self.login_status = "登入服務不可用".into();
+            self.login_error = Some("裝置背景服務已經停止".to_owned());
         }
     }
 
@@ -921,7 +921,7 @@ impl DeviceCenterApp {
     fn login_restore_error(&mut self, message: &str) {
         if self.devices.is_none() && self.catalog.is_none() && !self.login_running {
             self.login_restoring = false;
-            self.login_status = "连接失败".into();
+            self.login_status = "連線失敗".into();
             self.login_error = Some(message.to_owned());
         }
     }
@@ -931,7 +931,7 @@ impl DeviceCenterApp {
             || self.mutation_pending
             || (self.assist.busy && !self.assist.querying)
         {
-            self.status = StatusMessage::warning("请等待设备操作完成再退出账号");
+            self.status = StatusMessage::warning("請等待裝置操作完成再登出");
             return;
         }
         self.logout_confirmation = true;
@@ -1059,7 +1059,7 @@ impl DeviceCenterApp {
             if let Some(id) = change.close_target() {
                 self.stop_device_viewers(id);
             }
-            self.status = StatusMessage::info("正在等待目标连接结束，随后执行设备操作");
+            self.status = StatusMessage::info("正在等待目標連線結束，隨後執行裝置操作");
             self.queued_mutation = Some(change);
         } else {
             self.send_mutation(change);
@@ -1078,19 +1078,19 @@ impl DeviceCenterApp {
             .is_err()
         {
             self.mutation_pending = false;
-            self.status = StatusMessage::error("后台服务已停止，未发送设备操作");
+            self.status = StatusMessage::error("背景服務已停止，未傳送裝置操作");
             self.pending_power = None;
         } else {
-            self.status = StatusMessage::info("正在处理设备操作…");
+            self.status = StatusMessage::info("正在處理…");
         }
     }
 
     fn request_refresh(&mut self) {
         if self.worker.commands.send(GuiCommand::Refresh).is_ok() {
             self.refresh_pending = true;
-            self.status = StatusMessage::info("正在刷新设备状态");
+            self.status = StatusMessage::info("正在重新整理裝置狀態");
         } else {
-            self.status = StatusMessage::error("设备后台服务已经停止");
+            self.status = StatusMessage::error("裝置背景服務已經停止");
         }
     }
 
@@ -1102,11 +1102,11 @@ impl DeviceCenterApp {
             return;
         }
         let Some(device) = self.selected_device().cloned() else {
-            self.status = StatusMessage::warning("请先选择设备");
+            self.status = StatusMessage::warning("請先選擇裝置");
             return;
         };
         if !self.is_viewing_target(&device.device_id) {
-            self.status = StatusMessage::warning("此设备仅用于账号管理，不能观看");
+            self.status = StatusMessage::warning("這台裝置僅用於帳號管理，不能觀看");
             return;
         }
         if let Err(message) = connectability_error(&device) {
@@ -1136,20 +1136,20 @@ impl DeviceCenterApp {
 
     fn viewer_action_issue(&self, device: &DeviceInfo) -> Option<String> {
         if self.logout_pending {
-            Some("正在退出账号".into())
+            Some("正在登出".into())
         } else if self.mutation_pending {
-            Some("正在处理设备操作".into())
+            Some("正在處理裝置操作".into())
         } else if self
             .viewers
             .opening
             .contains_key(&viewing::Key::Device(device.device_id.clone()))
         {
-            Some("正在打开该设备的观看窗口".into())
+            Some("正在開啟該裝置的觀看視窗".into())
         } else if self
             .viewer_for_device(&device.device_id)
             .is_some_and(|s| s.closing)
         {
-            Some("正在关闭该设备的观看窗口".into())
+            Some("正在關閉該裝置的觀看視窗".into())
         } else {
             connectability_error(device).err()
         }
@@ -1229,7 +1229,7 @@ impl DeviceCenterApp {
             .is_err()
         {
             self.viewers.opening.remove(&key);
-            self.status = StatusMessage::error("设备后台服务已停止");
+            self.status = StatusMessage::error("裝置背景服務已停止");
         }
     }
     /// An install, update or uninstall of the Windows components is running.
@@ -1250,7 +1250,7 @@ impl DeviceCenterApp {
         self.exit_pending = self.worker.commands.send(GuiCommand::PrepareExit).is_ok();
         if !self.exit_pending {
             self.exit_requested = false;
-            self.status = StatusMessage::error("后台线程已停止，无法确认被控是否退出");
+            self.status = StatusMessage::error("背景執行緒已停止，無法確認被控是否結束");
         }
     }
     fn has_viewers(&self) -> bool {
@@ -1397,22 +1397,22 @@ fn all_devices(devices: &DeviceList) -> impl Iterator<Item = (&'static str, &Dev
     devices
         .my_binded_devices
         .iter()
-        .map(|device| ("我的设备", device))
+        .map(|device| ("我的裝置", device))
 }
 
 fn connectability_error(device: &DeviceInfo) -> std::result::Result<(), String> {
     if !device.is_connected() {
-        return Err(format!("{} 当前离线", display_alias(device)));
+        return Err(format!("{} 目前離線", display_alias(device)));
     }
     if !device.controlled_support || !device.controllable {
-        return Err(format!("{} 当前没有开放远程控制", display_alias(device)));
+        return Err(format!("{} 目前沒有開放遠端控制", display_alias(device)));
     }
     Ok(())
 }
 
 fn display_alias(device: &DeviceInfo) -> &str {
     if device.alias.is_empty() {
-        "未命名设备"
+        "未命名裝置"
     } else {
         &device.alias
     }

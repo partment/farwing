@@ -12,11 +12,11 @@ impl ConnectionProgressApp {
                 ui.add_space(12.0);
                 ui.label(
                     egui::RichText::new(if failed {
-                        "连接失败"
+                        "連線失敗"
                     } else if ready {
-                        "已连接"
+                        "已連線"
                     } else {
-                        "正在连接"
+                        "正在連線"
                     })
                     .size(theme::SMALL)
                     .color(theme::MUTED),
@@ -32,11 +32,11 @@ impl ConnectionProgressApp {
                 );
                 ui.add_space(28.0);
                 let stages = [
-                    (1, "检查设备"),
-                    (3, "创建会话"),
-                    (4, "建立连接"),
-                    (6, "选择线路"),
-                    (9, "准备画面"),
+                    (1, "檢查裝置"),
+                    (3, "建立工作階段"),
+                    (4, "建立連線"),
+                    (6, "選擇連線方式"),
+                    (9, "準備畫面"),
                 ];
                 let active = stages
                     .iter()
@@ -103,7 +103,7 @@ impl ConnectionProgressApp {
                 ui.separator();
                 ui.add_space(8.0);
                 ui.label(
-                    egui::RichText::new("连接记录")
+                    egui::RichText::new("連線記錄")
                         .size(theme::SMALL)
                         .color(theme::MUTED),
                 );
@@ -230,15 +230,15 @@ impl ConnectionProgressApp {
                         );
                         content.add_space(10.0);
                         let phase = if failed {
-                            "连接失败"
+                            "連線失敗"
                         } else if ready {
-                            "连接成功，正在显示画面"
+                            "連線成功，正在顯示畫面"
                         } else {
                             match self.current.step {
-                                0..=2 => "正在检查设备状态…",
-                                3..=5 => "正在建立安全连接…",
-                                6..=8 => "正在连接远程设备…",
-                                _ => "正在准备远程画面…",
+                                0..=2 => "正在檢查裝置狀態…",
+                                3..=5 => "正在建立安全連線…",
+                                6..=8 => "正在連接遠端裝置…",
+                                _ => "正在準備遠端畫面…",
                             }
                         };
                         content.label(
@@ -262,9 +262,9 @@ impl ConnectionProgressApp {
                         content.add_space(6.0);
                         if content
                             .add(controls::quiet_button(if self.details_open {
-                                "收起连接详情"
+                                "收合連線詳細資料"
                             } else {
-                                "连接详情"
+                                "連線詳細資料"
                             }))
                             .clicked()
                         {

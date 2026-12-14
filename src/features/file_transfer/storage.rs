@@ -100,7 +100,7 @@ fn no_follow_dir(options: &mut OpenOptions) -> &mut OpenOptions {
 pub(super) fn safe_relative(name: &str) -> Result<PathBuf> {
     ensure!(
         !name.is_empty() && name.encode_utf16().count() < 30_000,
-        "文件名为空或过长"
+        "檔名為空或過長"
     );
     let mut result = PathBuf::new();
     for part in name.split(['\\', '/']) {
@@ -109,7 +109,7 @@ pub(super) fn safe_relative(name: &str) -> Result<PathBuf> {
                 && !matches!(part, "." | "..")
                 && !part.ends_with(['.', ' '])
                 && !part.chars().any(|c| c < ' ' || ":<>\"|?*".contains(c)),
-            "远端返回了不安全的文件路径"
+            "遠端返回了不安全的檔案路徑"
         );
         let stem = part.split('.').next().unwrap_or("").to_uppercase();
         ensure!(
@@ -122,29 +122,29 @@ pub(super) fn safe_relative(name: &str) -> Result<PathBuf> {
                     n,
                     "1" | "2" | "3" | "4" | "5" | "6" | "7" | "8" | "9" | "¹" | "²" | "³"
                 )),
-            "不能使用设备名作为文件名"
+            "不能使用裝置名作為檔名"
         );
         result.push(part);
     }
     Ok(result)
 }
 pub(super) fn validate_manifest(files: &[FileInfo]) -> Result<u64> {
-    ensure!(files.len() <= MAX_FILES, "文件清单过大");
+    ensure!(files.len() <= MAX_FILES, "檔案清單過大");
     let mut names = std::collections::HashSet::new();
     let mut total = 0u64;
     for f in files {
         safe_relative(&f.rel_path)?;
         ensure!(
             names.insert(f.rel_path.replace('/', "\\").to_lowercase()),
-            "文件清单包含重复路径"
+            "檔案清單包含重複路徑"
         );
-        total = total.checked_add(f.size).context("文件大小溢出")?;
-        ensure!(f.size <= i64::MAX as u64, "文件大小超出可寻址范围");
+        total = total.checked_add(f.size).context("檔案大小溢出")?;
+        ensure!(f.size <= i64::MAX as u64, "檔案大小超出可尋址範圍");
     }
     Ok(total)
 }
 pub(super) fn compress<T: Message>(v: &T) -> Result<Vec<u8>> {
-    ensure!(v.encoded_len() <= 32 * 1024 * 1024, "文件清单过大");
+    ensure!(v.encoded_len() <= 32 * 1024 * 1024, "檔案清單過大");
     let mut enc = flate2::write::ZlibEncoder::new(Vec::new(), flate2::Compression::default());
     enc.write_all(&v.encode_to_vec())?;
     Ok(enc.finish()?)
@@ -154,7 +154,7 @@ pub(super) fn decompress<T: Message + Default>(v: &[u8]) -> Result<T> {
     flate2::read::ZlibDecoder::new(v)
         .take(32 * 1024 * 1024 + 1)
         .read_to_end(&mut bytes)?;
-    ensure!(bytes.len() <= 32 * 1024 * 1024, "解压后的文件清单过大");
+    ensure!(bytes.len() <= 32 * 1024 * 1024, "解壓縮後的檔案清單過大");
     Ok(T::decode(bytes.as_slice())?)
 }
 pub(super) fn modified(m: &std::fs::Metadata) -> u64 {
@@ -214,7 +214,7 @@ fn not_link(p: &Path) -> Result<std::fs::Metadata> {
     let m = std::fs::symlink_metadata(p)?;
     ensure!(
         !is_link(&m),
-        "不允许通过链接或重解析点传输：{}",
+        "不允許透過連結或重解析點傳輸：{}",
         p.display()
     );
     Ok(m)
@@ -225,7 +225,7 @@ fn not_link(p: &Path) -> Result<std::fs::Metadata> {
 #[cfg(windows)]
 pub(super) fn local_path(value: &str) -> Result<PathBuf> {
     let path = if value == ":/Default" {
-        known_folder(KnownFolder::Downloads).context("用户下载目录不可用")?
+        known_folder(KnownFolder::Downloads).context("使用者下載資料夾不可用")?
     } else if value.len() == 2
         && value.as_bytes()[0].is_ascii_alphabetic()
         && value.as_bytes()[1] == b':'
@@ -235,14 +235,14 @@ pub(super) fn local_path(value: &str) -> Result<PathBuf> {
     } else {
         PathBuf::from(value)
     };
-    let text = path.to_str().context("文件路径无效")?;
+    let text = path.to_str().context("檔案路徑無效")?;
     let bytes = text.as_bytes();
     ensure!(
         bytes.len() >= 3
             && bytes[0].is_ascii_alphabetic()
             && bytes[1] == b':'
             && matches!(bytes[2], b'/' | b'\\'),
-        "仅支持本地磁盘的绝对路径：{text}"
+        "僅支援本機磁碟的絕對路徑：{text}"
     );
     let mut result = PathBuf::from(format!("{}:\\", bytes[0] as char));
     let tail = text[3..].trim_end_matches(['\\', '/']);
@@ -259,7 +259,7 @@ pub(super) fn local_path(value: &str) -> Result<PathBuf> {
         match std::fs::symlink_metadata(&current) {
             Ok(m) => ensure!(
                 m.file_attributes() & 0x400 == 0,
-                "不允许通过重解析点访问文件"
+                "不允許透過重解析點存取檔案"
             ),
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => break,
             Err(e) => return Err(e.into()),
@@ -285,18 +285,18 @@ pub(super) fn local_path(value: &str) -> Result<PathBuf> {
         // 带 U+FFFD 的假路径，之后当成普通路径去查、报成「找不到」，离真正的原因很远。
         // 在这里就说清楚。
         known_folder(KnownFolder::Downloads)
-            .context("用户下载目录不可用")?
+            .context("使用者下載資料夾不可用")?
             .into_os_string()
             .into_string()
             .ok()
-            .context("文件路径无效")?
+            .context("檔案路徑無效")?
     } else {
         // 对端按 [`wire_path`] 的形状回话：反斜杠是分隔符，先换回 POSIX 再校验。
         value.replace('\\', "/")
     };
     // 把收到的值带上：这条曾经只报「仅支持本地磁盘的绝对路径」，而对面（官方主控）
     // 到底发了什么形式完全看不出来，排查时只能干瞪眼。
-    ensure!(text.starts_with('/'), "仅支持本地磁盘的绝对路径：{text}");
+    ensure!(text.starts_with('/'), "僅支援本機磁碟的絕對路徑：{text}");
     let mut result = PathBuf::from("/");
     let tail = text.trim_matches('/');
     if !tail.is_empty() {
@@ -306,7 +306,7 @@ pub(super) fn local_path(value: &str) -> Result<PathBuf> {
     for part in result.components() {
         current.push(part);
         match std::fs::symlink_metadata(&current) {
-            Ok(m) => ensure!(!is_link(&m), "不允许通过符号链接访问文件"),
+            Ok(m) => ensure!(!is_link(&m), "不允許透過符號連結存取檔案"),
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => break,
             Err(e) => return Err(e.into()),
         }
@@ -314,8 +314,8 @@ pub(super) fn local_path(value: &str) -> Result<PathBuf> {
     Ok(result)
 }
 pub(super) fn canonical_dir(p: &Path) -> Result<PathBuf> {
-    ensure!(p.is_absolute(), "请选择完整本地目录");
-    ensure!(not_link(p)?.is_dir(), "本地路径不是目录");
+    ensure!(p.is_absolute(), "請選擇完整本機資料夾");
+    ensure!(not_link(p)?.is_dir(), "本機路徑不是資料夾");
     Ok(dunce::canonicalize(p)?)
 }
 #[cfg(not(target_os = "macos"))]
@@ -331,7 +331,7 @@ fn underneath(path: &Path, root: &Path) -> bool {
     a.starts_with(&b)
 }
 fn check_handle(f: &File, root: &Path) -> Result<()> {
-    ensure!(!is_link(&f.metadata()?), "打开的文件已变为链接");
+    ensure!(!is_link(&f.metadata()?), "開啟的檔案已變為連結");
     #[cfg(windows)]
     let actual = {
         let mut path = vec![0u16; 32768];
@@ -342,7 +342,7 @@ fn check_handle(f: &File, root: &Path) -> Result<()> {
                 windows::Win32::Storage::FileSystem::FILE_NAME_NORMALIZED,
             )
         } as usize;
-        ensure!(n > 0 && n < path.len(), "无法核对文件实际位置");
+        ensure!(n > 0 && n < path.len(), "無法核對檔案實際位置");
         PathBuf::from(String::from_utf16(&path[..n])?)
     };
     #[cfg(target_os = "macos")]
@@ -362,14 +362,14 @@ fn check_handle(f: &File, root: &Path) -> Result<()> {
     };
     #[cfg(target_os = "linux")]
     let actual = std::fs::read_link(format!("/proc/self/fd/{}", f.as_raw_fd()))
-        .context("无法核对文件实际位置")?;
+        .context("無法核對檔案實際位置")?;
     // The root was canonicalized before opening this file. Do not fold
     // distinct sibling names together on case-sensitive APFS volumes.
     #[cfg(target_os = "macos")]
     let inside = actual.starts_with(root);
     #[cfg(not(target_os = "macos"))]
     let inside = underneath(dunce::simplified(&actual), root);
-    ensure!(inside, "文件实际位置超出已选择目录");
+    ensure!(inside, "檔案實際位置超出已選擇資料夾");
     Ok(())
 }
 pub(super) fn scan(
@@ -381,9 +381,9 @@ pub(super) fn scan(
     let folder = if m.is_dir() {
         source
             .file_name()
-            .context("请选择文件夹而非整个磁盘")?
+            .context("請選擇資料夾而非整個磁碟")?
             .to_str()
-            .context("文件夹名称无效")?
+            .context("資料夾名稱無效")?
             .to_owned()
     } else {
         String::new()
@@ -391,15 +391,15 @@ pub(super) fn scan(
     let root = if m.is_dir() {
         source.clone()
     } else {
-        source.parent().context("文件没有父目录")?.to_owned()
+        source.parent().context("檔案沒有父資料夾")?.to_owned()
     };
     let mut files = Vec::new();
     let mut pending = vec![source];
     let mut visited = 0usize;
     while let Some(path) = pending.pop() {
-        ensure!(!cancel.is_cancelled(), "已取消扫描");
+        ensure!(!cancel.is_cancelled(), "已取消掃描");
         visited += 1;
-        ensure!(visited <= MAX_FILES * 2, "目录包含过多项目");
+        ensure!(visited <= MAX_FILES * 2, "資料夾包含過多項目");
         let m = not_link(&path)?;
         if m.is_dir() {
             for e in std::fs::read_dir(&path)? {
@@ -409,14 +409,14 @@ pub(super) fn scan(
             let name = path
                 .strip_prefix(&root)?
                 .to_str()
-                .context("文件名称无效")?
+                .context("檔名無效")?
                 .replace('\\', "/");
             files.push(FileInfo {
                 rel_path: name,
                 size: m.len(),
                 modified_time: modified(&m),
             });
-            ensure!(files.len() <= MAX_FILES, "文件数量过多");
+            ensure!(files.len() <= MAX_FILES, "檔案數量過多");
         }
     }
     files.sort_by(|a, b| a.rel_path.cmp(&b.rel_path));
@@ -435,7 +435,7 @@ pub(super) fn open_source(root: &Path, item: &FileInfo) -> Result<File> {
             // ticks, an older peer or a download manifest carries seconds); the
             // file has to match it on whichever scale it used.
             && (modified(&m) == item.modified_time || wire_time(modified(&m)) == item.modified_time),
-        "源文件已变化，不能继续原任务"
+        "源檔案已變化，不能繼續原工作"
     );
     Ok(f)
 }
@@ -445,7 +445,7 @@ pub(super) fn parents(root: &Path, relative: &Path, create: bool) -> Result<Vec<
     let mut locks = Vec::new();
     let mut p = root.to_path_buf();
     let lock_dir = |p: &Path| -> Result<File> {
-        ensure!(not_link(p)?.is_dir(), "目标父路径不是目录");
+        ensure!(not_link(p)?.is_dir(), "目標父路徑不是資料夾");
         let f = no_follow_dir(OpenOptions::new().read(true)).open(p)?;
         check_handle(&f, root)?;
         Ok(f)
@@ -475,11 +475,11 @@ pub(super) fn prepare(
     policy: i32,
     old: Option<&PartialFile>,
 ) -> Result<Option<Receiving>> {
-    ensure!(uuid::Uuid::parse_str(key).is_ok(), "续传任务身份无效");
+    ensure!(uuid::Uuid::parse_str(key).is_ok(), "續傳工作身分無效");
     let rel = safe_relative(&item.rel_path)?;
     let mut locks = parents(root, &rel, true)?;
     if let Some(old) = old {
-        ensure!(old.info == *item, "源文件已变化，不能续传");
+        ensure!(old.info == *item, "源檔案已變化，不能續傳");
         if old.done || old.skipped {
             return Ok(None);
         }
@@ -488,10 +488,10 @@ pub(super) fn prepare(
         let temp = temp_path(root, &target_rel, key);
         let file = no_follow(OpenOptions::new().read(true).write(true))
             .open(temp)
-            .context("续传临时文件已丢失")?;
+            .context("續傳臨時檔案已遺失")?;
         check_handle(&file, root)?;
         let n = file.metadata()?.len();
-        ensure!(n <= item.size, "续传临时文件大小无效");
+        ensure!(n <= item.size, "續傳臨時檔案大小無效");
         return Ok(Some(Receiving {
             file: tokio::fs::File::from_std(file),
             partial: old.clone(),
@@ -503,7 +503,7 @@ pub(super) fn prepare(
     if root.join(&target).exists() {
         ensure!(
             not_link(&root.join(&target))?.is_file(),
-            "目标已存在且不是普通文件"
+            "目標已存在且不是普通檔案"
         );
         if policy == 3 {
             return Ok(None);
@@ -512,7 +512,7 @@ pub(super) fn prepare(
             let stem = target
                 .file_stem()
                 .and_then(|s| s.to_str())
-                .context("文件名无效")?
+                .context("檔名無效")?
                 .to_owned();
             let ext = target
                 .extension()
@@ -525,7 +525,7 @@ pub(super) fn prepare(
                     break;
                 }
             }
-            ensure!(!root.join(&target).exists(), "无法分配不重名的文件名");
+            ensure!(!root.join(&target).exists(), "無法設定不重名的檔名");
         }
     }
     let temp = temp_path(root, &target, key);
@@ -535,7 +535,7 @@ pub(super) fn prepare(
         file: tokio::fs::File::from_std(file),
         partial: PartialFile {
             info: item.clone(),
-            target: target.to_str().context("目标文件名无效")?.into(),
+            target: target.to_str().context("目標檔名無效")?.into(),
             done: false,
             skipped: false,
         },
@@ -557,7 +557,7 @@ pub(super) async fn finish(
 ) -> Result<PartialFile> {
     ensure!(
         v.position == v.partial.info.size,
-        "收到的文件长度与清单不一致"
+        "收到的檔案長度與清單不一致"
     );
     v.file.sync_all().await?;
     let file = v.file.into_std().await;
@@ -569,7 +569,7 @@ pub(super) async fn finish(
     let target = root.join(&relative);
     let source = temp_path(root, &relative, key);
     if target.exists() {
-        ensure!(not_link(&target)?.is_file(), "目标已经变成目录或链接");
+        ensure!(not_link(&target)?.is_file(), "目標已經變成資料夾或連結");
     }
     #[cfg(windows)]
     {
@@ -595,7 +595,7 @@ pub(super) async fn finish(
                 }),
             )
         }
-        .context("无法完成目标文件保存")?;
+        .context("無法完成目標檔案儲存")?;
     }
     #[cfg(not(windows))]
     {
@@ -603,23 +603,23 @@ pub(super) async fn finish(
         if policy != 1 {
             ensure!(
                 !matches!(std::fs::symlink_metadata(&target), Ok(_)),
-                "目标文件已存在"
+                "目標檔案已存在"
             );
         }
-        std::fs::rename(&source, &target).context("无法完成目标文件保存")?;
+        std::fs::rename(&source, &target).context("無法完成目標檔案儲存")?;
     }
     v.partial.done = true;
     Ok(v.partial)
 }
 pub(super) fn cleanup(root: &Path, key: &str, items: &[PartialFile]) -> Result<()> {
-    ensure!(uuid::Uuid::parse_str(key).is_ok(), "续传任务身份无效");
+    ensure!(uuid::Uuid::parse_str(key).is_ok(), "續傳工作身分無效");
     for item in items.iter().filter(|i| !i.done && !i.skipped) {
         let rel = safe_relative(&item.target)?;
         let _locks = parents(root, &rel, false)?;
         let p = temp_path(root, &rel, key);
         match std::fs::symlink_metadata(&p) {
             Ok(m) => {
-                ensure!(m.is_file() && !is_link(&m), "临时路径已被替换");
+                ensure!(m.is_file() && !is_link(&m), "臨時路徑已被替換");
                 std::fs::remove_file(p)?;
             }
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
@@ -633,10 +633,10 @@ pub(crate) struct Store(PathBuf);
 impl Store {
     pub(crate) fn new(account: &str, device: &str) -> Result<Self> {
         crate::account::api::validate_device_id(device)?;
-        ensure!(!account.is_empty(), "无法确认当前账号");
+        ensure!(!account.is_empty(), "無法確認目前帳號");
         Ok(Self(
             crate::platform::paths::local_app_data()
-                .context("本地配置目录不可用")?
+                .context("本機設定資料夾不可用")?
                 .join("OpenUUYC/file-transfer")
                 .join(format!("{:x}", Sha256::digest(account)))
                 .join(format!("{device}.json")),
@@ -650,11 +650,11 @@ impl Store {
         };
         let mut b = Vec::new();
         f.take(64 * 1024 * 1024 + 1).read_to_end(&mut b)?;
-        ensure!(b.len() <= 64 * 1024 * 1024, "传输历史过大");
+        ensure!(b.len() <= 64 * 1024 * 1024, "傳輸歷史過大");
         let records: Vec<Record> = serde_json::from_slice(&b)?;
-        ensure!(records.len() <= 256, "传输历史过多");
+        ensure!(records.len() <= 256, "傳輸歷史過多");
         for r in &records {
-            ensure!(uuid::Uuid::parse_str(&r.key).is_ok(), "传输记录身份无效");
+            ensure!(uuid::Uuid::parse_str(&r.key).is_ok(), "傳輸記錄身分無效");
             validate_manifest(&r.files)?;
             for f in &r.partial {
                 safe_relative(&f.target)?;
@@ -663,10 +663,10 @@ impl Store {
         Ok(records)
     }
     pub(super) fn save(&self, r: &[Record]) -> Result<()> {
-        ensure!(r.len() <= 256, "传输记录已满，请清理已完成记录");
+        ensure!(r.len() <= 256, "傳輸記錄已滿，請清理已完成記錄");
         let b = serde_json::to_vec(r)?;
-        ensure!(b.len() <= 64 * 1024 * 1024, "传输记录过大");
-        std::fs::create_dir_all(self.0.parent().context("历史路径无效")?)?;
+        ensure!(b.len() <= 64 * 1024 * 1024, "傳輸記錄過大");
+        std::fs::create_dir_all(self.0.parent().context("歷史路徑無效")?)?;
         let temp = self
             .0
             .with_extension(format!("{}.tmp", uuid::Uuid::new_v4()));

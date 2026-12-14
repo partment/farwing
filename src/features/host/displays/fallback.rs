@@ -52,7 +52,7 @@ fn requested_size(width: u32, height: u32) -> Result<Record> {
         hz: 144,
     });
     validate_modes(&[(record.width, record.height)])?;
-    ensure!((1..=144).contains(&record.hz), "无效兜底屏刷新率");
+    ensure!((1..=144).contains(&record.hz), "無效備援螢幕更新率");
     Ok(record)
 }
 /// 换过的尺寸记下来，兜底屏下一次按它重建。
@@ -143,7 +143,7 @@ pub(super) fn ensure(
     }
     ensure!(
         driver.persistent_supported(),
-        "无可用普通显示器，请更新虚拟显示驱动以启用常驻兜底屏"
+        "無可用普通顯示器，請更新虛擬顯示驅動程式以啟用常駐備援螢幕"
     );
     let record = requested_size(width, height)?;
     store::write(&path()?, &record)?; // Intent survives an owner/driver restart.
@@ -159,7 +159,7 @@ pub(super) fn ensure(
         let gpu = capture::encoding_adapters()?
             .first()
             .cloned()
-            .context("未找到虚拟显示渲染适配器")?;
+            .context("找不到虛擬顯示繪製介面卡")?;
         driver.render_adapter(gpu.luid)?;
     }
     let output = driver.add_fallback(record.width, record.height, record.hz)?;
@@ -169,7 +169,7 @@ pub(super) fn ensure(
         if let Some(target) = target(output, &targets) {
             break target.identity.clone();
         }
-        ensure!(Instant::now() < deadline, "常驻虚拟屏创建后未出现");
+        ensure!(Instant::now() < deadline, "常駐虛擬螢幕建立後未出現");
         std::thread::sleep(Duration::from_millis(25));
     };
     // Re-read after arrival: keep newly connected physical monitors and do not
@@ -201,7 +201,7 @@ pub(super) fn ensure(
         if let Some(screen) = screen(driver)? {
             break screen;
         }
-        ensure!(Instant::now() < deadline, "常驻虚拟屏尚未成为可用采集目标");
+        ensure!(Instant::now() < deadline, "常駐虛擬螢幕尚未成為可用擷取目標");
         std::thread::sleep(Duration::from_millis(25));
     };
     if !verify_frame {
@@ -219,7 +219,7 @@ pub(super) fn ensure(
         }
         std::thread::sleep(Duration::from_millis(10));
     }
-    anyhow::bail!("常驻虚拟屏已建立，但尚未得到桌面画面；保留屏幕等待恢复")
+    anyhow::bail!("常駐虛擬螢幕已建立，但尚未得到桌面畫面。保留螢幕等待恢復")
 }
 
 #[cfg(windows)]
@@ -462,7 +462,7 @@ fn see(identity: &str) -> Seen {
         (Presence::Present, Some(screen)) => Seen::Present(screen),
         (Presence::Absent, _) => Seen::Absent,
         (_, _) => Seen::Unknown(
-            error.unwrap_or_else(|| anyhow::anyhow!("兜底虚拟屏还在桌面里，但采集暂时没列出它")),
+            error.unwrap_or_else(|| anyhow::anyhow!("備援虛擬螢幕還在桌面裡，但擷取暫時沒列出它")),
         ),
     }
 }
@@ -493,8 +493,8 @@ fn wait(identity: &str) -> Result<capture::Screen> {
             Instant::now() < deadline,
             "{}",
             last.map_or_else(
-                || "兜底虚拟屏创建后没有出现在桌面里".to_owned(),
-                |error| format!("兜底虚拟屏创建后没有出现在桌面里：{error}")
+                || "備援虛擬螢幕建立後沒有出現在桌面裡".to_owned(),
+                |error| format!("備援虛擬螢幕建立後沒有出現在桌面裡：{error}")
             )
         );
         std::thread::sleep(Duration::from_millis(50));
@@ -517,7 +517,7 @@ fn verify_frame(screen: &capture::Screen) -> Result<()> {
         }
         std::thread::sleep(Duration::from_millis(10));
     }
-    anyhow::bail!("兜底虚拟屏已建立，但尚未得到桌面画面；保留屏幕等待恢复")
+    anyhow::bail!("備援虛擬螢幕已建立，但尚未得到桌面畫面。保留螢幕等待恢復")
 }
 
 /// 把兜底屏从进程里拿走并还给辅助程序。调用方持有 `CHANGING`。
@@ -529,7 +529,7 @@ fn take_and_remove(reason: &str) -> Result<()> {
     if let Err(error) = machine.session.remove(&machine.connector) {
         // 放回去，下次再试；丢掉会话等于让辅助程序在断开时收回，结果一样，但
         // 这里先按失败处理，别把一块可能还在用的屏静默拔掉。
-        tracing::warn!(%error, "兜底虚拟屏回收失败");
+        tracing::warn!(%error, "備援虛擬螢幕回收失敗");
         *lock(&MACHINE) = Some(machine);
         return Err(error);
     }
@@ -546,7 +546,7 @@ pub(super) fn resize(identity: &str, width: u32, height: u32) -> Result<capture:
     let _changing = lock(&CHANGING);
     ensure!(
         current_identity().as_deref() == Some(identity),
-        "兜底屏已不在"
+        "備援螢幕已不在"
     );
     crate::platform::display::compositor::set_mode(
         crate::platform::display::topology::output_name(identity),
@@ -565,7 +565,7 @@ pub(super) fn resize(identity: &str, width: u32, height: u32) -> Result<capture:
             remember_size(width, height)?;
             return Ok(screen);
         }
-        ensure!(Instant::now() < deadline, "兜底屏没有切到请求的分辨率");
+        ensure!(Instant::now() < deadline, "備援螢幕沒有切到請求的解析度");
         std::thread::sleep(Duration::from_millis(50));
     }
 }
@@ -593,7 +593,7 @@ pub(super) fn ensure(
             }
             // 枚举失败不等于屏不在：报错让调用方稍后再来，别拔掉一块可能正在用的屏。
             Seen::Unknown(error) => {
-                return Err(error.context("暂时无法确认兜底虚拟屏是否还在"));
+                return Err(error.context("暫時無法確認備援虛擬螢幕是否還在"));
             }
             Seen::Absent => {
                 // 辅助程序重启、合成器丢了这块输出都会走到这里：旧屏已经不在桌面里，
@@ -611,7 +611,7 @@ pub(super) fn ensure(
     #[cfg(target_os = "linux")]
     ensure!(
         openuuyc_vkms::installed(),
-        "没有安装虚拟显示器辅助程序（openuuyc-vkms）"
+        "沒有安裝虛擬顯示器輔助程式（openuuyc-vkms）"
     );
     let record = requested_size(width, height)?;
     let mut session = crate::platform::virtual_display::Session::open()?;
@@ -621,7 +621,7 @@ pub(super) fn ensure(
         Ok(screen) => screen,
         Err(error) => {
             if let Err(rollback) = session.remove(&connector) {
-                tracing::error!(%rollback, "兜底虚拟屏回滚失败");
+                tracing::error!(%rollback, "備援虛擬螢幕回滾失敗");
             }
             return Err(error);
         }
@@ -653,7 +653,7 @@ pub(super) fn screen() -> Result<Option<capture::Screen>> {
     match see(&identity) {
         Seen::Present(screen) => Ok(Some(screen)),
         Seen::Absent => Ok(None),
-        Seen::Unknown(error) => Err(error.context("暂时无法确认兜底虚拟屏是否还在")),
+        Seen::Unknown(error) => Err(error.context("暫時無法確認備援虛擬螢幕是否還在")),
     }
 }
 
@@ -691,7 +691,7 @@ pub(super) fn retire(replacement_identity: &str) -> Result<bool> {
         }
         // 确认不了就什么都不动。
         Seen::Unknown(error) => {
-            tracing::debug!(error = %format!("{error:#}"), "兜底虚拟屏回收推迟：状态未知");
+            tracing::debug!(error = %format!("{error:#}"), "備援虛擬螢幕回收推遲：狀態未知");
             return Ok(false);
         }
         Seen::Present(_) => {}
@@ -731,7 +731,7 @@ pub(super) fn remove() -> Result<bool> {
             Ok(true)
         }
         // 连状态都确认不了就别动：用户要的是移除当前那块屏，不是把记录抹掉。
-        Seen::Unknown(error) => Err(error.context("暂时无法确认兜底虚拟屏是否还在")),
+        Seen::Unknown(error) => Err(error.context("暫時無法確認備援虛擬螢幕是否還在")),
         Seen::Present(_) => take_and_remove("removed on request").map(|()| true),
     }
 }

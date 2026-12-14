@@ -25,18 +25,18 @@ pub(crate) struct DeviceStatus {
 impl DeviceStatus {
     pub(crate) fn label(&self) -> &'static str {
         match self.state {
-            State::Online => "在线",
-            State::Offline => "离线",
-            State::Unknown => "状态未知",
-            State::Restricted => "未开放连接",
-            State::OtherDevice => "其他设备使用",
-            State::Connecting => "本机连接中",
-            State::Connected => "本机已连接",
-            State::Viewing => "本机观看中",
-            State::Controlling => "本机控制中",
-            State::Forwarding => "本机转发中",
-            State::Closing => "正在结束观看",
-            State::PowerPending => "等待电源操作",
+            State::Online => "上線",
+            State::Offline => "離線",
+            State::Unknown => "狀態未知",
+            State::Restricted => "未開放連線",
+            State::OtherDevice => "其他裝置使用",
+            State::Connecting => "本機連線中",
+            State::Connected => "本機已連線",
+            State::Viewing => "本機觀看中",
+            State::Controlling => "本機控制中",
+            State::Forwarding => "本機轉送中",
+            State::Closing => "正在結束觀看",
+            State::PowerPending => "等待電源操作",
         }
     }
 

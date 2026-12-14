@@ -57,7 +57,7 @@ fn property(
     }
     ensure!(
         needed as usize <= bytes.len() && needed % 2 == 0,
-        "设备属性长度无效"
+        "裝置屬性長度無效"
     );
     let chars: Vec<_> = bytes[..needed as usize]
         .chunks_exact(2)
@@ -70,7 +70,7 @@ fn property(
         .collect())
 }
 fn inf_directory() -> Result<PathBuf> {
-    Ok(PathBuf::from(std::env::var_os("SystemRoot").context("Windows目录不可用")?).join("INF"))
+    Ok(PathBuf::from(std::env::var_os("SystemRoot").context("Windows資料夾不可用")?).join("INF"))
 }
 fn oem_inf(name: &str) -> bool {
     name.to_ascii_lowercase()
@@ -107,13 +107,13 @@ fn bound_package(set: &DeviceSet, device: &SP_DEVINFO_DATA) -> Result<String> {
     let end = name
         .iter()
         .position(|c| *c == 0)
-        .context("无效驱动包名称")?;
+        .context("無效驅動程式包名稱")?;
     let name = String::from_utf16_lossy(&name[..end]);
-    ensure!(oem_inf(&name), "驱动不是OEM包");
+    ensure!(oem_inf(&name), "驅動程式不是OEM包");
     Ok(name)
 }
 fn store_inf(name: &str) -> Result<PathBuf> {
-    ensure!(oem_inf(name), "驱动包名称无效");
+    ensure!(oem_inf(name), "驅動程式包名稱無效");
     let mut path = [0u16; 32768];
     unsafe {
         SetupGetInfDriverStoreLocationW(
@@ -127,7 +127,7 @@ fn store_inf(name: &str) -> Result<PathBuf> {
     let end = path
         .iter()
         .position(|c| *c == 0)
-        .context("驱动存储路径无效")?;
+        .context("驅動程式儲存路徑無效")?;
     Ok(PathBuf::from(String::from_utf16_lossy(&path[..end])))
 }
 fn verify_catalog(path: &Path) -> Result<()> {
@@ -162,20 +162,20 @@ fn verify_catalog(path: &Path) -> Result<()> {
             (&mut data as *mut WINTRUST_DATA).cast(),
         );
     }
-    ensure!(status == 0, "驱动包签名校验失败（{status:#x}）");
+    ensure!(status == 0, "驅動程式包簽章驗證失敗（{status:#x}）");
     Ok(())
 }
 fn unavailable_reason(flags: CM_DEVNODE_STATUS_FLAGS, problem: CM_PROB) -> Option<String> {
     if problem == CM_PROB_UNSIGNED_DRIVER {
-        Some("Windows 无法验证驱动数字签名（代码 52）".into())
+        Some("Windows 無法驗證驅動程式數字簽章（程式碼 52）".into())
     } else if problem == CM_PROB_DISABLED {
-        Some("设备已禁用（代码 22）".into())
+        Some("裝置已停用（程式碼 22）".into())
     } else if problem == CM_PROB_NEED_RESTART {
-        Some("驱动需要重启 Windows 后才能启动（代码 14）".into())
+        Some("驅動程式需要重新啟動 Windows 後才能啟動（程式碼 14）".into())
     } else if problem.0 != 0 {
-        Some(format!("驱动未就绪（代码 {}）", problem.0))
+        Some(format!("驅動程式尚未準備好（程式碼 {}）", problem.0))
     } else if !flags.contains(DN_STARTED) {
-        Some("已安装，未启动".into())
+        Some("已安裝，未啟動".into())
     } else {
         None
     }
@@ -209,14 +209,14 @@ impl Package {
                 nodes.push(info);
             }
         }
-        anyhow::bail!("设备清单过长")
+        anyhow::bail!("裝置清單過長")
     }
     fn matches_inf(&self, path: &Path) -> Result<bool> {
         let expected = self
             .files
             .iter()
             .find(|(name, _)| *name == self.inf)
-            .context("组件包缺少INF")?
+            .context("元件包缺少INF")?
             .1;
         let bytes = std::fs::read(path)?;
         // Ownership survives a driver version change; all other INF contents
@@ -261,7 +261,7 @@ impl Package {
         {
             return Ok(false);
         }
-        let directory = inf.parent().context("驱动存储目录无效")?;
+        let directory = inf.parent().context("驅動程式儲存資料夾無效")?;
         for (name, expected) in self.files {
             if std::fs::read(directory.join(name))? != *expected {
                 return Ok(false);
@@ -284,7 +284,7 @@ impl Package {
     /// current package rejected by this Windows boot is not a package update.
     pub fn needs_package_update(&self) -> Result<bool> {
         let (set, nodes) = self.nodes()?;
-        ensure!(nodes.len() <= 1, "存在多个{}设备", self.kind.label());
+        ensure!(nodes.len() <= 1, "存在多個{}裝置", self.kind.label());
         let Some(device) = nodes.first() else {
             return Ok(false);
         };
@@ -299,25 +299,25 @@ impl Package {
     /// on an audio request, and do not infer installation state from CreateFile.
     pub fn unavailable_reason(&self) -> Result<Option<String>> {
         let (_set, nodes) = self.nodes()?;
-        ensure!(nodes.len() <= 1, "存在多个{}设备", self.kind.label());
+        ensure!(nodes.len() <= 1, "存在多個{}裝置", self.kind.label());
         let Some(device) = nodes.first() else {
-            return Ok(Some("未安装设备".into()));
+            return Ok(Some("未安裝裝置".into()));
         };
         let (mut flags, mut problem) = (CM_DEVNODE_STATUS_FLAGS(0), CM_PROB(0));
         let result = unsafe { CM_Get_DevNode_Status(&mut flags, &mut problem, device.DevInst, 0) };
-        ensure!(result == CR_SUCCESS, "无法读取驱动启动状态：{result:?}");
+        ensure!(result == CR_SUCCESS, "無法讀取驅動程式啟動狀態：{result:?}");
         Ok(unavailable_reason(flags, problem))
     }
     pub fn status(&self) -> Result<Status> {
         let (set, nodes) = self.nodes()?;
-        ensure!(nodes.len() <= 1, "存在多个{}设备", self.kind.label());
+        ensure!(nodes.len() <= 1, "存在多個{}裝置", self.kind.label());
         let packages = self.matching_packages()?;
         let Some(device) = nodes.first() else {
             return Ok(Status {
                 label: if packages.is_empty() {
-                    "未安装"
+                    "未安裝"
                 } else {
-                    "设备未安装，驱动包仍在"
+                    "裝置未安裝，驅動程式包仍在"
                 }
                 .into(),
                 installed: false,
@@ -335,14 +335,14 @@ impl Package {
                 .is_some_and(|name| self.current_package(name).unwrap_or(false));
         let (mut flags, mut problem) = (CM_DEVNODE_STATUS_FLAGS(0), CM_PROB(0));
         let result = unsafe { CM_Get_DevNode_Status(&mut flags, &mut problem, device.DevInst, 0) };
-        ensure!(result == CR_SUCCESS, "无法读取驱动启动状态：{result:?}");
+        ensure!(result == CR_SUCCESS, "無法讀取驅動程式啟動狀態：{result:?}");
         Ok(Status {
             label: if !owned {
-                "已安装其他版本，保留现有驱动".into()
+                "已安裝其他版本，保留現有驅動程式".into()
             } else if !current {
                 "需要更新".into()
             } else {
-                unavailable_reason(flags, problem).unwrap_or_else(|| "已就绪".into())
+                unavailable_reason(flags, problem).unwrap_or_else(|| "已準備好".into())
             },
             installed: true,
             removable: owned,
@@ -351,18 +351,18 @@ impl Package {
     }
     pub fn install(&self) -> Result<bool> {
         let (set, nodes) = self.nodes()?;
-        ensure!(nodes.len() <= 1, "存在多个{}设备", self.kind.label());
+        ensure!(nodes.len() <= 1, "存在多個{}裝置", self.kind.label());
         let created = nodes.is_empty();
         if let Some(device) = nodes.first() {
-            ensure!(self.repair, "已有{}设备，保留现有安装", self.kind.label());
+            ensure!(self.repair, "已有{}裝置，保留現有安裝", self.kind.label());
             ensure!(
                 self.matches_inf(&inf_directory()?.join(bound_package(&set, device)?))?,
-                "现有驱动不是当前程序的包，已保留"
+                "現有驅動程式不是目前程式的包，已保留"
             );
         }
-        let stage = Staging::new(self.files).context("准备驱动安装文件失败")?;
-        super::trust_certificate(self.kind).context("注册驱动签名证书失败")?;
-        verify_catalog(&stage.path.join(self.catalog)).context("验证驱动目录签名失败")?;
+        let stage = Staging::new(self.files).context("準備驅動程式安裝檔案失敗")?;
+        super::trust_certificate(self.kind).context("註冊驅動程式簽章憑證失敗")?;
+        verify_catalog(&stage.path.join(self.catalog)).context("驗證驅動程式資料夾簽章失敗")?;
         let mut info = nodes.first().copied().unwrap_or(SP_DEVINFO_DATA {
             cbSize: size_of::<SP_DEVINFO_DATA>() as u32,
             ..Default::default()
@@ -419,24 +419,24 @@ impl Package {
                     == CR_SUCCESS
                     && problem.0 == 0
                     && flags.contains(DN_STARTED),
-                "驱动已安装但未启动，请重新检查设备状态"
+                "驅動程式已安裝但未啟動，請重新檢查裝置狀態"
             );
             ensure!(
                 self.current_package(&bound_package(&set, &info)?)?,
-                "Windows仍在使用旧驱动包；更新后的驱动必须使用新的DriverVer版本"
+                "Windows仍在使用舊驅動程式包。更新後的驅動程式必須使用新的DriverVer版本"
             );
         }
         Ok(reboot.as_bool())
     }
     pub fn removal(&self) -> Result<Removal> {
         let (set, nodes) = self.nodes()?;
-        ensure!(nodes.len() <= 1, "存在多个{}设备", self.kind.label());
+        ensure!(nodes.len() <= 1, "存在多個{}裝置", self.kind.label());
         let packages = self.matching_packages()?;
         if let Some(device) = nodes.first() {
             let bound = bound_package(&set, device)?;
             ensure!(
                 packages.iter().any(|p| p.eq_ignore_ascii_case(&bound)),
-                "现有驱动不是当前程序的包，已保留"
+                "現有驅動程式不是目前程式的包，已保留"
             );
         }
         Ok(Removal {
@@ -460,7 +460,7 @@ impl Removal {
         unsafe {
             SetupDiGetDeviceInstanceIdW(self.set.0, device, Some(&mut id), None)?;
         }
-        let end = id.iter().position(|c| *c == 0).context("设备标识无效")?;
+        let end = id.iter().position(|c| *c == 0).context("裝置識別碼無效")?;
         Ok(Some(String::from_utf16_lossy(&id[..end])))
     }
     pub fn execute(self) -> Result<bool> {
@@ -482,7 +482,7 @@ impl Removal {
         for name in &packages {
             unsafe { SetupUninstallOEMInfW(PCWSTR(wide(name).as_ptr()), 0, None) }
                 .ok()
-                .with_context(|| format!("设备已移除，但驱动包{name}仍被占用"))?;
+                .with_context(|| format!("裝置已移除，但驅動程式包{name}仍被占用"))?;
         }
         Ok(false)
     }

@@ -42,7 +42,7 @@ struct Setting {
 }
 
 fn message(bytes: &[u8]) -> Result<Option<Message>> {
-    ensure!(bytes.len() < WIRE, "文件设置消息过大");
+    ensure!(bytes.len() < WIRE, "檔案設定訊息過大");
     if bytes.first() == Some(&b'{') {
         return Ok(None);
     }

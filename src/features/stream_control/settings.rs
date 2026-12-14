@@ -24,7 +24,7 @@ impl StreamControlHandle {
     pub(crate) fn restore_preferences(&self, preferences: StreamControlPreferences) -> Result<()> {
         let mut state = lock(&self.shared);
         if state.initial_capture_sync_sent || state.baseline.codec_type != 0 {
-            bail!("串流偏好必须在新房间选择视频轨道之前恢复");
+            bail!("串流偏好必須在新房間選擇視訊軌道之前恢復");
         }
         if let Some(limit) = preferences.custom_bitrate_limit {
             state.custom_bitrate_limit = limit;
@@ -68,10 +68,10 @@ impl StreamControlHandle {
     ) -> Result<i64> {
         let mut state = lock(&self.shared);
         ensure_ready(&state)?;
-        anyhow::ensure!(color_supported(&state), "当前会话不支持色彩切换");
+        anyhow::ensure!(color_supported(&state), "目前工作階段不支援色彩切換");
         anyhow::ensure!(
             state.screens.iter().any(|screen| screen.id == screen_id),
-            "显示器已断开"
+            "顯示器已中斷連線"
         );
         let mut settings = state.settings;
         settings.true_color = enabled;
@@ -119,27 +119,27 @@ impl StreamControlHandle {
             if matches!(settings.quality, StreamQuality::Custom)
                 && !custom_bitrate_supported(&state)
             {
-                bail!("被控端不支持运行时自定义码率");
+                bail!("被控端不支援執行時自訂位元率");
             }
             anyhow::ensure!(
                 settings.quality != StreamQuality::Custom
                     || settings.custom_bitrate_mbps <= super::entitlements::custom_bitrate_limit(state)
                     || (state.settings.quality == StreamQuality::Custom
                         && settings.custom_bitrate_mbps == state.settings.custom_bitrate_mbps),
-                "当前连接自定义码率最高为 {} Mbps",
+                "目前連線自訂位元率最高為 {} Mbps",
                 super::entitlements::custom_bitrate_limit(state)
             );
             let quality_changed = settings.quality != state.settings.quality;
             let color_changed = settings.true_color != state.settings.true_color;
             let hdr_changed = settings.hdr != state.settings.hdr;
             if hdr_changed {
-                anyhow::ensure!(state.peer_capture_setting >= 6, "当前会话不支持 HDR 切换");
+                anyhow::ensure!(state.peer_capture_setting >= 6, "目前工作階段不支援 HDR 切換");
                 if settings.hdr {
                     ensure_hdr_displays(&state)?;
                 }
             }
             if color_changed {
-                anyhow::ensure!(color_supported(&state), "当前会话不支持色彩切换");
+                anyhow::ensure!(color_supported(&state), "目前工作階段不支援色彩切換");
             }
             let selected = if color_changed
                 || hdr_changed
@@ -187,7 +187,7 @@ impl StreamControlHandle {
                             .screens
                             .iter()
                             .find(|s| s.id == id)
-                            .ok_or_else(|| anyhow!("显示器已断开"))?;
+                            .ok_or_else(|| anyhow!("顯示器已中斷連線"))?;
                         request.screen_id = id;
                         // Format/quality changes do not own the physical mode.
                         // A cached ScreenSources size may predate a game's mode switch.
@@ -195,9 +195,9 @@ impl StreamControlHandle {
                     encode_capture_request(sequence, request)
                 }
 
-                StreamControlProtocol::Negotiating => bail!("PB 特性协商尚未完成"),
+                StreamControlProtocol::Negotiating => bail!("PB 特性協商尚未完成"),
                 StreamControlProtocol::Unsupported => {
-                    bail!("对端不支持当前串流协议（需要CaptureSetting RPC）")
+                    bail!("遠端不支援目前串流通訊協定（需要CaptureSetting RPC）")
                 }
             };
             state.next_sequence = state.next_sequence.wrapping_add(1);
@@ -234,7 +234,7 @@ pub(super) fn set_requested_settings(
     if settings.quality == StreamQuality::Custom
         && !(1..=MAX_CUSTOM_BITRATE_MBPS).contains(&settings.custom_bitrate_mbps)
     {
-        bail!("自定义码率必须在 1..={MAX_CUSTOM_BITRATE_MBPS} Mbps 之间");
+        bail!("自訂位元率必須在 1..={MAX_CUSTOM_BITRATE_MBPS} Mbps 之間");
     }
     let requested_fps = settings.frame_rate.value(state.local_display);
     state.baseline.requested_fps = requested_fps;
@@ -285,7 +285,7 @@ pub(super) fn prepare_initial_capture_sync(
     let active_protocol = protocol(state);
     if matches!(state.settings.quality, StreamQuality::Custom) && !custom_bitrate_supported(&state)
     {
-        bail!("新连接的被控端不支持自定义码率，不能恢复该选择");
+        bail!("新連線的被控端不支援自訂位元率，不能恢復該選擇");
     }
     if (state.settings.hdr || state.settings.true_color) && state.capability.is_none() {
         return Ok(None);
@@ -311,7 +311,7 @@ pub(super) fn prepare_initial_capture_sync(
                 settings.hdr = hdr;
                 set_requested_settings(state, settings)?;
                 state.last_notice =
-                    Some("当前设备组合无法恢复原色彩/HDR选择，本次连接已使用可用模式".into());
+                    Some("目前裝置組合無法恢復原色彩/HDR選擇，這次連線已使用可用模式".into());
             }
         }
     }
@@ -324,7 +324,7 @@ pub(super) fn prepare_initial_capture_sync(
         );
         if selected.result != 0 {
             bail!(
-                "双端没有可用的所选色彩视频格式（协商结果{}）",
+                "雙端沒有可用的所選色彩視訊格式（協商結果{}）",
                 selected.result
             );
         }
@@ -336,7 +336,7 @@ pub(super) fn prepare_initial_capture_sync(
                 })?;
             set_requested_settings(state, settings)?;
             state.last_notice = Some(format!(
-                "初始画质按双端能力调整为{}",
+                "初始畫質按雙端能力調整為{}",
                 settings.quality.label()
             ));
         }
@@ -405,7 +405,7 @@ pub(super) fn color_supported(state: &StreamControlState) -> bool {
 }
 
 pub(super) fn validate_color(state: &StreamControlState, enabled: bool) -> Result<()> {
-    anyhow::ensure!(color_supported(state), "当前会话未开放色彩切换");
+    anyhow::ensure!(color_supported(state), "目前工作階段未開放色彩切換");
     validate_format(state, state.settings.quality, enabled, state.settings.hdr)?;
     Ok(())
 }
@@ -425,7 +425,7 @@ pub(super) fn validate_format(
         || (!matches!(requested, 0 | 5) && selected.max_frame_quality < requested)
     {
         bail!(
-            "双端能力不支持此色彩下的{}（最高能力档位{}，结果{}）",
+            "雙端能力不支援此色彩下的{}（最高能力等級{}，結果{}）",
             quality.label(),
             selected.max_frame_quality,
             selected.result
@@ -435,7 +435,7 @@ pub(super) fn validate_format(
 }
 
 pub(super) fn ensure_hdr_displays(state: &StreamControlState) -> Result<()> {
-    anyhow::ensure!(state.peer_capture_setting >= 6, "当前会话不支持 HDR");
+    anyhow::ensure!(state.peer_capture_setting >= 6, "目前工作階段不支援 HDR");
     let cap = state
         .capability
         .as_ref()
@@ -444,13 +444,13 @@ pub(super) fn ensure_hdr_displays(state: &StreamControlState) -> Result<()> {
         cap.remote_display_info
             .iter()
             .any(|display| display.hdr == 0),
-        "请先在被控端支持 HDR 的屏幕上开启 Windows HDR"
+        "請先在被控端支援 HDR 的螢幕上開啟 Windows HDR"
     );
     anyhow::ensure!(
         cap.local_display_info
             .iter()
             .any(|display| display.hdr == 0),
-        "请先在本机支持 HDR 的屏幕上开启 Windows HDR"
+        "請先在本機支援 HDR 的螢幕上開啟 Windows HDR"
     );
     Ok(())
 }
@@ -462,11 +462,11 @@ pub(super) fn format_proposal(
 ) -> Result<StreamControlSettings> {
     let mut settings = state.settings;
     if let Some(enabled) = color {
-        anyhow::ensure!(color_supported(state), "当前会话不支持色彩切换");
+        anyhow::ensure!(color_supported(state), "目前工作階段不支援色彩切換");
         settings.true_color = enabled;
     }
     if let Some(enabled) = hdr {
-        anyhow::ensure!(state.peer_capture_setting >= 6, "当前会话不支持 HDR");
+        anyhow::ensure!(state.peer_capture_setting >= 6, "目前工作階段不支援 HDR");
         settings.hdr = enabled;
     }
     if hdr == Some(true) {
@@ -494,11 +494,11 @@ pub(super) fn format_proposal(
             }
         }
     }
-    anyhow::ensure!(selected.result == 0, "双方设备不支持所选色彩与 HDR 组合");
+    anyhow::ensure!(selected.result == 0, "雙方裝置不支援所選色彩與 HDR 組合");
     let requested = settings.quality.capability_quality();
     if !matches!(requested, 0 | 5) && selected.max_frame_quality < requested {
         settings.quality = quality_from_capability(selected.max_frame_quality)
-            .ok_or_else(|| anyhow!("无可用画质档位"))?;
+            .ok_or_else(|| anyhow!("無可用畫質選項"))?;
     }
     Ok(settings)
 }
@@ -646,17 +646,17 @@ pub(super) fn apply_capture_setting_response(
                     Some(code @ (0 | 1 | 2 | 3 | 4 | 5)) => {
                         reported_color = Some(matches!(code, 0 | 3 | 4));
                         if matches!(code, 1 | 2) {
-                            notices.push("远端未能启用 YUV 4:4:4，已使用 YUV 4:2:0".into());
+                            notices.push("遠端未能啟用 YUV 4:4:4，已使用 YUV 4:2:0".into());
                         }
                         if matches!(code, 3 | 4) {
-                            notices.push("远端已保留 YUV 4:4:4，其他显示操作未完全生效".into());
+                            notices.push("遠端已保留 YUV 4:4:4，其他顯示操作未完全生效".into());
                         }
                     }
                     _ => failures.push(format_pb_error(error)),
                 }
             }
             CAPTURE_RESULT_FPS_ADJUSTED => notices.push(format!(
-                "远端屏幕刷新率低于请求档位，串流已按屏幕能力降档（{}）",
+                "遠端螢幕的更新率低於設定值，串流影格率已調整為 {}。",
                 format_pb_error(error)
             )),
             _ => failures.push(format_pb_error(error)),
@@ -723,11 +723,11 @@ pub(super) fn reported_auto_quality(quality: i32) -> Option<i32> {
 
 pub(super) fn quality_name(quality: i32) -> &'static str {
     match quality {
-        VIDEO_QUALITY_BLURAY => "原画",
-        VIDEO_QUALITY_HD => "超清",
-        VIDEO_QUALITY_GENERAL => "高清",
-        VIDEO_QUALITY_FAST => "低码率",
-        _ => "高清",
+        VIDEO_QUALITY_BLURAY => "原畫質",
+        VIDEO_QUALITY_HD => "極高畫質",
+        VIDEO_QUALITY_GENERAL => "高畫質",
+        VIDEO_QUALITY_FAST => "低位元率",
+        _ => "高畫質",
     }
 }
 
@@ -736,11 +736,11 @@ pub(super) fn official_quality_label(baseline: &CaptureSettingBaseline) -> Strin
         VIDEO_QUALITY_FAST..=VIDEO_QUALITY_BLURAY => {
             quality_name(baseline.frame_quality).to_owned()
         }
-        VIDEO_QUALITY_AUTO => format!("自动（{}）", quality_name(baseline.auto_frame_quality)),
+        VIDEO_QUALITY_AUTO => format!("自動（{}）", quality_name(baseline.auto_frame_quality)),
         VIDEO_QUALITY_CUSTOM if baseline.max_custom_bitrate >= 1_000_000 => {
             format!("{} Mbps", baseline.max_custom_bitrate / 1_000_000)
         }
-        VIDEO_QUALITY_CUSTOM => "自定义".to_owned(),
+        VIDEO_QUALITY_CUSTOM => "自訂".to_owned(),
         _ => "auto".to_owned(),
     }
 }

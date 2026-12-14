@@ -235,32 +235,32 @@ impl HostClient {
             }
             response.into_data()
         };
-        tokio::select! { biased; _ = guest.ended.cancelled() => bail!("游客协助已结束"), result = operation => result }
+        tokio::select! { biased; _ = guest.ended.cancelled() => bail!("訪客協助已結束"), result = operation => result }
     }
     pub(crate) async fn wol_info(
         &self,
         info: crate::features::host::wol::packet::LanInfo,
     ) -> Result<bool> {
         if self.is_guest() {
-            bail!("游客不支持局域网唤醒协助");
+            bail!("訪客不支援區域網路喚醒協助");
         }
         self.request(|api| async move { api.wol_info(info).await })
             .await
             .map(|r| r.support_wol)
     }
     pub(crate) async fn wol_enabled(&self) -> Result<bool> {
-        anyhow::ensure!(!self.is_guest(), "请先登录");
+        anyhow::ensure!(!self.is_guest(), "請先登入");
         let devices = self
             .request(|api| async move { api.list_devices().await })
             .await?;
         anyhow::ensure!(
             devices.current_device.device_id == self.device_id(),
-            "本机设备身份已改变"
+            "本機裝置身分已改變"
         );
         Ok(devices.current_device.support_wol)
     }
     pub(crate) async fn set_wol_enabled(&self, enabled: bool) -> Result<()> {
-        anyhow::ensure!(!self.is_guest(), "请先登录");
+        anyhow::ensure!(!self.is_guest(), "請先登入");
         self.request(|api| async move { api.set_wol(enabled).await })
             .await
     }
@@ -271,7 +271,7 @@ impl HostClient {
         message: String,
     ) -> Result<()> {
         if self.is_guest() {
-            bail!("游客不支持电源操作");
+            bail!("訪客不支援電源操作");
         }
         self.request(|api| async move { api.host_power_response(call_id, code, message).await })
             .await

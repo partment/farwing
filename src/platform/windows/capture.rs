@@ -118,7 +118,7 @@ fn outputs() -> Result<Vec<(IDXGIAdapter1, IDXGIOutput1, Screen)>> {
                 let height = u32::try_from(bounds.bottom - bounds.top)?;
                 ensure!(
                     width > 0 && height > 0 && width <= 16384 && height <= 16384,
-                    "无效屏幕尺寸"
+                    "無效螢幕尺寸"
                 );
                 let length = desc
                     .DeviceName
@@ -265,7 +265,7 @@ pub(crate) fn create_device(luid: u64) -> Result<(ID3D11Device, ID3D11DeviceCont
                 break;
             }
         }
-        let adapter = selected.context("采集适配器已移除")?;
+        let adapter = selected.context("擷取介面卡已移除")?;
         device_on(&adapter)
     }
 }
@@ -284,9 +284,9 @@ fn device_on(adapter: &IDXGIAdapter1) -> Result<(ID3D11Device, ID3D11DeviceConte
             None,
             Some(&mut context),
         )?;
-        let device = device.context("创建图形设备失败")?;
+        let device = device.context("建立圖形裝置失敗")?;
         super::gpu_scheduling::configure_device(&device);
-        Ok((device, context.context("创建图形上下文失败")?))
+        Ok((device, context.context("建立圖形上下文失敗")?))
     }
 }
 use super::adapter_type;
@@ -475,7 +475,7 @@ impl Desktop {
                 ensure!(
                     capture.screen.identity == screen.identity
                         && capture.screen.adapter == screen.adapter,
-                    "采集准备期间所选屏幕变化"
+                    "擷取準備期間所選螢幕變化"
                 );
                 Backend::Dxgi(capture)
             }
@@ -597,7 +597,7 @@ impl Desktop {
                 ensure!(
                     preferred.screen.identity == self.screen.identity
                         && preferred.screen.adapter == self.screen.adapter,
-                    "恢复期间所选屏幕变化"
+                    "恢復期間所選螢幕變化"
                 );
                 self.recovery_probe = Some(Box::new(RecoveryProbe {
                     capture: preferred,
@@ -833,7 +833,7 @@ impl Duplication {
         let (adapter, output, screen) = outputs()?
             .into_iter()
             .find(|(_, _, screen)| screen.device_name == name)
-            .context("所选屏幕已断开")?;
+            .context("所選螢幕已中斷連線")?;
         unsafe {
             let (device, context) = match previous {
                 Some((luid, device)) if luid == screen.adapter && !device_lost(device) => {
@@ -925,7 +925,7 @@ impl Duplication {
             } else {
                 output.DuplicateOutput(device)
             }
-            .context("无法采集当前桌面；请检查屏幕、锁屏或其他采集程序")?;
+            .context("無法擷取目前桌面。請檢查螢幕、鎖定螢幕或其他擷取程式")?;
             Ok(duplication)
         }
     }
@@ -1004,13 +1004,13 @@ impl Duplication {
         let desc = unsafe {
             self.duplication
                 .as_ref()
-                .context("DXGI采集对象缺失")?
+                .context("DXGI擷取物件遺失")?
                 .GetDesc()
         };
         let mode = desc.ModeDesc;
         ensure!(
             mode.Width > 0 && mode.Height > 0 && mode.Width <= 16384 && mode.Height <= 16384,
-            "采集纹理尺寸无效"
+            "擷取紋理尺寸無效"
         );
         // ModeDesc 已经是旋转后的逻辑尺寸；duplication 纹理本身还是
         // 旋转前的 framebuffer。90/270 时要把宽高换回来建共享环。
@@ -1099,7 +1099,7 @@ impl Duplication {
     ) -> Result<DesktopUpdate> {
         unsafe {
             self.release_frame()?;
-            let duplication = self.duplication.as_ref().context("DXGI采集对象缺失")?;
+            let duplication = self.duplication.as_ref().context("DXGI擷取物件遺失")?;
             let mut info = DXGI_OUTDUPL_FRAME_INFO::default();
             let mut resource = None;
             match duplication.AcquireNextFrame(timeout_ms.min(50), &mut info, &mut resource) {
@@ -1107,7 +1107,7 @@ impl Duplication {
                 Err(error) if error.code() == DXGI_ERROR_WAIT_TIMEOUT => {
                     return Ok(DesktopUpdate::default());
                 }
-                Err(error) => return Err(error).context("桌面采集失效，需要重建所选屏幕采集"),
+                Err(error) => return Err(error).context("桌面擷取失效，需要重建所選螢幕擷取"),
             }
             let result = (|| -> Result<DesktopUpdate> {
                 self.cursor.update(&self.device, duplication, &info)?;
@@ -1119,7 +1119,7 @@ impl Duplication {
                 if info.LastPresentTime == 0 {
                     return Ok(update);
                 }
-                let texture: ID3D11Texture2D = resource.context("采集未返回纹理")?.cast()?;
+                let texture: ID3D11Texture2D = resource.context("擷取未返回紋理")?.cast()?;
                 let mut desc = D3D11_TEXTURE2D_DESC::default();
                 texture.GetDesc(&mut desc);
                 ensure!(
@@ -1129,7 +1129,7 @@ impl Duplication {
                             | DXGI_FORMAT_R8G8B8A8_UNORM
                             | DXGI_FORMAT_R16G16B16A16_FLOAT
                     ),
-                    "不支持的采集像素格式：{}",
+                    "不支援的擷取像素格式：{}",
                     desc.Format.0
                 );
                 ensure!(
@@ -1137,7 +1137,7 @@ impl Duplication {
                         && desc.Height > 0
                         && desc.Width <= 16384
                         && desc.Height <= 16384,
-                    "采集纹理尺寸无效"
+                    "擷取紋理尺寸無效"
                 );
                 update.presented_at = Some(std::time::Instant::now());
                 update.lease = sender
@@ -1175,7 +1175,7 @@ impl Duplication {
         let before = unsafe {
             self.duplication
                 .as_ref()
-                .context("DXGI采集对象缺失")?
+                .context("DXGI擷取物件遺失")?
                 .GetDesc()
         };
         self.frame_acquired = false;
@@ -1183,14 +1183,14 @@ impl Duplication {
         let (_, output, screen) = outputs()?
             .into_iter()
             .find(|(_, _, s)| s.device_name == self.screen.device_name)
-            .context("恢复期间所选屏幕已断开")?;
+            .context("恢復期間所選螢幕已中斷連線")?;
         ensure!(
             screen.identity == self.screen.identity
                 && screen.adapter == self.screen.adapter
                 && screen.width == self.screen.width
                 && screen.height == self.screen.height
                 && screen.hdr == self.screen.hdr,
-            "恢复期间采集源发生变化"
+            "恢復期間擷取源發生變化"
         );
         let color_space = output
             .cast::<IDXGIOutput6>()
@@ -1199,7 +1199,7 @@ impl Duplication {
             .map(|desc| desc.ColorSpace);
         ensure!(
             color_space == self.color_space,
-            "恢复期间采集色彩空间发生变化"
+            "恢復期間擷取色彩空間發生變化"
         );
         let duplication = Self::duplicate(
             &output,
@@ -1212,7 +1212,7 @@ impl Duplication {
                 && after.ModeDesc.Height == before.ModeDesc.Height
                 && after.ModeDesc.Format == before.ModeDesc.Format
                 && after.Rotation == before.Rotation,
-            "恢复期间采集格式发生变化"
+            "恢復期間擷取格式發生變化"
         );
         self.duplication = Some(duplication);
         Ok(())
@@ -1223,10 +1223,10 @@ impl Duplication {
             unsafe {
                 self.duplication
                     .as_ref()
-                    .context("DXGI采集对象缺失")?
+                    .context("DXGI擷取物件遺失")?
                     .ReleaseFrame()
             }
-            .context("释放采集帧失败")?;
+            .context("釋放擷取影格失敗")?;
         }
         Ok(())
     }

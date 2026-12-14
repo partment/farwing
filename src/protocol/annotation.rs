@@ -114,11 +114,11 @@ pub(crate) fn decode(bytes: &[u8]) -> Result<Option<Packet>> {
     if !bytes.starts_with(MAGIC) {
         return Ok(None);
     }
-    ensure!(bytes.len() <= MAX_PACKET, "批注扩展消息过大");
+    ensure!(bytes.len() <= MAX_PACKET, "標註擴展訊息過大");
     let packet = Packet::decode(&bytes[MAGIC.len()..])?;
     ensure!(
         packet.token != 0 && packet.payload.is_some(),
-        "批注扩展头无效"
+        "標註擴展頭無效"
     );
     Ok(Some(packet))
 }
@@ -128,7 +128,7 @@ pub(crate) fn is_packet(bytes: &[u8]) -> bool {
 pub(crate) fn encode(packet: Packet) -> Result<Vec<u8>> {
     ensure!(
         packet.encoded_len() + MAGIC.len() <= MAX_PACKET,
-        "批注扩展消息过大"
+        "標註擴展訊息過大"
     );
     let mut bytes = Vec::with_capacity(MAGIC.len() + packet.encoded_len());
     bytes.extend_from_slice(MAGIC);

@@ -554,7 +554,7 @@ impl D3D11Presenter {
                             .store(graph.revision, Ordering::Release);
                     }
                     Err(error) => {
-                        *mutex_lock(&state.error) = Some(format!("GPU节点准备失败：{error}"));
+                        *mutex_lock(&state.error) = Some(format!("GPU節點準備失敗：{error}"));
                         state
                             .failed_revision
                             .store(graph.revision, Ordering::Release);
@@ -606,7 +606,7 @@ impl D3D11Presenter {
             };
             if let Err(error) = result {
                 if let Some(state) = &state {
-                    state.fail(format!("视频链已停止：{error}"));
+                    state.fail(format!("視訊鏈已停止：{error}"));
                 }
                 self.effects = None;
                 self.video_renderer.reset_input_cache();

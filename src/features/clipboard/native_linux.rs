@@ -84,24 +84,24 @@ pub(super) fn prepare_files(
 ) -> Result<PreparedFiles> {
     ensure!(
         !paths.is_empty() && paths.len() <= MAX_FILES,
-        "拖放文件数量无效"
+        "拖放檔案數量無效"
     );
     let mut items = Vec::new();
     for path in paths {
-        ensure!(allowed(), "文件准备已取消");
+        ensure!(allowed(), "檔案準備已取消");
         ensure!(
             !std::fs::symlink_metadata(&path)?.is_symlink(),
-            "不传输符号链接"
+            "不傳輸符號連結"
         );
         let root = std::fs::canonicalize(&path)?;
         let name = path
             .file_name()
-            .context("不能拖放根目录")?
+            .context("不能拖放根資料夾")?
             .to_string_lossy()
             .into_owned();
         collect_file(&root, &root, &name, &mut items)?;
     }
-    ensure!(allowed(), "文件准备已取消");
+    ensure!(allowed(), "檔案準備已取消");
     let summary = file_summary(items.iter().map(|item| &item.desc))?;
     Ok(PreparedFiles {
         files: LocalFiles { items },
@@ -120,16 +120,16 @@ fn file_summary<'a>(
         if summary.first_name.is_empty() {
             summary.first_name = item.file_name.clone();
         }
-        ensure!(safe_name(&item.file_name), "文件名称不安全");
+        ensure!(safe_name(&item.file_name), "檔名不安全");
         summary.count += 1;
         summary.bytes = summary
             .bytes
             .checked_add(item.file_size)
-            .context("文件总大小溢出")?;
+            .context("檔案總大小溢出")?;
     }
     ensure!(
         summary.count > 0 && summary.count as usize <= MAX_FILES,
-        "文件清单为空或过大"
+        "檔案清單為空或過大"
     );
     Ok(summary)
 }
@@ -220,7 +220,7 @@ impl FileOffer {
                 let offer = Arc::downgrade(&self.0);
                 let progress = progress.clone();
                 Arc::new(move |index: u32, offset: u64, length: usize| {
-                    let offer = offer.upgrade().context("拖放文件已失效")?;
+                    let offer = offer.upgrade().context("拖放檔案已失效")?;
                     offer.valid()?;
                     let data = offer.session.read_file(
                         offer.epoch,
@@ -293,7 +293,7 @@ impl FileOffer {
         } else if progress.complete() {
             Some(Ok(()))
         } else if lock(&progress.last).elapsed() > DROP_IDLE {
-            Some(Err("目标长时间未读取文件，拖放已停止".to_owned()))
+            Some(Err("目標長時間未讀取檔案，拖放已停止".to_owned()))
         } else {
             None
         };
@@ -330,7 +330,7 @@ impl RemoteOffer {
     fn valid(&self) -> Result<()> {
         ensure!(
             self.alive.load(Ordering::Acquire) && self.session.valid(self.epoch),
-            "剪贴板来源已失效"
+            "剪貼簿來源已失效"
         );
         Ok(())
     }
@@ -450,7 +450,7 @@ impl LocalSnapshot {
                 .text
                 .as_deref()
                 .map(formats::unicode)
-                .context("本地剪贴板没有文本"),
+                .context("本機剪貼簿沒有文字"),
             1 => self
                 .text
                 .as_deref()
@@ -459,8 +459,8 @@ impl LocalSnapshot {
                     bytes.push(0);
                     bytes
                 })
-                .context("本地剪贴板没有文本"),
-            8 => self.image.clone().context("本地剪贴板没有图片"),
+                .context("本機剪貼簿沒有文字"),
+            8 => self.image.clone().context("本機剪貼簿沒有圖片"),
             // 描述符块那条要展开整棵树、还要登记任务（对面可能按固定任务号直接来要
             // `FileContents`），都得拿得到 `&mut State`，所以留在 `serve` 里做，见
             // `descriptor_blob`。时间按 FILETIME（ticks）放，理由也在那里。
@@ -474,7 +474,7 @@ impl LocalSnapshot {
             {
                 Ok(1u32.to_le_bytes().to_vec())
             }
-            _ => bail!("不支持的本地剪贴板格式 {}", format.wire.name),
+            _ => bail!("不支援的本機剪貼簿格式 {}", format.wire.name),
         }
     }
 }
@@ -513,15 +513,15 @@ fn attributes(meta: &std::fs::Metadata) -> u32 {
 fn collect_file(path: &Path, root: &Path, name: &str, items: &mut Vec<LocalFile>) -> Result<()> {
     ensure!(
         items.len() < MAX_FILES && safe_name(name),
-        "文件数量或名称不支持"
+        "檔案數量或名稱不支援"
     );
     let meta = std::fs::symlink_metadata(path)?;
     // A symlink is not copied: the peer would receive its target under a name
     // that promises otherwise, and the target may sit outside the copy.
-    ensure!(!meta.is_symlink(), "不传输符号链接");
-    ensure!(meta.is_dir() || meta.is_file(), "只支持普通文件与目录");
+    ensure!(!meta.is_symlink(), "不傳輸符號連結");
+    ensure!(meta.is_dir() || meta.is_file(), "只支援普通檔案與資料夾");
     let canonical = std::fs::canonicalize(path)?;
-    ensure!(canonical.starts_with(root), "文件超出复制范围");
+    ensure!(canonical.starts_with(root), "檔案超出複製範圍");
     items.push(LocalFile {
         desc: ClipboardFileDescriptor {
             file_name: name.replace('/', "\\"),
@@ -566,12 +566,12 @@ fn collect_files(paths: &[PathBuf]) -> Result<LocalFiles> {
         let root = std::fs::canonicalize(path)?;
         let name = root
             .file_name()
-            .context("无法确定文件名")?
+            .context("無法確定檔名")?
             .to_string_lossy()
             .into_owned();
         collect_file(&root, &root, &name, &mut items)?;
     }
-    ensure!(!items.is_empty(), "文件列表为空");
+    ensure!(!items.is_empty(), "檔案清單為空");
     Ok(LocalFiles { items })
 }
 
@@ -582,16 +582,16 @@ impl LocalFiles {
         let file = self
             .items
             .get(ask.list_index as usize)
-            .context("无效的文件索引")?;
-        ensure!(ask.requested_len as usize <= FILE_BLOCK, "文件读取请求过大");
+            .context("無效的檔案索引")?;
+        ensure!(ask.requested_len as usize <= FILE_BLOCK, "檔案讀取請求過大");
         if ask.flags == 1 {
             return Ok(file.desc.file_size.to_le_bytes().to_vec());
         }
         ensure!(
             ask.flags == 2 && file.desc.file_attributes & FILE_ATTRIBUTE_DIRECTORY == 0,
-            "无效的文件读取类型"
+            "無效的檔案讀取類型"
         );
-        let path = file.path.as_ref().context("该条目没有内容")?;
+        let path = file.path.as_ref().context("該項目沒有內容")?;
         // O_NOFOLLOW closes the window where the final component is swapped for
         // a link between the walk and this read.
         let mut handle = std::fs::OpenOptions::new()
@@ -600,7 +600,7 @@ impl LocalFiles {
             .open(path)?;
         ensure!(
             std::fs::canonicalize(path)?.starts_with(&file.root),
-            "文件超出原始复制范围"
+            "檔案超出原始複製範圍"
         );
         #[cfg(target_os = "macos")]
         let verify = |handle: &std::fs::File| -> Result<()> {
@@ -728,7 +728,7 @@ pub(super) fn start() -> Result<()> {
             let thread = std::thread::Builder::new()
                 .name("UU clipboard".into())
                 .spawn(move || run(receiver))
-                .map_err(|error| format!("启动剪贴板线程失败：{error}"))?;
+                .map_err(|error| format!("啟動剪貼簿執行緒失敗：{error}"))?;
             Ok(Worker {
                 sender,
                 thread: Mutex::new(Some(thread)),
@@ -744,11 +744,11 @@ pub(super) fn post(command: Command) -> Result<()> {
     let worker = WORKER
         .get()
         .and_then(|worker| worker.as_ref().ok())
-        .context("剪贴板线程不可用")?;
+        .context("剪貼簿執行緒不可用")?;
     worker
         .sender
         .try_send(command)
-        .map_err(|_| anyhow!("剪贴板队列已满或已关闭"))
+        .map_err(|_| anyhow!("剪貼簿佇列已滿或已關閉"))
 }
 
 /// The Windows adapter pumps its STA here. This worker is a plain thread, so
@@ -791,7 +791,7 @@ fn run(receiver: Receiver<Command>) {
     let clipboard = match arboard::Clipboard::new() {
         Ok(clipboard) => Some(clipboard),
         Err(error) => {
-            tracing::warn!(%error, "系统剪贴板不可用，剪贴板同步将保持关闭");
+            tracing::warn!(%error, "系統剪貼簿不可用，剪貼簿同步將保持關閉");
             None
         }
     };
@@ -873,7 +873,7 @@ fn process(state: &mut State, command: Command) {
             && !ticket.valid()
             && !files.items.is_empty()
         {
-            ticket.fail("拖放等待超时或权限已撤销".into());
+            ticket.fail("拖放等待逾時或權限已撤銷".into());
             // Keep the rejected publication until its descriptor request
             // arrives; never substitute ordinary copied files.
             *files = Arc::new(LocalFiles { items: Vec::new() });
@@ -910,7 +910,7 @@ fn process(state: &mut State, command: Command) {
                     id = session.id,
                     sessions = state.sessions.len(),
                     files = session.file_allowed(),
-                    "剪贴板会话已注册"
+                    "剪貼簿工作階段已註冊"
                 );
             }
         }
@@ -955,19 +955,19 @@ fn process(state: &mut State, command: Command) {
             {
                 // The notice shows the outermost line; the cause is only in
                 // the chain, and it is the part worth reading.
-                tracing::warn!(error = format!("{error:#}"), "接受远端剪贴板失败");
+                tracing::warn!(error = format!("{error:#}"), "接受遠端剪貼簿失敗");
                 session.fail(error.to_string());
             }
         }
         Command::Text(weak, epoch, id, text) => {
             if let Some(session) = weak.upgrade().filter(|session| session.valid(epoch)) {
                 let result = if text.is_empty() {
-                    Err(anyhow!("空文本"))
+                    Err(anyhow!("空文字"))
                 } else {
                     write_text(state, &text)
                 };
                 if let Err(error) = &result {
-                    tracing::debug!(%error, "写入本地剪贴板文本失败");
+                    tracing::debug!(%error, "寫入本機剪貼簿文字失敗");
                 }
                 let _ = session.emit(
                     epoch,
@@ -986,8 +986,8 @@ fn process(state: &mut State, command: Command) {
         }
         Command::DropFiles(ticket, files, action) => {
             let result = (|| -> Result<()> {
-                ensure!(ticket.valid(), "文件拖放已过期");
-                let session = ticket.session.upgrade().context("连接已结束")?;
+                ensure!(ticket.valid(), "檔案拖放已過期");
+                let session = ticket.session.upgrade().context("連線已結束")?;
                 let links = formats::outgoing(
                     &file_format_ids(),
                     session.platform.load(Ordering::Acquire),
@@ -1020,7 +1020,7 @@ fn process(state: &mut State, command: Command) {
                 let session = weak
                     .upgrade()
                     .filter(|session| session.valid(epoch) && session.file_allowed())
-                    .context("文件发布已取消")?;
+                    .context("檔案發布已取消")?;
                 let links = formats::outgoing(
                     &file_format_ids(),
                     session.platform.load(Ordering::Acquire),
@@ -1095,7 +1095,7 @@ fn accept_offer(
     if stamp != mac_files::generation() || !session.valid(epoch) {
         return Ok(());
     }
-    ensure!(data.len() <= MAX_CLIP, "剪贴板内容过大");
+    ensure!(data.len() <= MAX_CLIP, "剪貼簿內容過大");
     let data = formats::convert(data, &format, platform, false)?;
     match format.local {
         13 => {
@@ -1135,7 +1135,7 @@ fn offer_files(
     offered: Vec<ClipboardFormat>,
     action: Option<ClipboardFormatListRequestKind>,
 ) -> Result<()> {
-    ensure!(!offered.is_empty(), "独立文件提议为空");
+    ensure!(!offered.is_empty(), "獨立檔案提議為空");
     let platform = session.platform.load(Ordering::Acquire);
     let links: Vec<Format> = offered
         .into_iter()
@@ -1148,7 +1148,7 @@ fn offer_files(
             && links
                 .iter()
                 .all(|link| link.local == descriptor_format() || link.local == contents),
-        "独立会话只接受文件格式"
+        "獨立工作階段只接受檔案格式"
     );
     let offer = FileOffer(Arc::new(RemoteOffer::new(session.clone(), epoch)));
     if let Some(action) = action {
@@ -1157,9 +1157,9 @@ fn offer_files(
     session
         .file_offers
         .as_ref()
-        .context("文件提议没有接收方")?
+        .context("檔案提議沒有接收方")?
         .try_send(offer)
-        .map_err(|_| anyhow!("文件提议接收方已关闭或繁忙"))
+        .map_err(|_| anyhow!("檔案提議接收方已關閉或繁忙"))
 }
 
 /// Mount the remote's copy and point the local clipboard at it.
@@ -1170,13 +1170,13 @@ fn offer_files(
 fn accept_files(state: &mut State, session: &Arc<Inner>, epoch: u64) -> Result<()> {
     // The task id the official Windows client uses for an inbound offer.
     let descriptors = session.descriptors(epoch, CLIPBOARD_TASK)?;
-    ensure!(!descriptors.is_empty(), "远端剪贴板文件列表为空");
+    ensure!(!descriptors.is_empty(), "遠端剪貼簿檔案清單為空");
     let tree = super::fuse::Tree::build(&descriptors)?;
     let parent = super::fuse::mount_parent()?;
     let reader = {
         let session = Arc::downgrade(session);
         Arc::new(move |index: u32, offset: u64, length: usize| {
-            let session = session.upgrade().context("剪贴板会话已结束")?;
+            let session = session.upgrade().context("剪貼簿工作階段已結束")?;
             session.read_file(
                 epoch,
                 CLIPBOARD_TASK,
@@ -1205,7 +1205,7 @@ fn accept_files(state: &mut State, session: &Arc<Inner>, epoch: u64) -> Result<(
         // 改过的文件往往名字和大小都不变（改两个字长度一样），上面两项就分不出
         // 「远端给的是新那一份」还是「还是旧的那份」。改动时间能分出来。
         modified = descriptors[0].last_write_time,
-        "已挂载远端剪贴板文件"
+        "已掛載遠端剪貼簿檔案"
     );
     // Held until the next copy replaces it: the clipboard still points here,
     // and the paste may be minutes away.
@@ -1215,7 +1215,7 @@ fn accept_files(state: &mut State, session: &Arc<Inner>, epoch: u64) -> Result<(
 }
 
 fn utf16_text(bytes: &[u8]) -> Result<String> {
-    ensure!(bytes.len().is_multiple_of(2), "无效的Unicode剪贴板");
+    ensure!(bytes.len().is_multiple_of(2), "無效的Unicode剪貼簿");
     let mut words: Vec<u16> = bytes
         .as_chunks::<2>()
         .0
@@ -1232,11 +1232,11 @@ fn utf16_text(bytes: &[u8]) -> Result<String> {
 }
 
 fn write_text(state: &mut State, text: &str) -> Result<()> {
-    let clipboard = state.clipboard.as_mut().context("系统剪贴板不可用")?;
+    let clipboard = state.clipboard.as_mut().context("系統剪貼簿不可用")?;
     state.writing = true;
     let result = clipboard.set_text(text.to_owned());
     state.writing = false;
-    result.context("写入系统剪贴板失败")?;
+    result.context("寫入系統剪貼簿失敗")?;
     // XWayland 的程序只看得到 X11 那一侧的选择区，而 arboard 在 Wayland 会话里写的是
     // 另一座孤岛（niri 这类合成器不桥接），光靠它远端发来的文本在 XWayland 程序里粘不
     // 出来。所以文本也像文件那样自己挂一份到 X11 上——`x11_read::wanted` 说的正是「这
@@ -1266,7 +1266,7 @@ fn write_text(state: &mut State, text: &str) -> Result<()> {
                 state.offer = Some(offer);
                 state.x11 = state.local.clone();
             }
-            Err(error) => tracing::debug!(error = format!("{error:#}"), "接管 X11 剪贴板失败"),
+            Err(error) => tracing::debug!(error = format!("{error:#}"), "接管 X11 剪貼簿失敗"),
         }
     }
     #[cfg(target_os = "macos")]
@@ -1291,7 +1291,7 @@ fn write_files(state: &mut State, paths: &[PathBuf]) -> Result<()> {
     state.writing = true;
     let result = publish_files(state, paths);
     state.writing = false;
-    let published = result.context("写入系统剪贴板失败")?;
+    let published = result.context("寫入系統剪貼簿失敗")?;
     state.local = LocalSnapshot {
         sources: paths.to_vec(),
         ..Default::default()
@@ -1326,7 +1326,7 @@ fn publish_files(state: &mut State, paths: &[PathBuf]) -> Result<Published> {
     let wayland = std::env::var_os("WAYLAND_DISPLAY").is_some();
     let mut published = Published::default();
     if wayland {
-        arboard_files(state, paths).context("写入 Wayland 剪贴板失败")?;
+        arboard_files(state, paths).context("寫入 Wayland 剪貼簿失敗")?;
         published.arboard = true;
     }
     match super::x11_offer::Offer::publish_files(paths.to_vec()) {
@@ -1340,7 +1340,7 @@ fn publish_files(state: &mut State, paths: &[PathBuf]) -> Result<Published> {
         }
         Err(error) => {
             state.offer = None;
-            tracing::debug!(error = format!("{error:#}"), "接管 X11 剪贴板失败");
+            tracing::debug!(error = format!("{error:#}"), "接管 X11 剪貼簿失敗");
             // Wayland 那一侧上一步已经写好了，这里失败只是少了 XWayland 那半个
             // 桌面；X11 会话里没有别处可写，只能退回 arboard 的单格式。
             if wayland {
@@ -1368,17 +1368,17 @@ struct Published {
 /// `x-special/gnome-copied-files`，所以它排在 X11 那条 offer 后面。
 #[cfg(target_os = "linux")]
 fn arboard_files(state: &mut State, paths: &[PathBuf]) -> Result<()> {
-    let clipboard = state.clipboard.as_mut().context("系统剪贴板不可用")?;
+    let clipboard = state.clipboard.as_mut().context("系統剪貼簿不可用")?;
     clipboard
         .set()
         .file_list(paths)
         .map_err(anyhow::Error::from)
-        .context("写入系统剪贴板失败")
+        .context("寫入系統剪貼簿失敗")
 }
 
 fn write_image(state: &mut State, dib: &[u8]) -> Result<()> {
     let image = dib_to_rgba(dib)?;
-    let clipboard = state.clipboard.as_mut().context("系统剪贴板不可用")?;
+    let clipboard = state.clipboard.as_mut().context("系統剪貼簿不可用")?;
     state.writing = true;
     let result = clipboard.set_image(arboard::ImageData {
         width: image.0 as usize,
@@ -1386,7 +1386,7 @@ fn write_image(state: &mut State, dib: &[u8]) -> Result<()> {
         bytes: std::borrow::Cow::Owned(image.2),
     });
     state.writing = false;
-    result.context("写入系统剪贴板失败")?;
+    result.context("寫入系統剪貼簿失敗")?;
     state.local = LocalSnapshot {
         image: Some(dib.to_vec()),
         ..Default::default()
@@ -1535,7 +1535,7 @@ fn poll_local(state: &mut State) -> Result<()> {
             files = snapshot.sources.len(),
             text = snapshot.text.is_some(),
             image = snapshot.image.is_some(),
-            "本地剪贴板已变化"
+            "本機剪貼簿已變化"
         );
     }
     // 从这一刻起本地剪贴板上这一份是我们自己广播出去的本地复制，不再是远端写进来
@@ -1619,7 +1619,7 @@ fn announce(state: &mut State, session: &Arc<Inner>, age: Option<u64>) -> Result
             advertised = links.len(),
             formats = %links.iter().map(|f| f.wire.name.clone()).collect::<Vec<_>>().join(","),
             generation = state.own_generation,
-            "本地文件剪贴板已发布给对端"
+            "本機檔案剪貼簿已發布給遠端"
         );
     }
     state.published.insert(session.id, links);
@@ -1680,9 +1680,9 @@ fn descriptor_blob(state: &mut State, session: &Arc<Inner>) -> Result<Vec<u8>> {
     // 已经登记过的话即便任务表满了也照答——这一格是同一个请求问第二遍。
     ensure!(
         state.tasks.len() < 32 || state.tasks.contains_key(&key),
-        "文件任务过多"
+        "檔案工作過多"
     );
-    ensure!(!state.local.sources.is_empty(), "本地剪贴板没有文件");
+    ensure!(!state.local.sources.is_empty(), "本機剪貼簿沒有檔案");
     // 这块按 Windows 标准语义放 FILETIME（ticks）。曾经以为官方主控粘我们的文件时
     // 按名字来问的就是这一槽、而且按 Unix 秒读，于是这里也换成过秒——2026-10-16 实测
     // 把它否掉了：官方取我们的文件走的是 `FileDescListRequest`（那条走 `wire_seconds`
@@ -1694,12 +1694,12 @@ fn descriptor_blob(state: &mut State, session: &Arc<Inner>) -> Result<Vec<u8>> {
     let files = state.local_files()?;
     state.tasks.insert(key, files.clone());
     let descriptors: Vec<_> = files.items.iter().map(|file| file.desc.clone()).collect();
-    let blob = formats::descriptor_bytes(&descriptors, "不安全的文件名称")?;
+    let blob = formats::descriptor_bytes(&descriptors, "不安全的檔名")?;
     tracing::debug!(
         files = descriptors.len(),
         ticks = descriptors.first().map_or(0, |f| f.last_write_time),
         bytes = blob.len(),
-        "剪贴板文件描述块已答出"
+        "剪貼簿檔案描述塊已答出"
     );
     Ok(blob)
 }
@@ -1720,14 +1720,14 @@ fn serve(
         }
         ClipboardRequestKind::FormatDataAsk(ask) => {
             let result = (|| -> Result<Vec<u8>> {
-                let formats = state.published.get(&session.id).context("原剪贴板已失效")?;
+                let formats = state.published.get(&session.id).context("原剪貼簿已失效")?;
                 let format = formats
                     .iter()
                     .find(|format| {
                         format.wire.id == ask.format_id
                             && (ask.format_name.is_empty() || ask.format_name == format.wire.name)
                     })
-                    .context("未发布该剪贴板格式")?
+                    .context("未發布該剪貼簿格式")?
                     .clone();
                 // 官方 Windows 客户端会按名字来问这个二进制块，答不上就不再往下问
                 // FileContents。这条要登记任务、还要复用已展开的清单，都得拿得到
@@ -1743,7 +1743,7 @@ fn serve(
                         format = %format.wire.name,
                         format_id = format.wire.id,
                         %error,
-                        "剪贴板格式答不上"
+                        "剪貼簿格式答不上"
                     );
                 })?;
                 formats::convert(
@@ -1775,25 +1775,25 @@ fn serve(
             // 「官方把我们的文件粘到 Windows 上」走哪条路是个岔口：走这条答出去的是
             // **线上描述符**（时间是 Unix 秒），另一条是按名字要 FileGroupDescriptorW
             // 那个二进制块（槽里现在是 ticks）。两条各留一条日志才分得清。
-            tracing::debug!(task = ask.task_id, "剪贴板收到文件列表请求");
+            tracing::debug!(task = ask.task_id, "剪貼簿收到檔案清單請求");
             let explicit = drag_list(state, session, ask.task_id);
             let dragged = explicit.is_some() || session.file_offers.is_some();
             let result = (|| -> Result<Arc<LocalFiles>> {
-                ensure!(session.file_allowed(), "文件剪贴板已关闭");
+                ensure!(session.file_allowed(), "檔案剪貼簿已關閉");
                 if let Some(files) = explicit {
                     let files = files?;
-                    ensure!(!files.items.is_empty(), "文件列表为空");
+                    ensure!(!files.items.is_empty(), "檔案清單為空");
                     return Ok(files);
                 }
-                ensure!(session.file_offers.is_none(), "拖放文件提议已失效");
+                ensure!(session.file_offers.is_none(), "拖放檔案提議已失效");
                 ensure!(
                     state.published.contains_key(&session.id),
-                    "原文件剪贴板已失效"
+                    "原檔案剪貼簿已失效"
                 );
-                ensure!(!state.local.sources.is_empty(), "本地剪贴板没有文件");
+                ensure!(!state.local.sources.is_empty(), "本機剪貼簿沒有檔案");
                 ensure!(
                     state.tasks.len() < 32 || state.tasks.contains_key(&(session.id, ask.task_id)),
-                    "文件任务过多"
+                    "檔案工作過多"
                 );
                 // 展开一次要整树遍历，而对面可能把同一条请求问好几遍（实测问过四
                 // 次），展开结果留着复用，见 `local_files`。
@@ -1818,7 +1818,7 @@ fn serve(
                 ensure!(
                     state.drag_tasks.len() < 32
                         || state.drag_tasks.contains_key(&(session.id, ask.task_id)),
-                    "文件任务过多"
+                    "檔案工作過多"
                 );
                 state
                     .drag_tasks
@@ -1873,15 +1873,15 @@ fn serve(
                     .tasks
                     .get(&(session.id, ask.task_id))
                     .or_else(|| state.drag_tasks.get(&(session.id, ask.task_id)))
-                    .context("文件任务已失效")
+                    .context("檔案工作已失效")
                     .and_then(|files| files.read(&ask))
             } else {
-                Err(anyhow!("文件剪贴板已关闭"))
+                Err(anyhow!("檔案剪貼簿已關閉"))
             };
             let (err, data) = match result {
                 Ok(data) => (1, data),
                 Err(error) => {
-                    tracing::debug!(%error, index = ask.list_index, "读取本地文件失败");
+                    tracing::debug!(%error, index = ask.list_index, "讀取本機檔案失敗");
                     (2, Vec::new())
                 }
             };
@@ -1946,7 +1946,7 @@ fn drag_list(
     };
     state.drag_files.remove(&session.id);
     if !ticket.valid() {
-        return Some(Err(anyhow!("拖放文件提议已失效")));
+        return Some(Err(anyhow!("拖放檔案提議已失效")));
     }
     ticket.handed_off();
     Some(Ok(files))
@@ -1954,25 +1954,25 @@ fn drag_list(
 
 /// A packed device-independent bitmap, as CF_DIB carries it.
 fn dib_to_rgba(dib: &[u8]) -> Result<(u32, u32, Vec<u8>)> {
-    ensure!(dib.len() >= 40, "位图数据过短");
+    ensure!(dib.len() >= 40, "點陣圖資料過短");
     let header = u32::from_le_bytes(dib[0..4].try_into()?) as usize;
     ensure!(
         (40..=124).contains(&header) && dib.len() > header,
-        "不支持的位图头"
+        "不支援的點陣圖頭"
     );
     let width = i32::from_le_bytes(dib[4..8].try_into()?);
     let height = i32::from_le_bytes(dib[8..12].try_into()?);
     let depth = u16::from_le_bytes(dib[14..16].try_into()?);
     let compression = u32::from_le_bytes(dib[16..20].try_into()?);
-    ensure!(depth == 32 || depth == 24, "仅支持 24/32 位位图");
+    ensure!(depth == 32 || depth == 24, "僅支援 24/32 位元點陣圖");
     // BI_RGB and BI_BITFIELDS with the usual masks share this pixel layout.
-    ensure!(compression == 0 || compression == 3, "不支持压缩位图");
+    ensure!(compression == 0 || compression == 3, "不支援壓縮點陣圖");
     let bottom_up = height > 0;
-    let width = u32::try_from(width.abs()).context("位图宽度无效")?;
-    let height = u32::try_from(height.abs()).context("位图高度无效")?;
+    let width = u32::try_from(width.abs()).context("點陣圖寬度無效")?;
+    let height = u32::try_from(height.abs()).context("點陣圖高度無效")?;
     ensure!(
         width > 0 && height > 0 && width <= 32768 && height <= 32768,
-        "位图尺寸无效"
+        "點陣圖尺寸無效"
     );
     let bytes = usize::from(depth / 8);
     let stride = ((width as usize * bytes) + 3) & !3;
@@ -1980,7 +1980,7 @@ fn dib_to_rgba(dib: &[u8]) -> Result<(u32, u32, Vec<u8>)> {
     let start = header + masks;
     ensure!(
         dib.len() >= start + stride * height as usize,
-        "位图数据不完整"
+        "點陣圖資料不完整"
     );
     let mut rgba = vec![0u8; width as usize * height as usize * 4];
     for row in 0..height as usize {
@@ -2009,10 +2009,10 @@ fn dib_to_rgba(dib: &[u8]) -> Result<(u32, u32, Vec<u8>)> {
 }
 
 pub(super) fn rgba_to_dib(width: u32, height: u32, rgba: &[u8]) -> Result<Vec<u8>> {
-    ensure!(width > 0 && height > 0, "图片尺寸无效");
+    ensure!(width > 0 && height > 0, "圖片尺寸無效");
     let pixels = width as usize * height as usize;
-    ensure!(rgba.len() >= pixels * 4, "图片数据不完整");
-    ensure!(pixels * 4 <= MAX_CLIP, "图片过大");
+    ensure!(rgba.len() >= pixels * 4, "圖片資料不完整");
+    ensure!(pixels * 4 <= MAX_CLIP, "圖片過大");
     let mut dib = Vec::with_capacity(40 + pixels * 4);
     dib.extend_from_slice(&40u32.to_le_bytes());
     dib.extend_from_slice(&(width as i32).to_le_bytes());
@@ -2040,7 +2040,7 @@ mod tests {
     use super::*;
 
     #[tokio::test(flavor = "multi_thread")]
-    #[ignore = "会占用系统剪贴板，请在独立的 Xvfb 或 Wayland 会话运行"]
+    #[ignore = "會占用系統剪貼簿，請在獨立的 Xvfb 或 Wayland 工作階段執行"]
     async fn reconnect_announces_existing_text_and_answers_host_requests() -> Result<()> {
         let mut local = arboard::Clipboard::new()?;
         local.set_text("before connection")?;
@@ -2063,12 +2063,12 @@ mod tests {
             }
             let data = tokio::time::timeout(Duration::from_secs(5), rx.recv())
                 .await?
-                .context("剪贴板发送线程已结束")?;
+                .context("剪貼簿傳送執行緒已結束")?;
             let sent = Envelope::decode(data.as_slice())?;
             let Some(ClipboardRequestKind::FormatList(list)) =
                 sent.request.and_then(|r| r.clip).and_then(|c| c.which)
             else {
-                anyhow::bail!("连接时未发出本地内容清单");
+                anyhow::bail!("連線時未發出本機內容清單");
             };
             assert!(list.openuuyc_age_ms.is_some());
             assert!(list.formats.iter().any(|f| f.id == 13));
@@ -2083,7 +2083,7 @@ mod tests {
     /// 没有。这条验证 arboard 的 Wayland 后端确实能把文件挂上去，也就是
     /// `publish_files` 那一步的前提。
     #[test]
-    #[ignore = "会占用真实剪贴板，需要 Wayland 会话"]
+    #[ignore = "會占用真實剪貼簿，需要 Wayland 工作階段"]
     fn file_copies_reach_the_wayland_selection() {
         let path = std::env::temp_dir().join("openuuyc-clipboard-probe.txt");
         std::fs::write(&path, b"probe").unwrap();
@@ -2094,7 +2094,7 @@ mod tests {
             .unwrap();
         std::thread::sleep(Duration::from_millis(500));
         let read = clipboard.get().file_list().unwrap_or_default();
-        println!("从剪贴板读回 {read:?}");
+        println!("從剪貼簿讀回 {read:?}");
         assert_eq!(read, vec![path]);
     }
 

@@ -113,9 +113,9 @@ impl Native {
             RoInitialize(RO_INIT_MULTITHREADED)?;
         }
         let apartment = Apartment(Default::default());
-        registration::register(AUMID).context("登记 Windows 通知身份失败")?;
+        registration::register(AUMID).context("登記 Windows 通知身分失敗")?;
         let notifier = ToastNotificationManager::CreateToastNotifierWithId(&HSTRING::from(AUMID))
-            .context("创建 Windows 通知发送器失败")?;
+            .context("建立 Windows 通知傳送器失敗")?;
 
         Ok(Self {
             sequence: 0,
@@ -144,7 +144,7 @@ impl Native {
             }
             anyhow::ensure!(
                 item.key.len() == 32 && item.key.bytes().all(|b| b.is_ascii_hexdigit()),
-                "无效的通知标识"
+                "無效的通知識別碼"
             );
             if item.progress.is_some()
                 && self
@@ -160,7 +160,7 @@ impl Native {
                 )?;
                 anyhow::ensure!(
                     result != NotificationUpdateResult::Failed,
-                    "更新 Windows 文件进度失败"
+                    "更新 Windows 檔案進度失敗"
                 );
                 // A dismissed progress toast stays dismissed. The terminal state
                 // has a separate ticket and may notify once when it arrives.
@@ -198,14 +198,14 @@ impl Native {
             match self.notifier.Setting() {
                 Ok(value) => anyhow::ensure!(
                     value == NotificationSetting::Enabled,
-                    "Windows 已禁用此程序的通知，请检查系统通知设置"
+                    "Windows 已停用此程式的通知，請檢查系統通知設定"
                 ),
                 Err(error) if error.code() == windows::core::HRESULT::from_win32(1168) => (),
-                Err(error) => return Err(error).context("查询 Windows 通知设置失败"),
+                Err(error) => return Err(error).context("查詢 Windows 通知設定失敗"),
             }
             self.notifier
                 .Show(&notification)
-                .context("显示 Windows 通知失败")?;
+                .context("顯示 Windows 通知失敗")?;
             self.shown
                 .insert(item.key.clone(), (item.clone(), notification));
         }
@@ -225,7 +225,7 @@ impl Native {
                 f64::from(item.progress.unwrap_or(0).min(1000)) / 1000.
             )),
         )?;
-        values.Insert(&HSTRING::from("status"), &HSTRING::from("正在传输"))?;
+        values.Insert(&HSTRING::from("status"), &HSTRING::from("正在傳輸"))?;
         Ok(data)
     }
     fn remove(&mut self, key: &str) -> Result<()> {

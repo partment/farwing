@@ -46,7 +46,7 @@ impl Timer {
                 TIMER_MODIFY_STATE.0 | SYNCHRONIZATION_SYNCHRONIZE.0,
             )
         }
-        .context("创建鼠标高精度定时器失败")?;
+        .context("建立滑鼠高精度定時器失敗")?;
         let callback = Box::new(Callback {
             wake,
             fired: AtomicBool::new(false),
@@ -58,7 +58,7 @@ impl Timer {
                 unsafe {
                     let _ = CloseHandle(timer);
                 }
-                return Err(error).context("创建鼠标定时通知失败");
+                return Err(error).context("建立滑鼠定時通知失敗");
             }
         };
         Ok(Self {
@@ -85,7 +85,7 @@ impl Timer {
         unsafe {
             SetThreadpoolWait(self.wait, Some(self.timer), None);
             SetWaitableTimerEx(self.timer, &due, 0, None, None, None, 0)
-                .context("设置鼠标发送定时器失败")?;
+                .context("設定滑鼠傳送定時器失敗")?;
         }
         Ok(())
     }

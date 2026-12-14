@@ -62,7 +62,7 @@ impl Screens {
                 .find(|s| s.screen.primary)
                 .or(catalog.first())
                 .map(|s| s.screen.id)
-                .context("没有可用的显示器")?
+                .context("沒有可用的顯示器")?
         };
         let id = self.prepare_video().await?.unwrap_or(id);
         self.start_from_catalog(id).await
@@ -70,7 +70,7 @@ impl Screens {
     pub(crate) async fn create_virtual(&mut self, resolutions: Vec<(u32, u32)>) -> Result<()> {
         ensure!(
             self.available_slot().is_some() || self.registered.len() == 1,
-            "没有空闲的已登记视频轨道"
+            "沒有閒置的已登記視訊軌道"
         );
         let before = self.running();
         let screen = self.displays.create(resolutions).await?;
@@ -88,13 +88,13 @@ impl Screens {
     }
     pub(crate) async fn remove_virtual(&mut self, id: i32) -> Result<()> {
         let info = self.info(id)?;
-        ensure!(info.kind == 1, "目标不是扩展虚拟屏");
-        let identity = info.screen.identity.context("缺少显示目标身份")?;
+        ensure!(info.kind == 1, "目標不是擴展虛擬螢幕");
+        let identity = info.screen.identity.context("缺少顯示目標身分")?;
         // A virtual-screen wire type is not a lease on another driver's screen.
         // Reject unsupported removal before interrupting its active capture.
         ensure!(
             self.displays.owns(&identity),
-            "此虚拟屏由其他会话或驱动管理，请通过创建它的程序删除"
+            "此虛擬螢幕由其他工作階段或驅動程式管理，請透過建立它的程式刪除"
         );
         let before = self.running();
         self.stop(id).await?;
@@ -118,7 +118,7 @@ impl Screens {
         dpi: u32,
         saved: bool,
     ) -> Result<i32> {
-        ensure!(!self.registered.is_empty(), "没有已登记视频轨道");
+        ensure!(!self.registered.is_empty(), "沒有已登記視訊軌道");
         let before = self.running();
         self.stop(-1).await?;
         let result = self.displays.enter_super(width, height, dpi, saved).await;
@@ -152,7 +152,7 @@ impl Screens {
         let started = std::time::Instant::now();
         let inventory = Inventory::collect(&self.cancel, ModeList::Defer)
             .await?
-            .context("恢复显示器清单已取消")?;
+            .context("恢復顯示器清單已取消")?;
         if inventory.screens.is_empty() {
             self.refresh()?;
         } else {
@@ -182,7 +182,7 @@ impl Screens {
         width: u32,
         height: u32,
     ) -> Result<i32> {
-        let target = info.target.context("缺少真实显示目标")?;
+        let target = info.target.context("缺少真實顯示目標")?;
         // ScreenCaptureKit can stop the stream during a mode change.
         // Reopen it on the same track after the new desktop is visible.
         #[cfg(target_os = "macos")]

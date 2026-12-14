@@ -167,7 +167,7 @@ mod tests {
         let expected = format!("StartupWMClass={LINUX_APP_ID}");
         assert!(
             desktop.lines().any(|line| line.trim() == expected),
-            "openuuyc.desktop 应包含 {expected}"
+            "openuuyc.desktop 應包含 {expected}"
         );
     }
 }

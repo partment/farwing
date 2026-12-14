@@ -162,13 +162,13 @@ fn load() -> Result<Api> {
     // SAFETY: the NVIDIA driver's NvFBC library and its documented entry point.
     unsafe {
         let library =
-            libloading::Library::new("libnvidia-fbc.so.1").context("未找到 NVIDIA NvFBC 驱动库")?;
+            libloading::Library::new("libnvidia-fbc.so.1").context("找不到 NVIDIA NvFBC 驅動程式庫")?;
         let create: unsafe extern "C" fn(*mut FunctionList) -> Status =
             *library.get(b"NvFBCCreateInstance\0")?;
         let mut functions: FunctionList = std::mem::zeroed();
         functions.version = VERSION;
         let status = create(&mut functions);
-        ensure!(status == SUCCESS, "创建 NvFBC 实例失败（{status}）");
+        ensure!(status == SUCCESS, "建立 NvFBC 執行個體失敗（{status}）");
         ensure!(
             functions.create_handle.is_some()
                 && functions.destroy_handle.is_some()
@@ -178,7 +178,7 @@ fn load() -> Result<Api> {
                 && functions.to_cuda_set_up.is_some()
                 && functions.to_cuda_grab_frame.is_some()
                 && functions.release_context.is_some(),
-            "NvFBC 驱动接口不完整"
+            "NvFBC 驅動程式介面不完整"
         );
         Ok(Api {
             _library: library,
@@ -203,7 +203,7 @@ fn check(api: &Api, handle: Handle, status: Status, operation: &str) -> Result<(
             }
         })
         .unwrap_or_default();
-    bail!("NvFBC {operation} 失败（{status}）：{detail}")
+    bail!("NvFBC {operation} 失敗（{status}）：{detail}")
 }
 
 pub(super) struct Grab {
@@ -224,10 +224,10 @@ unsafe impl Send for Grab {}
 impl Grab {
     /// Capture `screen` at `size`, with the cursor drawn in when asked.
     pub fn open(screen: &Screen, cursor: bool, size: (u32, u32)) -> Result<Self> {
-        ensure!(!super::wayland_session(), "NvFBC 只支持 X11 会话");
+        ensure!(!super::wayland_session(), "NvFBC 只支援 X11 工作階段");
         ensure!(
             crate::media::encoding::nvenc::Api::load().is_ok(),
-            "NVENC 不可用，NvFBC 画面无法直接编码"
+            "NVENC 不可用，NvFBC 畫面無法直接編碼"
         );
         let api = api()?;
         let context = cuda::display_context()?;
@@ -259,11 +259,11 @@ impl Grab {
             check(api, handle, status, "GetStatus")?;
             ensure!(
                 status_params.is_capture_possible == TRUE,
-                "NvFBC 在这块显卡或驱动上被禁用"
+                "NvFBC 在這塊顯示卡或驅動程式上被停用"
             );
             ensure!(
                 status_params.can_create_now == TRUE,
-                "NvFBC 暂时无法创建采集会话"
+                "NvFBC 暫時無法建立擷取工作階段"
             );
             let count = (status_params.output_count as usize).min(status_params.outputs.len());
             let output = status_params.outputs[..count].iter().find(|output| {
@@ -275,7 +275,7 @@ impl Grab {
             let (tracking, output_id) = match output {
                 Some(output) => (TRACKING_OUTPUT, output.id),
                 None if whole => (TRACKING_DEFAULT, 0),
-                None => bail!("NvFBC 找不到显示器 {}", screen.device_name),
+                None => bail!("NvFBC 找不到顯示器 {}", screen.device_name),
             };
             let mut session = CreateCaptureSessionParams {
                 version: structure::<CreateCaptureSessionParams>(6),
@@ -363,7 +363,7 @@ impl Grab {
             return Ok(None);
         }
         let (width, height) = (info.width, info.height);
-        ensure!(width > 0 && height > 0, "NvFBC 返回空画面");
+        ensure!(width > 0 && height > 0, "NvFBC 返回空畫面");
         self.pool
             .retain(|buffer| (buffer.width, buffer.height) == (width, height));
         let buffer = match self
@@ -373,7 +373,7 @@ impl Grab {
         {
             Some(buffer) => buffer.clone(),
             None => {
-                ensure!(self.pool.len() < 4, "NvFBC 画面缓冲全部被占用");
+                ensure!(self.pool.len() < 4, "NvFBC 畫面緩衝全部被占用");
                 let buffer = Arc::new(cuda::Buffer::new(&self.context, width, height)?);
                 self.pool.push(buffer.clone());
                 buffer

@@ -82,9 +82,9 @@ pub(super) fn show(
                     Icon::Collapse
                 },
                 if q.collapsed {
-                    "展开队列"
+                    "展開佇列"
                 } else {
-                    "收起队列"
+                    "收合佇列"
                 },
                 true,
             )
@@ -92,14 +92,14 @@ pub(super) fn show(
             {
                 q.collapsed = !q.collapsed;
             }
-            ui.label(egui::RichText::new("传输队列").strong());
+            ui.label(egui::RichText::new("傳輸佇列").strong());
             ui.add_space(8.);
             for (filter, label, count) in [
                 (None, "全部", s.records.len()),
-                (Some(0), "进行中", counts[0]),
-                (Some(1), "已暂停", counts[1]),
+                (Some(0), "進行中", counts[0]),
+                (Some(1), "已暫停", counts[1]),
                 (Some(2), "已完成", counts[2]),
-                (Some(3), "失败", counts[3]),
+                (Some(3), "失敗", counts[3]),
             ] {
                 if ui
                     .selectable_label(q.filter == filter, format!("{label} {count}"))
@@ -117,13 +117,13 @@ pub(super) fn show(
                     action = Some(Action::Command(Command::ClearCompleted));
                 }
                 if counts[0] > 0 {
-                    if ui.add(controls::quiet_button("全部暂停")).clicked() {
+                    if ui.add(controls::quiet_button("全部暫停")).clicked() {
                         action = Some(Action::Command(Command::PauseAll));
                     }
                 } else if ui
                     .add_enabled(
                         s.connected && counts[1] + counts[3] > 0,
-                        controls::quiet_button("全部继续"),
+                        controls::quiet_button("全部繼續"),
                     )
                     .clicked()
                 {
@@ -141,7 +141,7 @@ pub(super) fn show(
     for (col, label) in
         columns(headings)
             .iter()
-            .zip(["文件名", "方向", "进度", "速度", "剩余", "操作"])
+            .zip(["檔名", "方向", "進度", "速度", "剩餘", "操作"])
     {
         files::text(ui, col.shrink2(vec2(10., 0.)), label, theme::MUTED, false);
     }
@@ -210,9 +210,9 @@ pub(super) fn show(
                             .unwrap_or_default()
                     ));
                     let dir = if r.direction == Direction::Upload {
-                        format!("本机 → {alias}")
+                        format!("本機 → {alias}")
                     } else {
-                        format!("{alias} → 本机")
+                        format!("{alias} → 本機")
                     };
                     files::text(
                         ui,
@@ -285,7 +285,7 @@ pub(super) fn show(
                             .ceil()
                             .min(u64::MAX as f64) as u64;
                         if seconds >= 3600 {
-                            format!("{} 时 {} 分", seconds / 3600, (seconds % 3600) / 60)
+                            format!("{} 時 {} 分", seconds / 3600, (seconds % 3600) / 60)
                         } else if seconds >= 60 {
                             format!("{} 分 {} 秒", seconds / 60, seconds % 60)
                         } else {
@@ -308,11 +308,11 @@ pub(super) fn show(
                             .layout(egui::Layout::left_to_right(egui::Align::Center)),
                         |ui| {
                             if matches!(r.state, TaskState::Running | TaskState::Queued) {
-                                if files::icon(ui, Icon::Pause, "暂停", true).clicked() {
+                                if files::icon(ui, Icon::Pause, "暫停", true).clicked() {
                                     action = Some(Action::Command(Command::Pause(r.key.clone())));
                                 }
                             } else if matches!(r.state, TaskState::Paused | TaskState::Failed) {
-                                if files::icon(ui, Icon::Resume, "继续", s.connected).clicked() {
+                                if files::icon(ui, Icon::Resume, "繼續", s.connected).clicked() {
                                     action = Some(Action::Command(Command::Resume(r.key.clone())));
                                 }
                             } else {
@@ -326,9 +326,9 @@ pub(super) fn show(
                                 ui,
                                 Icon::Close,
                                 if complete {
-                                    "移除记录"
+                                    "移除記錄"
                                 } else {
-                                    "取消传输"
+                                    "取消傳輸"
                                 },
                                 true,
                             )
@@ -350,11 +350,11 @@ pub(super) fn show(
             ui,
             body,
             match q.filter {
-                None => "选择文件后上传或下载",
-                Some(0) => "没有进行中的任务",
-                Some(1) => "没有暂停的任务",
-                Some(2) => "没有已完成的任务",
-                _ => "没有失败的任务",
+                None => "選擇檔案後上傳或下載",
+                Some(0) => "沒有進行中的工作",
+                Some(1) => "沒有暫停的工作",
+                Some(2) => "沒有已完成的工作",
+                _ => "沒有失敗的工作",
             },
         );
     }

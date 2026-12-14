@@ -63,14 +63,14 @@ fn ensure_recovered(root: &Path) -> Result<()> {
         reject_reparse(&directory)?;
         ensure!(
             std::fs::read_dir(directory)?.next().is_none(),
-            "屏幕布局仍有待恢复记录，请先完成恢复再清除数据"
+            "螢幕設定仍有待恢復記錄，請先完成恢復再清除資料"
         );
     }
     Ok(())
 }
 pub(super) fn machine() -> Result<()> {
     let root = crate::platform::windows::host_service::vault::root()?;
-    let directory = root.parent().context("本机数据目录无效")?;
+    let directory = root.parent().context("本機資料夾無效")?;
     reject_reparse(directory)?;
     reject_reparse(&root)?;
     ensure_recovered(&root)?;
@@ -86,7 +86,7 @@ pub(super) fn user() -> Result<()> {
     // containing its branding or other applications' credential entries.
     keyring::Entry::store_status()
         .as_ref()
-        .map_err(|_| anyhow::anyhow!("系统凭据库不可用"))?;
+        .map_err(|_| anyhow::anyhow!("系統認證資料庫不可用"))?;
     let entries = keyring_core::Entry::search(&std::collections::HashMap::from([(
         "pattern",
         r"\.com\.openuuyc\.(session|wallpaper|(assist|viewing|audio|microphone|host|device-preferences)\.[0-9a-f]{64})$",

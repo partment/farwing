@@ -64,12 +64,12 @@ impl StreamControlHandle {
             .mouse
             .set_throttle(preferences.mouse_throttle, preferences.mouse_throttle_rate)
         {
-            state.device_persistence_error = Some(format!("鼠标节流未启用：{error:#}"));
+            state.device_persistence_error = Some(format!("滑鼠節流未啟用：{error:#}"));
         }
         self.clipboard.set_files(preferences.clipboard_files);
         if let Err(error) = self.clipboard.set_enabled(preferences.clipboard_sync) {
             self.clipboard
-                .protocol_error(format!("恢复剪贴板偏好失败：{error:#}"));
+                .protocol_error(format!("恢復剪貼簿偏好失敗：{error:#}"));
         }
         self.refresh_mouse_policy(&mut state);
         // Loading is not a user edit and must not overwrite the saved record.

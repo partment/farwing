@@ -323,7 +323,7 @@ pub(super) async fn run_viewer_connection_owner(
                 Err(error) if !cancel.is_cancelled() && retry_session_failure(&error) && retries < 5 => {
                     retries += 1;
                     resolved.refresh_after_upgrade |= update_attempt;
-                    reporter(ConnectionProgress::working(4, "重建观看会话", format!("{error:#}；正在重新加入房间（{retries}/5）")));
+                    reporter(ConnectionProgress::working(4, "重建觀看工作階段", format!("{error:#}。正在重新加入房間（{retries}/5）")));
                     if update_attempt {
                         cancellable(cancel,async {tokio::time::sleep(crate::features::remote_upgrade::UPDATE_PROBE_INTERVAL).await;Ok(())}).await?;
                     }
@@ -359,7 +359,7 @@ pub(super) async fn run_viewer_connection_owner(
                     if update_attempt && !cancel.is_cancelled() && retry_session_failure(&error) && retries<5 {
                         retries+=1;
                         resolved.refresh_after_upgrade=true;
-                        display=update_reconnect_display(&resolved,reporter,cancel,&viewer_sender,&mut retry,update_started.context("更新等待状态已丢失")?).await?;
+                        display=update_reconnect_display(&resolved,reporter,cancel,&viewer_sender,&mut retry,update_started.context("更新等待狀態已遺失")?).await?;
                         cancellable(cancel,async {tokio::time::sleep(crate::features::remote_upgrade::UPDATE_PROBE_INTERVAL).await;Ok(())}).await?;
                         continue;
                     }
@@ -379,16 +379,16 @@ pub(super) async fn run_viewer_connection_owner(
                 }
             };
             if audio_only {
-                reporter(ConnectionProgress::ready("仅音频连接已建立"));
+                reporter(ConnectionProgress::ready("僅音訊連線已建立"));
                 viewer_sender.send(ViewerWindowEvent::Listening(crate::application::viewer::AudioView::new(session_control.clone(), None)))
-                    .map_err(|_| anyhow!("音频窗口已关闭"))?;
+                    .map_err(|_| anyhow!("音訊視窗已關閉"))?;
             }
             if update_attempt {tracing::info!("media resumed after controlled update");update_started=None;}
             retries=0;
             if !cancel.is_cancelled() && let Some(assist) = &mut resolved.assist
                 && let Err(error) = assist.remember_success(&resolved.client).await {
                 tracing::warn!(%error, "connected assistance code was not saved");
-                reporter(ConnectionProgress::ready(format!("已连接 · 验证码未保存：{error}")));
+                reporter(ConnectionProgress::ready(format!("已連線 · 驗證碼未儲存：{error}")));
             }
             let upgrade = session_control.remote_upgrade();
             let upgrade_deadline = async {
@@ -418,9 +418,9 @@ pub(super) async fn run_viewer_connection_owner(
                         session_control.mouse().disable();
                         let (reconnect, display_rx) = window_reconnect(
                             resolved.summary.alias.clone(), wanted, None, reporter, &mut retry);
-                        reporter(ConnectionProgress::working(1, if wanted { "切换为仅音频" } else { "恢复画面" }, "正在切换媒体模式"));
-                        viewer_sender.send(reconnect).map_err(|_| anyhow!("媒体窗口已关闭"))?;
-                        let mode_display = cancellable(cancel, async { display_rx.await.context("媒体窗口未完成切换") }).await?;
+                        reporter(ConnectionProgress::working(1, if wanted { "切換為僅音訊" } else { "恢復畫面" }, "正在切換媒體模式"));
+                        viewer_sender.send(reconnect).map_err(|_| anyhow!("媒體視窗已關閉"))?;
+                        let mode_display = cancellable(cancel, async { display_rx.await.context("媒體視窗未完成切換") }).await?;
                         close = None;
                         let switched = if wanted {
                             cancellable(cancel, await_media_startup(controller.forwarder.session.end_waiter(), controller.start_listening())).await
@@ -438,12 +438,12 @@ pub(super) async fn run_viewer_connection_owner(
                             let _ = session_control.set_video_enabled(false).await;
                             audio_only = true;
                             session_control.request_audio_only(true);
-                            viewer_sender.send(ViewerWindowEvent::Listening(crate::application::viewer::AudioView::new(session_control.clone(), Some(format!("媒体切换失败：{error:#}"))))).map_err(|_| anyhow!("媒体窗口已关闭"))?;
+                            viewer_sender.send(ViewerWindowEvent::Listening(crate::application::viewer::AudioView::new(session_control.clone(), Some(format!("媒體切換失敗：{error:#}"))))).map_err(|_| anyhow!("媒體視窗已關閉"))?;
                         } else {
                             audio_only = wanted;
                             if wanted {
                                 viewer_sender.send(ViewerWindowEvent::Listening(crate::application::viewer::AudioView::new(session_control.clone(), None)))
-                                    .map_err(|_| anyhow!("音频窗口已关闭"))?;
+                                    .map_err(|_| anyhow!("音訊視窗已關閉"))?;
                             }
                         }
                         resolved.profile.audio_only = audio_only;
@@ -461,14 +461,14 @@ pub(super) async fn run_viewer_connection_owner(
                                 if let Some(required) = error.downcast_ref::<takeover::Required>() {
                                     switcher.require_takeover(required.0.clone(), request.window);
                                 } else {
-                                    switcher.failed(format!("无法切换：{error}"));
+                                    switcher.failed(format!("無法切換：{error}"));
                                 }
                                 continue;
                             }
                         };
                         let (reconnect, display_rx) = window_reconnect(
                             next.summary.alias.clone(), audio_only, Some(request.window), reporter, &mut retry);
-                        reporter(ConnectionProgress::working(1, "切换设备", format!("正在连接 {}", next.summary.alias)));
+                        reporter(ConnectionProgress::working(1, "切換裝置", format!("正在連線 {}", next.summary.alias)));
                         if let Some(background)=next.background.clone(){reporter(ConnectionProgress::background(background));}
                         // The UI releases input and joins every old screen/decoder,
                         // retaining the window in which the user selected the device.
@@ -524,7 +524,7 @@ pub(super) async fn run_viewer_connection_owner(
                     retries += 1;
                     let (reconnect, display_rx) = window_reconnect(
                         resolved.summary.alias.clone(), audio_only, None, reporter, &mut retry);
-                    reporter(ConnectionProgress::working(4, "重建观看会话", format!("{error:#}；正在重新加入房间（{retries}/5）")));
+                    reporter(ConnectionProgress::working(4, "重建觀看工作階段", format!("{error:#}。正在重新加入房間（{retries}/5）")));
                     if let Some(background)=resolved.background.clone(){reporter(ConnectionProgress::background(background));}
                     viewer_sender.send(reconnect)
                         .map_err(|_| anyhow!("player window closed during reconnect"))?;
@@ -633,13 +633,13 @@ async fn await_retry(
         window_reconnect(alias.to_owned(), false, None, reporter, retry);
     reporter(ConnectionProgress::working(
         1,
-        "重新连接",
-        format!("正在重新连接 {alias}"),
+        "重新連線",
+        format!("正在重新連線 {alias}"),
     ));
     sender
         .send(reconnect)
-        .map_err(|_| anyhow!("观看窗口已关闭"))?;
-    cancellable(cancel, async { display_rx.await.context("观看窗口未完成重连") })
+        .map_err(|_| anyhow!("觀看視窗已關閉"))?;
+    cancellable(cancel, async { display_rx.await.context("觀看視窗未完成重新連線") })
         .await
         .map(Some)
 }
@@ -660,9 +660,9 @@ async fn update_reconnect_display(
     }
     sender
         .send(reconnect)
-        .map_err(|_| anyhow!("更新等待窗口已关闭"))?;
+        .map_err(|_| anyhow!("更新等待視窗已關閉"))?;
     cancellable(cancel, async {
-        display_rx.await.context("更新等待窗口已关闭")
+        display_rx.await.context("更新等待視窗已關閉")
     })
     .await
 }
@@ -691,7 +691,7 @@ async fn present_video(
         await_media_startup(session.ended(), async {
             tokio::time::timeout(Duration::from_secs(30), viewer.startup())
                 .await
-                .context("等待视频首帧超时")?
+                .context("等待視訊首影格逾時")?
         }),
     )
     .await?;
@@ -699,7 +699,7 @@ async fn present_video(
         .peer
         .selected_route_details()
         .await
-        .unwrap_or_else(|| "安全媒体通道已建立".into());
+        .unwrap_or_else(|| "安全媒體通道已建立".into());
     reporter(ConnectionProgress::ready(format!(
         "{route} · {} · {}",
         playback.codec,
@@ -710,7 +710,7 @@ async fn present_video(
     let close = viewer.close_handle();
     sender
         .send(ViewerWindowEvent::Playing(Box::new(viewer)))
-        .map_err(|_| anyhow!("画面窗口已关闭"))?;
+        .map_err(|_| anyhow!("畫面視窗已關閉"))?;
     Ok(close)
 }
 

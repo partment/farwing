@@ -124,13 +124,13 @@ pub(super) fn connect_inputs(
             ui,
             theme::ASSIST_INPUT_WIDTH,
             20.0,
-            RichText::new("伙伴的设备 ID").color(MUTED),
+            RichText::new("夥伴的裝置 ID").color(MUTED),
         );
         text_slot(
             ui,
             theme::ASSIST_INPUT_WIDTH,
             20.0,
-            RichText::new("验证码 / 密码（可选）").color(MUTED),
+            RichText::new("驗證碼 / 密碼（可選）").color(MUTED),
         );
     });
     ui.add_enabled_ui(enabled, |ui| {
@@ -138,7 +138,7 @@ pub(super) fn connect_inputs(
             let input = ui.add_sized(
                 [theme::ASSIST_INPUT_WIDTH, theme::CONTROL_HEIGHT],
                 singleline_input(id)
-                    .hint_text("输入9位设备 ID")
+                    .hint_text("輸入9 位數裝置 ID")
                     .char_limit(24),
             );
             if input.changed() {
@@ -148,13 +148,13 @@ pub(super) fn connect_inputs(
             let password = ui.add_sized(
                 [theme::ASSIST_INPUT_WIDTH, theme::CONTROL_HEIGHT],
                 singleline_input(code)
-                    .hint_text("输入验证码或自定义密码")
+                    .hint_text("輸入驗證碼或自訂密碼")
                     .char_limit(256),
             );
             connect = ui
                 .add_sized(
                     [theme::ASSIST_SHARE_WIDTH, theme::CONTROL_HEIGHT],
-                    login_button("连接").fill(BLUE).stroke(Stroke::NONE),
+                    login_button("連線").fill(BLUE).stroke(Stroke::NONE),
                 )
                 .clicked()
                 || ((input.has_focus() || password.has_focus())
@@ -232,9 +232,9 @@ pub(super) fn recent_item(
         &mut row,
         Icon::Star,
         if item.is_favorite {
-            "取消收藏"
+            "從常用裝置移除"
         } else {
-            "收藏设备"
+            "常用裝置"
         },
         if item.is_favorite { AMBER } else { MUTED },
     )
@@ -253,7 +253,7 @@ pub(super) fn recent_item(
         egui::WidgetInfo::labeled(
             egui::WidgetType::Button,
             enabled,
-            format!("连接 {}", item.title()),
+            format!("連線 {}", item.title()),
         )
     });
     let mut text = row.new_child(
@@ -288,7 +288,7 @@ pub(super) fn recent_item(
     if response.clicked() {
         action = Some(RecentAction::Connect);
     }
-    if glyph(&mut row, Icon::Close, "移除记录", MUTED).clicked() {
+    if glyph(&mut row, Icon::Close, "移除記錄", MUTED).clicked() {
         action = Some(RecentAction::Remove);
     }
     action

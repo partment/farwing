@@ -35,7 +35,7 @@ use super::Sessions;
 /// 这个平台能不能把会话接到本机终端里。
 pub(crate) const SUPPORTED: bool = true;
 /// Linux 上不会显示；其他平台的 stub 用它拒绝。
-pub(crate) const UNSUPPORTED: &str = "本机终端接入暂只支持 Linux";
+pub(crate) const UNSUPPORTED: &str = "本機終端機連入暫只支援 Linux";
 
 /// 服务端一次最多发给本机的字节数，与远程 pump 的上限一致。
 const PUMP_BUDGET: usize = 256 * 1024;
@@ -66,11 +66,11 @@ fn socket_path() -> Option<PathBuf> {
 /// 起监听线程。没有 `XDG_RUNTIME_DIR` 时本机 attach 不可用，其余功能照常。
 pub(crate) fn serve(table: Arc<Mutex<Sessions>>) {
     let Some(path) = socket_path() else {
-        tracing::debug!("XDG_RUNTIME_DIR 未设置，本机终端接入不可用");
+        tracing::debug!("XDG_RUNTIME_DIR 未設定，本機終端機連入不可用");
         return;
     };
     if let Err(error) = listen_at(&path, table) {
-        tracing::warn!(error = %format!("{error:#}"), "本机终端接入不可用");
+        tracing::warn!(error = %format!("{error:#}"), "本機終端機連入不可用");
     }
 }
 
@@ -82,19 +82,19 @@ fn listen_at(path: &Path, table: Arc<Mutex<Sessions>>) -> Result<()> {
             .recursive(true)
             .mode(0o700)
             .create(directory)
-            .context("创建终端通道目录失败")?;
+            .context("建立終端機通道資料夾失敗")?;
         std::fs::set_permissions(directory, std::fs::Permissions::from_mode(0o700))
-            .context("设置终端通道目录权限失败")?;
+            .context("設定終端機通道資料夾權限失敗")?;
     }
     clear_stale(path)?;
     let listener = UnixListener::bind(path)
-        .with_context(|| format!("建立终端通道失败：{}", path.display()))?;
+        .with_context(|| format!("建立終端機通道失敗：{}", path.display()))?;
     std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600))
-        .context("设置终端通道权限失败")?;
+        .context("設定終端機通道權限失敗")?;
     std::thread::Builder::new()
         .name("terminal attach".into())
         .spawn(move || accept(&listener, &table))
-        .context("启动终端通道线程失败")?;
+        .context("啟動終端機通道執行緒失敗")?;
     Ok(())
 }
 
@@ -105,19 +105,19 @@ fn clear_stale(path: &Path) -> Result<()> {
         Ok(metadata) => metadata,
         Err(error) if error.kind() == ErrorKind::NotFound => return Ok(()),
         Err(error) => {
-            return Err(error).with_context(|| format!("读取终端通道 {} 失败", path.display()));
+            return Err(error).with_context(|| format!("讀取終端機通道 {} 失敗", path.display()));
         }
     };
     if !metadata.file_type().is_socket() {
-        bail!("终端通道位置 {} 被其他文件占用", path.display());
+        bail!("終端機通道位置 {} 被其他檔案占用", path.display());
     }
     match UnixStream::connect(path) {
-        Ok(_) => bail!("已经有实例占着终端通道 {}", path.display()),
+        Ok(_) => bail!("已經有執行個體佔著終端機通道 {}", path.display()),
         Err(error) if error.kind() == ErrorKind::ConnectionRefused => std::fs::remove_file(path)
-            .with_context(|| format!("清理残留的终端通道 {} 失败", path.display())),
+            .with_context(|| format!("清理殘留的終端機通道 {} 失敗", path.display())),
         Err(error) if error.kind() == ErrorKind::NotFound => Ok(()),
         Err(error) => {
-            Err(error).with_context(|| format!("无法确认终端通道 {} 是否残留", path.display()))
+            Err(error).with_context(|| format!("無法確認終端機通道 {} 是否殘留", path.display()))
         }
     }
 }
@@ -129,12 +129,12 @@ fn accept(listener: &UnixListener, table: &Arc<Mutex<Sessions>>) {
             continue;
         };
         if let Err(error) = same_user(&stream) {
-            tracing::warn!(%error, "拒绝了别的用户的终端通道连接");
+            tracing::warn!(%error, "拒絕了別的使用者的終端機通道連線");
             continue;
         }
         if clients.fetch_add(1, Ordering::AcqRel) >= MAX_CLIENTS {
             clients.fetch_sub(1, Ordering::AcqRel);
-            tracing::warn!("本机终端连接过多，拒绝新的连接");
+            tracing::warn!("本機終端機連線過多，拒絕新的連線");
             continue;
         }
         // 一个 attach 会连着到会话结束，不能占住 accept：每个连接自己一个
@@ -145,13 +145,13 @@ fn accept(listener: &UnixListener, table: &Arc<Mutex<Sessions>>) {
             .name("terminal attach client".into())
             .spawn(move || {
                 if let Err(error) = handle_client(stream, table) {
-                    tracing::debug!(error = %format!("{error:#}"), "本机终端通道的请求结束");
+                    tracing::debug!(error = %format!("{error:#}"), "本機終端機通道的請求結束");
                 }
                 done.fetch_sub(1, Ordering::AcqRel);
             });
         if let Err(error) = spawned {
             clients.fetch_sub(1, Ordering::AcqRel);
-            tracing::warn!(%error, "无法处理本机终端连接");
+            tracing::warn!(%error, "無法處理本機終端機連線");
         }
     }
 }
@@ -172,13 +172,13 @@ fn same_user(stream: &UnixStream) -> Result<()> {
         )
     };
     if read != 0 {
-        return Err(std::io::Error::last_os_error()).context("读取终端通道对端身份失败");
+        return Err(std::io::Error::last_os_error()).context("讀取終端機通道遠端身分失敗");
     }
     // SAFETY: `geteuid` 没有参数也不会失败。
     let own = unsafe { libc::geteuid() };
     anyhow::ensure!(
         credentials.uid == own,
-        "对端用户 {} 不是本用户 {own}",
+        "遠端使用者 {} 不是本使用者 {own}",
         credentials.uid
     );
     Ok(())
@@ -186,16 +186,16 @@ fn same_user(stream: &UnixStream) -> Result<()> {
 
 fn handle_client(mut stream: UnixStream, table: Arc<Mutex<Sessions>>) -> Result<()> {
     stream.set_read_timeout(Some(REQUEST_TIMEOUT))?;
-    let mut reader = BufReader::new(stream.try_clone().context("复制终端通道失败")?);
+    let mut reader = BufReader::new(stream.try_clone().context("複製終端機通道失敗")?);
     let mut line = String::new();
     (&mut reader)
         .take(MAX_REQUEST)
         .read_line(&mut line)
-        .context("读取终端通道请求失败")?;
-    anyhow::ensure!(line.ends_with('\n'), "终端通道请求过长或不完整");
+        .context("讀取終端機通道請求失敗")?;
+    anyhow::ensure!(line.ends_with('\n'), "終端機通道請求過長或不完整");
     // 请求之后是 attach 的交互，用户可以很久不敲键盘。
     stream.set_read_timeout(None)?;
-    let request: Value = serde_json::from_str(line.trim()).context("终端通道请求不是 JSON")?;
+    let request: Value = serde_json::from_str(line.trim()).context("終端機通道請求不是 JSON")?;
     match request.get("action").and_then(Value::as_str) {
         Some("list") => {
             let listed: Vec<_> = super::lock_table(&table)
@@ -248,7 +248,7 @@ fn handle_client(mut stream: UnixStream, table: Arc<Mutex<Sessions>>) -> Result<
             attach(stream, reader, &table, &attach_request)
         }
         Some("attach") => attach(stream, reader, &table, &request),
-        other => bail!("未知的终端通道请求 {other:?}"),
+        other => bail!("未知的終端機通道請求 {other:?}"),
     }
 }
 
@@ -262,7 +262,7 @@ fn attach(
         Some(Value::Number(number)) => number
             .as_u64()
             .and_then(|value| u32::try_from(value).ok())
-            .context("会话编号无效")?,
+            .context("工作階段編號無效")?,
         Some(Value::String(name)) => {
             let name = name.trim();
             super::lock_table(table)
@@ -270,9 +270,9 @@ fn attach(
                 .into_iter()
                 .find(|session| session.name == name)
                 .map(|session| session.handle)
-                .with_context(|| format!("找不到名为 {name} 的会话"))?
+                .with_context(|| format!("找不到名為 {name} 的工作階段"))?
         }
-        _ => bail!("请求缺少会话"),
+        _ => bail!("請求缺少工作階段"),
     };
     let cols = request
         .get("cols")
@@ -363,11 +363,11 @@ fn write_frame(stream: &mut UnixStream, kind: u8, payload: &[u8]) -> std::io::Re
 fn read_frame(reader: &mut impl Read) -> std::io::Result<(u8, Vec<u8>)> {
     let mut header = [0u8; 5];
     reader.read_exact(&mut header)?;
-    let length = u32::from_le_bytes(header[1..].try_into().expect("四字节")) as usize;
+    let length = u32::from_le_bytes(header[1..].try_into().expect("四位元組")) as usize;
     if length > MAX_FRAME {
         return Err(std::io::Error::new(
             std::io::ErrorKind::InvalidData,
-            "终端通道帧过大",
+            "終端機通道影格過大",
         ));
     }
     let mut payload = vec![0u8; length];
@@ -377,7 +377,7 @@ fn read_frame(reader: &mut impl Read) -> std::io::Result<(u8, Vec<u8>)> {
 
 /// 在本机终端里列出会话、接上一个，或新建一个再接上。
 pub(crate) fn run_client(session: Option<&str>, list: bool, new: bool) -> Result<()> {
-    let path = socket_path().context("XDG_RUNTIME_DIR 未设置，无法接入本机终端")?;
+    let path = socket_path().context("XDG_RUNTIME_DIR 未設定，無法連入本機終端機")?;
     if new {
         // 新建时位置参数是名字，可以省略。
         return attach_client(&path, session, true);
@@ -416,11 +416,11 @@ fn connect(path: &std::path::Path, allow_start: bool) -> Result<UnixStream> {
                     }
                 }
             }
-            Err(last).with_context(|| format!("控制中心启动了，但 {} 一直没有就绪", path.display()))
+            Err(last).with_context(|| format!("控制中心啟動了，但 {} 一直沒有準備完成", path.display()))
         }
         Err(error) => Err(error).with_context(|| {
             format!(
-                "连不上 {}：控制中心没有运行（`OpenUUYC terminal --new` 会自动拉起它）",
+                "連不上 {}：控制中心沒有執行（`OpenUUYC terminal --new` 會自動啟動它）",
                 path.display()
             )
         }),
@@ -429,14 +429,14 @@ fn connect(path: &std::path::Path, allow_start: bool) -> Result<UnixStream> {
 
 /// 以不建窗口的方式启动控制中心。已经有实例在跑时，新进程会激活它并退出。
 fn start_host() -> Result<()> {
-    let exe = std::env::current_exe().context("找不到当前程序路径")?;
+    let exe = std::env::current_exe().context("找不到目前程式路徑")?;
     std::process::Command::new(exe)
         .args(["gui", "--background"])
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::null())
         .stderr(std::process::Stdio::null())
         .spawn()
-        .context("启动控制中心失败")?;
+        .context("啟動控制中心失敗")?;
     Ok(())
 }
 
@@ -446,9 +446,9 @@ fn list_sessions(path: &std::path::Path) -> Result<()> {
     let mut reader = BufReader::new(stream);
     let mut line = String::new();
     reader.read_line(&mut line)?;
-    let sessions: Vec<Value> = serde_json::from_str(line.trim()).context("会话列表不是 JSON")?;
+    let sessions: Vec<Value> = serde_json::from_str(line.trim()).context("工作階段清單不是 JSON")?;
     if sessions.is_empty() {
-        println!("当前没有终端会话。");
+        println!("目前沒有終端機工作階段。");
         return Ok(());
     }
     for session in sessions {
@@ -461,10 +461,10 @@ fn list_sessions(path: &std::path::Path) -> Result<()> {
             attached.push("主控");
         }
         if session["local"].as_bool().unwrap_or(false) {
-            attached.push("本机");
+            attached.push("本機");
         }
         let attached = if attached.is_empty() {
-            "无".to_owned()
+            "無".to_owned()
         } else {
             attached.join("、")
         };
@@ -472,7 +472,7 @@ fn list_sessions(path: &std::path::Path) -> Result<()> {
             .as_str()
             .map(|command| format!("  {command}"))
             .unwrap_or_default();
-        println!("{handle:>3}  {name}  {state}  {shell}{running}  已附着：{attached}");
+        println!("{handle:>3}  {name}  {state}  {shell}{running}  已附著：{attached}");
     }
     Ok(())
 }
@@ -480,7 +480,7 @@ fn list_sessions(path: &std::path::Path) -> Result<()> {
 fn attach_client(path: &std::path::Path, session: Option<&str>, new: bool) -> Result<()> {
     use crate::features::terminal::tty;
     if !tty::is_terminal() {
-        bail!("请在终端里运行，输入不是一个终端");
+        bail!("請在終端機裡執行，輸入不是一個終端機");
     }
     let (cols, rows) = tty::size();
     let mut stream = connect(path, true)?;
@@ -493,7 +493,7 @@ fn attach_client(path: &std::path::Path, session: Option<&str>, new: bool) -> Re
             "rows": rows,
         })
     } else {
-        let session = session.context("缺少会话")?;
+        let session = session.context("缺少工作階段")?;
         json!({
             "action": "attach",
             "session": session.parse::<u32>().map(Value::from).unwrap_or_else(|_| Value::from(session)),
@@ -508,9 +508,9 @@ fn attach_client(path: &std::path::Path, session: Option<&str>, new: bool) -> Re
     let mut reader = BufReader::new(reader_stream);
     let mut answer = String::new();
     reader.read_line(&mut answer)?;
-    let reply: Value = serde_json::from_str(answer.trim()).context("接入回复不是 JSON")?;
+    let reply: Value = serde_json::from_str(answer.trim()).context("連入回覆不是 JSON")?;
     if !reply["ok"].as_bool().unwrap_or(false) {
-        bail!("{}", reply["message"].as_str().unwrap_or("接入失败"));
+        bail!("{}", reply["message"].as_str().unwrap_or("連入失敗"));
     }
 
     let _raw = tty::RawMode::enter()?;
@@ -574,7 +574,7 @@ fn attach_client(path: &std::path::Path, session: Option<&str>, new: bool) -> Re
 
 /// 在系统终端模拟器里接上会话。
 pub(crate) fn open_in_terminal(session: u32) -> Result<()> {
-    let exe = std::env::current_exe().context("找不到当前程序路径")?;
+    let exe = std::env::current_exe().context("找不到目前程式路徑")?;
     crate::features::terminal::launch::open(attach_arguments(&exe, session))
 }
 

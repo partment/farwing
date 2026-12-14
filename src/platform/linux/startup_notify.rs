@@ -69,24 +69,24 @@ pub(crate) fn valid(token: &str) -> bool {
 /// carried `token`. `show` maps the window; it runs after the launch is
 /// announced on the window, as the X11 window manager reads it at map time.
 pub(crate) fn raise(window: &Window, token: &str, show: impl FnOnce()) -> Result<()> {
-    anyhow::ensure!(valid(token), "启动通知令牌无效");
+    anyhow::ensure!(valid(token), "啟動通知權杖無效");
     let display = window
         .display_handle()
-        .context("读取窗口的显示连接失败")?
+        .context("讀取視窗的顯示連線失敗")?
         .as_raw();
-    match window.window_handle().context("读取窗口句柄失败")?.as_raw() {
+    match window.window_handle().context("讀取視窗控制代碼失敗")?.as_raw() {
         RawWindowHandle::Xlib(handle) => x11::raise(handle.window as u32, token, show),
         RawWindowHandle::Xcb(handle) => x11::raise(handle.window.get(), token, show),
         RawWindowHandle::Wayland(handle) => {
             let RawDisplayHandle::Wayland(display) = display else {
-                bail!("Wayland 窗口没有 Wayland 显示连接");
+                bail!("Wayland 視窗沒有 Wayland 顯示連線");
             };
             show();
             // SAFETY: both pointers come from the live winit window, which
             // outlives this call.
             unsafe { wayland::activate(display.display.as_ptr(), handle.surface.as_ptr(), token) }
         }
-        _ => bail!("这个窗口系统不支持启动通知"),
+        _ => bail!("這個視窗系統不支援啟動通知"),
     }
 }
 
@@ -103,20 +103,20 @@ pub(crate) fn raise(window: &Window, token: &str, show: impl FnOnce()) -> Result
 pub(crate) fn focus(window: &Window) -> Result<()> {
     let display = window
         .display_handle()
-        .context("读取窗口的显示连接失败")?
+        .context("讀取視窗的顯示連線失敗")?
         .as_raw();
-    match window.window_handle().context("读取窗口句柄失败")?.as_raw() {
+    match window.window_handle().context("讀取視窗控制代碼失敗")?.as_raw() {
         RawWindowHandle::Xlib(handle) => x11::focus(handle.window as u32),
         RawWindowHandle::Xcb(handle) => x11::focus(handle.window.get()),
         RawWindowHandle::Wayland(handle) => {
             let RawDisplayHandle::Wayland(display) = display else {
-                bail!("Wayland 窗口没有 Wayland 显示连接");
+                bail!("Wayland 視窗沒有 Wayland 顯示連線");
             };
             // SAFETY: both pointers come from the live winit window, which
             // outlives this call.
             unsafe { wayland::focus(display.display.as_ptr(), handle.surface.as_ptr()) }
         }
-        _ => bail!("这个窗口系统不支持窗口激活"),
+        _ => bail!("這個視窗系統不支援視窗激活"),
     }
 }
 
@@ -137,7 +137,7 @@ pub(super) mod x11 {
     }
 
     pub(in super::super) fn raise(window: u32, token: &str, show: impl FnOnce()) -> Result<()> {
-        let (connection, screen) = x11rb::connect(None).context("连接 X 服务器失败")?;
+        let (connection, screen) = x11rb::connect(None).context("連線 X 伺服器失敗")?;
         let root = connection.setup().roots[screen].root;
         let atoms = Atoms::new(&connection)?.reply()?;
         let mapped = announce(&connection, &atoms, window, token)?;
@@ -153,7 +153,7 @@ pub(super) mod x11 {
     /// Raise a window that is already mapped. Source 1 marks the request as a
     /// pager's, which window managers honour without a user timestamp.
     pub(in super::super) fn focus(window: u32) -> Result<()> {
-        let (connection, screen) = x11rb::connect(None).context("连接 X 服务器失败")?;
+        let (connection, screen) = x11rb::connect(None).context("連線 X 伺服器失敗")?;
         let root = connection.setup().roots[screen].root;
         let atoms = Atoms::new(&connection)?.reply()?;
         activate(&connection, &atoms, root, window, x11rb::CURRENT_TIME)?;
@@ -178,7 +178,7 @@ pub(super) mod x11 {
                 token.as_bytes(),
             )?
             .check()
-            .context("设置窗口的启动通知 ID 失败")?;
+            .context("設定視窗的啟動通知 ID 失敗")?;
         let attributes = connection.get_window_attributes(window)?.reply()?;
         Ok(attributes.map_state != xproto::MapState::UNMAPPED)
     }
@@ -319,21 +319,21 @@ mod wayland {
             Connection::from_backend(unsafe { Backend::from_foreign_display(display.cast()) });
         // SAFETY: the caller guarantees a live wl_surface proxy.
         let surface = unsafe { ObjectId::from_ptr(WlSurface::interface(), surface.cast()) }
-            .context("窗口的 Wayland 表面无效")?;
+            .context("視窗的 Wayland 表面無效")?;
         let surface =
-            WlSurface::from_id(&connection, surface).context("窗口的 Wayland 表面无效")?;
+            WlSurface::from_id(&connection, surface).context("視窗的 Wayland 表面無效")?;
         // One registry per activation stays with the connection (wl_registry
         // has no destructor); activations follow user launches, so they are few.
         let (globals, mut queue) =
-            registry_queue_init::<State>(&connection).context("枚举 Wayland 全局对象失败")?;
+            registry_queue_init::<State>(&connection).context("枚舉 Wayland 全域物件失敗")?;
         let activation: XdgActivationV1 = globals
             .bind(&queue.handle(), 1..=1, ())
-            .context("合成器不支持 xdg_activation_v1，无法激活窗口")?;
+            .context("合成器不支援 xdg_activation_v1，無法激活視窗")?;
         activation.activate(token.to_owned(), &surface);
         activation.destroy();
         queue
             .roundtrip(&mut State::default())
-            .context("激活窗口失败")?;
+            .context("激活視窗失敗")?;
         Ok(())
     }
 
@@ -353,29 +353,29 @@ mod wayland {
         let connection =
             Connection::from_backend(unsafe { Backend::from_foreign_display(display.cast()) });
         let surface = unsafe { ObjectId::from_ptr(WlSurface::interface(), surface.cast()) }
-            .context("窗口的 Wayland 表面无效")?;
+            .context("視窗的 Wayland 表面無效")?;
         let surface =
-            WlSurface::from_id(&connection, surface).context("窗口的 Wayland 表面无效")?;
+            WlSurface::from_id(&connection, surface).context("視窗的 Wayland 表面無效")?;
         let (globals, mut queue) =
-            registry_queue_init::<State>(&connection).context("枚举 Wayland 全局对象失败")?;
+            registry_queue_init::<State>(&connection).context("枚舉 Wayland 全域物件失敗")?;
         let activation: XdgActivationV1 = globals
             .bind(&queue.handle(), 1..=1, ())
-            .context("合成器不支持 xdg_activation_v1，无法激活窗口")?;
+            .context("合成器不支援 xdg_activation_v1，無法激活視窗")?;
         let seat: WlSeat = globals
             .bind(&queue.handle(), 1..=1, ())
-            .context("合成器没有 wl_seat，无法激活窗口")?;
+            .context("合成器沒有 wl_seat，無法激活視窗")?;
         // 先带上占位序号（niri 的 honor-xdg-activation-with-invalid-serial 靠它
         // 真正聚焦）；合成器不认就退回不带序号的令牌，至少把窗口标成紧急。
         let token = match request_token(&activation, &mut queue, &surface, Some(&seat))? {
             Some(token) => token,
             None => request_token(&activation, &mut queue, &surface, None)?
-                .context("合成器没有发放激活令牌")?,
+                .context("合成器沒有發放激活權杖")?,
         };
         activation.activate(token, &surface);
         activation.destroy();
         queue
             .roundtrip(&mut State::default())
-            .context("激活窗口失败")?;
+            .context("激活視窗失敗")?;
         Ok(())
     }
 
@@ -392,7 +392,7 @@ mod wayland {
         }
         token.set_surface(surface);
         token.commit();
-        queue.roundtrip(&mut state).context("申请激活令牌失败")?;
+        queue.roundtrip(&mut state).context("申請激活權杖失敗")?;
         token.destroy();
         Ok(state.token.filter(|token| !token.is_empty()))
     }

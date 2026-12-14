@@ -141,7 +141,7 @@ impl DeviceCenterApp {
             })
             .is_err()
         {
-            self.status = StatusMessage::error("设置服务已停止，请重新打开程序后确认被控设置");
+            self.status = StatusMessage::error("設定服務已停止，請重新開啟程式後確認被控端設定");
         }
     }
     pub(super) fn host_settings(&mut self, ui: &mut egui::Ui) {
@@ -197,14 +197,14 @@ impl DeviceCenterApp {
         let mut open = ui.data(|data| data.get_temp::<bool>(id).unwrap_or(false));
         form_row(
             ui,
-            "访问权限",
-            &format!("已开启 {enabled} / {total} 项"),
+            "存取權限",
+            &format!("已開啟 {enabled} / {total} 項"),
             |ui| {
                 if ui
                     .add(crate::ui::controls::secondary(if open {
-                        "收起"
+                        "收合"
                     } else {
-                        "展开"
+                        "展開"
                     }))
                     .clicked()
                 {
@@ -219,27 +219,27 @@ impl DeviceCenterApp {
                 .show(ui, |ui| {
                     ui.columns(if guest { 1 } else { 2 }, |columns| {
                         let ui = &mut columns[0];
-                        ui.label(RichText::new("文件与剪贴板").strong());
+                        ui.label(RichText::new("檔案與剪貼簿").strong());
                         if !guest {
-                            ui.checkbox(&mut files, "文件浏览与传输");
+                            ui.checkbox(&mut files, "檔案瀏覽與傳輸");
                         }
-                        ui.checkbox(&mut clipboard.enabled, "剪贴板同步");
+                        ui.checkbox(&mut clipboard.enabled, "剪貼簿同步");
                         ui.add_enabled_ui(clipboard.enabled, |ui| {
-                            ui.checkbox(&mut clipboard.files, "文件复制粘贴");
+                            ui.checkbox(&mut clipboard.files, "檔案複製貼上");
                         });
                         if !guest {
                             let ui = &mut columns[1];
-                            ui.label(RichText::new("系统与网络").strong());
-                            ui.checkbox(&mut power, "关机和重启");
-                            ui.checkbox(&mut ports, "端口转发");
-                            ui.checkbox(&mut wol, "局域网唤醒协助");
+                            ui.label(RichText::new("系統與網路").strong());
+                            ui.checkbox(&mut power, "關機和重新啟動");
+                            ui.checkbox(&mut ports, "連接埠轉送");
+                            ui.checkbox(&mut wol, "區域網路喚醒協助");
                             if let Some(reason) = terminal_refusal {
-                                ui.add_enabled(false, egui::Checkbox::new(&mut false, "终端"));
+                                ui.add_enabled(false, egui::Checkbox::new(&mut false, "終端機"));
                                 ui.label(RichText::new(reason).small().color(MUTED));
                             } else {
-                                ui.checkbox(&mut terminal, "终端");
+                                ui.checkbox(&mut terminal, "終端機");
                                 ui.label(
-                                    RichText::new("主控设备可以以当前用户身份在本机执行任意命令")
+                                    RichText::new("主控端可使用目前的使用者身分在本機執行指令。")
                                         .small()
                                         .color(MUTED),
                                 );
@@ -249,16 +249,19 @@ impl DeviceCenterApp {
                                     let mut shown = terminal_local && before.4;
                                     ui.add_enabled(
                                         before.4 && terminal,
-                                        egui::Checkbox::new(&mut shown, "允许主控接入本机终端会话"),
+                                        egui::Checkbox::new(
+                                            &mut shown,
+                                            "允許連入本機的終端機工作階段",
+                                        ),
                                     );
                                     if before.4 && terminal {
                                         terminal_local = shown;
                                     }
                                     ui.label(
                                         RichText::new(if before.4 {
-                                            "主控能看到并接管你在本机「终端会话」页或命令行里打开的 shell"
+                                            "主控端可以查看並操作你在本機開啟的終端機。"
                                         } else {
-                                            "先允许终端，才能打开这一项"
+                                            "先允許終端機，才能開啟這一項"
                                         })
                                         .small()
                                         .color(MUTED),
@@ -268,11 +271,13 @@ impl DeviceCenterApp {
                                 if running > 0 {
                                     ui.horizontal(|ui| {
                                         ui.label(
-                                            RichText::new(format!("终端会话：{running} 个运行中"))
-                                                .small(),
+                                            RichText::new(format!(
+                                                "終端機工作階段：{running} 個執行中"
+                                            ))
+                                            .small(),
                                         );
                                         if ui
-                                            .add(crate::ui::controls::secondary("结束全部"))
+                                            .add(crate::ui::controls::secondary("結束全部"))
                                             .clicked()
                                         {
                                             crate::features::host::terminal::end_all();
@@ -379,25 +384,25 @@ impl DeviceCenterApp {
         // 表里可能还留着已经不在账号里的设备，至少让它看得见、取消得掉。
         for device in policies.keys() {
             if seen.insert(device.clone()) {
-                candidates.push((device.clone(), format!("已移除的设备 {device}")));
+                candidates.push((device.clone(), format!("已移除的裝置 {device}")));
             }
         }
         if candidates.is_empty() {
             return;
         }
         let summary = if policies.is_empty() {
-            "全部跟随上面的开关".to_owned()
+            "全部使用共用設定".to_owned()
         } else {
-            format!("{} 台单独设置", policies.len())
+            format!("{} 台單獨設定", policies.len())
         };
         let id = egui::Id::new(("host-device-policies", self.login_generation));
         let mut open = ui.data(|data| data.get_temp::<bool>(id).unwrap_or(false));
-        form_row(ui, "设备权限", &summary, |ui| {
+        form_row(ui, "裝置權限", &summary, |ui| {
             if ui
                 .add(crate::ui::controls::secondary(if open {
-                    "收起"
+                    "收合"
                 } else {
-                    "展开"
+                    "展開"
                 }))
                 .clicked()
             {
@@ -413,11 +418,9 @@ impl DeviceCenterApp {
                 .count();
             ui.label(
                 RichText::new(if allowed > 0 {
-                    format!(
-                        "「允许被控」已关闭：只有这 {allowed} 台设备能连本机，本机保持在线可被控"
-                    )
+                    format!("「允許遠端控制」已關閉，只有另外授權的 {allowed} 台裝置可以連線。")
                 } else {
-                    "「允许被控」已关闭：同账号设备一律连不进来（远程协助不受影响）".into()
+                    "「允許遠端控制」已關閉。同一帳號的裝置無法連線，遠端協助不受影響。".into()
                 })
                 .small()
                 .color(MUTED),
@@ -456,13 +459,13 @@ impl DeviceCenterApp {
             });
     }
     fn host_settings_controls(&mut self, ui: &mut egui::Ui) {
-        section(ui, "被控设置");
+        section(ui, "被控端設定");
         let host = self.host.clone();
         let mut allowed = host.as_ref().is_some_and(|h| h.allowed());
         form_row(
             ui,
-            "允许被控",
-            "新设备默认是否可以控制本机；关掉后只有下方单独设为「允许」的设备能连",
+            "允許遠端控制",
+            "關閉後，只有下方設為「允許」的裝置可以控制本機。",
             |ui| {
                 if ui
                     .add_enabled_ui(host.is_some(), |ui| {
@@ -494,14 +497,14 @@ impl DeviceCenterApp {
             if !host.is_guest() {
                 self.wol_setup_entry(ui);
             }
-            section(ui, "画面与声音");
+            section(ui, "畫面與聲音");
             let inventory = host.audio_devices();
             let mut quality = host.audio_quality();
             let mut quality_changed = false;
             form_row(
                 ui,
-                "桌面声音音质",
-                "控制本机发送的桌面声音，修改立即生效",
+                "系統音質",
+                "設定本機傳送的系統音質，變更後立即生效。",
                 |ui| {
                     quality_changed = crate::ui::controls::audio_quality(ui, &mut quality);
                 },
@@ -516,8 +519,8 @@ impl DeviceCenterApp {
             let mut selected_defaults = original_defaults;
             form_row(
                 ui,
-                "默认音频设备",
-                "调整为虚拟设备，断开后恢复；修改立即生效",
+                "預設音訊裝置",
+                "調整為虛擬裝置，中斷連線後恢復。修改立即生效",
                 |ui| {
                     egui::ComboBox::from_id_salt("host-audio-defaults")
                         .width(238.0)
@@ -541,7 +544,7 @@ impl DeviceCenterApp {
             let original_device = host.audio_device();
             let mut selected_device = original_device.clone();
             let selected_name = match original_device.as_ref() {
-                None => "跟随系统默认".to_owned(),
+                None => "使用系統預設值".to_owned(),
                 Some(device) => inventory
                     .devices
                     .iter()
@@ -549,19 +552,19 @@ impl DeviceCenterApp {
                     .map(|d| d.name.clone())
                     .unwrap_or_else(|| {
                         if inventory.updated.is_some() && inventory.error.is_none() {
-                            format!("{}（未连接）", device.name)
+                            format!("{}（未連線）", device.name)
                         } else {
                             device.name.clone()
                         }
                     }),
             };
-            form_row(ui, "声音采集设备", "切换后立即生效", |ui| {
+            form_row(ui, "聲音擷取裝置", "切換後立即生效", |ui| {
                 egui::ComboBox::from_id_salt("host-audio-device")
                     .width(238.0)
                     .truncate()
                     .selected_text(&selected_name)
                     .show_ui(ui, |ui| {
-                        ui.selectable_value(&mut selected_device, None, "跟随系统默认");
+                        ui.selectable_value(&mut selected_device, None, "使用系統預設值");
                         for device in &inventory.devices {
                             ui.push_id(&device.id, |ui| {
                                 let chosen =
@@ -579,9 +582,9 @@ impl DeviceCenterApp {
                         if let Some(error) = &inventory.error {
                             ui.colored_label(RED, error);
                         } else if inventory.pending && inventory.updated.is_none() {
-                            ui.label("正在读取设备…");
+                            ui.label("正在讀取裝置…");
                         } else if inventory.devices.is_empty() {
-                            ui.label("暂无可用播放设备");
+                            ui.label("目前沒有可用播放裝置");
                         }
                     });
             });
@@ -603,8 +606,8 @@ impl DeviceCenterApp {
             };
             form_row(
                 ui,
-                "官方主控码率上限",
-                "每屏单独计算，实际码率随网络和画面变化。重连后生效",
+                "官方主控位元率上限",
+                "每個螢幕分別計算上限，實際位元率依網路和畫面調整。重新連線後生效。",
                 |ui| {
                     let limit = crate::features::stream_control::MAX_CUSTOM_BITRATE_MBPS;
                     let bitrate = &mut selected.official_bitrate_mbps;
@@ -617,22 +620,22 @@ impl DeviceCenterApp {
                                 .update_while_editing(false)
                                 .suffix(" Mbps"),
                         )
-                        .on_hover_text(format!("点击输入或拖动调整，范围 1 到 {limit} Mbps"))
+                        .on_hover_text(format!("按一下輸入或拖曳調整，範圍 1 到 {limit} Mbps"))
                     });
                     egui::ComboBox::from_id_salt("host-official-bitrate")
                         .width(if bitrate.is_some() { 120. } else { 238. })
                         .selected_text(if bitrate.is_some() {
                             "指定上限"
                         } else {
-                            "跟随主控"
+                            "依主控端設定"
                         })
                         .show_ui(ui, |ui| {
-                            ui.selectable_value(bitrate, None, "跟随主控");
+                            ui.selectable_value(bitrate, None, "依主控端設定");
                             for mbps in [20, 50, 100] {
                                 ui.selectable_value(bitrate, Some(mbps), format!("{mbps} Mbps"));
                             }
                             let custom = bitrate.is_some_and(|m| !matches!(m, 20 | 50 | 100));
-                            if ui.selectable_label(custom, "自定义…").clicked() {
+                            if ui.selectable_label(custom, "自訂…").clicked() {
                                 if let Some(input) = input {
                                     input.request_focus();
                                 } else {
@@ -644,11 +647,11 @@ impl DeviceCenterApp {
             );
             form_row(
                 ui,
-                "编码格式",
+                "編碼格式",
                 if selected.codec == EncoderCodec::Automatic {
-                    "主控未指定时使用；重连后生效"
+                    "主控未指定時使用。重新連線後生效"
                 } else {
-                    "已固定，可在高级限制中调整"
+                    "已固定，可在進階限制中調整"
                 },
                 |ui| {
                     if selected.codec != EncoderCodec::Automatic {
@@ -671,11 +674,11 @@ impl DeviceCenterApp {
             );
             form_row(
                 ui,
-                "编码器",
-                "不可用时自动回退；重连后生效",
+                "編碼器",
+                "無法使用時會自動改用其他選項。重新連線後生效。",
                 |ui| {
                     if selected.mode == EncoderMode::Software {
-                        ui.label("仅软件编码");
+                        ui.label("僅軟體編碼");
                     } else {
                         self.media_inventory
                             .draw(ui, "host-encoder-gpu", &mut selected.gpu, true);
@@ -684,32 +687,32 @@ impl DeviceCenterApp {
             );
             form_row(
                 ui,
-                "GPU 调度",
+                "GPU 排程",
                 if selected.gpu_compatibility {
-                    "遇到显卡驱动冻结时使用；重连后生效"
+                    "遇到顯示卡驅動程式凍結時使用。重新連線後生效"
                 } else {
-                    "改善游戏满载时的串流流畅度；重连后生效"
+                    "改善遊戲滿載時的串流順暢度。重新連線後生效"
                 },
                 |ui| {
                     egui::ComboBox::from_id_salt("host-gpu-scheduling")
                         .width(238.)
                         .selected_text(if selected.gpu_compatibility {
-                            "兼容优先"
+                            "相容優先"
                         } else {
-                            "流畅优先（推荐）"
+                            "流暢優先（建議）"
                         })
                         .show_ui(ui, |ui| {
                             ui.selectable_value(
                                 &mut selected.gpu_compatibility,
                                 false,
-                                "流畅优先（推荐）",
+                                "流暢優先（建議）",
                             );
                             ui.selectable_value(
                                 &mut selected.gpu_compatibility,
                                 true,
-                                "兼容优先",
+                                "相容優先",
                             )
-                            .on_hover_text("降低 GPU 调度优先级以兼容部分显卡驱动，游戏满载时可能降低串流流畅度。");
+                            .on_hover_text("降低 GPU 排程優先順序以相容部分顯示卡驅動程式，遊戲滿載時可能降低串流順暢度。");
                         });
                 },
             );
@@ -720,7 +723,7 @@ impl DeviceCenterApp {
             egui::CollapsingHeader::new(restriction)
                 .id_salt("host-codec-limits")
                 .show(ui, |ui| {
-                    form_row(ui, "编码方式", "", |ui| {
+                    form_row(ui, "編碼方式", "", |ui| {
                         egui::ComboBox::from_id_salt("host-encoder-mode")
                             .width(238.)
                             .selected_text(selected.mode.label())
@@ -782,14 +785,14 @@ impl DeviceCenterApp {
             &status.message
         };
         let message = if status.saving {
-            format!("{message} · 正在保存设置…")
+            format!("{message} · 正在儲存設定…")
         } else {
             message.to_owned()
         };
         let action = if status.session_active {
-            Some("断开连接")
+            Some("中斷連線")
         } else if allowed && !status.ready && status.error.is_some() {
-            Some("重试")
+            Some("再試一次")
         } else {
             None
         };
@@ -819,7 +822,7 @@ impl DeviceCenterApp {
             crate::ui::controls::observe_notice(
                 ui.ctx(),
                 (source, self.login_generation),
-                "被控设置",
+                "被控端設定",
                 crate::ui::controls::DialogIcon::Error,
                 error.as_deref(),
             );
@@ -840,19 +843,19 @@ fn terminal_local_confirmation(ctx: &egui::Context) -> Option<bool> {
             ui.set_width(410.0);
             if crate::ui::controls::dialog_header(
                 ui,
-                "允许主控接入本机终端会话？",
+                "允許連入本機的終端機工作階段？",
                 crate::ui::controls::DialogIcon::Warning,
                 true,
             ) {
                 decision = Some(false);
             }
             ui.label(
-                "主控设备能看到并接管你在本机打开的终端会话，包括屏幕内容和之后输入的一切，\
-                 也能在这些会话里输入命令、改名或结束它们。只在信任的设备上开启。",
+                "主控裝置能看到並接管你在本機開啟的終端機工作階段，包括螢幕內容和之後輸入的一切，\
+                 也能在這些工作階段裡輸入指令、改名或結束它們。只在信任的裝置上開啟。",
             );
             let (accept, dismiss) = crate::ui::controls::dialog_actions(
                 ui,
-                Some(crate::ui::controls::DialogAction::new("允许接入").danger(true)),
+                Some(crate::ui::controls::DialogAction::new("允許連入").danger(true)),
                 Some("取消"),
             );
             if accept {
@@ -875,19 +878,19 @@ fn terminal_confirmation(ctx: &egui::Context) -> Option<bool> {
             ui.set_width(410.0);
             if crate::ui::controls::dialog_header(
                 ui,
-                "允许终端？",
+                "允許終端機？",
                 crate::ui::controls::DialogIcon::Warning,
                 true,
             ) {
                 decision = Some(false);
             }
             ui.label(
-                "已授权的主控设备将可以以当前用户身份在本机打开命令行，执行任意命令，\
-                 读取和修改这个用户能访问的所有文件。只在信任的设备上开启。",
+                "已授權的主控裝置可使用目前的使用者身分在本機開啟指令列，執行任意指令，\
+                 讀取和修改這個使用者能存取的所有檔案。只在信任的裝置上開啟。",
             );
             let (accept, dismiss) = crate::ui::controls::dialog_actions(
                 ui,
-                Some(crate::ui::controls::DialogAction::new("允许终端").danger(true)),
+                Some(crate::ui::controls::DialogAction::new("允許終端機").danger(true)),
                 Some("取消"),
             );
             if accept {

@@ -170,7 +170,7 @@ impl Session {
                 .spawn(move || {
                     let _ = send.send(object());
                 })
-                .context("无法启动拖动准备线程")?;
+                .context("無法啟動拖曳準備執行緒")?;
             let id = linked.request_drag(receive, allowed, notify);
             return Ok(Self {
                 xdnd: None,
@@ -181,7 +181,7 @@ impl Session {
         let pointer = connection.query_pointer(root)?.reply()?;
         ensure!(
             pointer.mask.contains(KeyButMask::BUTTON1),
-            "鼠标已松开，拖出已取消"
+            "滑鼠已鬆開，拖出已取消"
         );
         Self::start_mode(
             Position {
@@ -212,7 +212,7 @@ impl Session {
             finished: AtomicBool::new(false),
             feedback: AtomicU32::new(u32::MAX),
         });
-        ensure!(shared.allowed(), "拖放未获许可");
+        ensure!(shared.allowed(), "拖放未獲授權");
         let running = shared.clone();
         std::thread::Builder::new()
             .name("XDND remote drag".into())
@@ -235,7 +235,7 @@ impl Session {
                     Err(_) => Event::Finished {
                         accepted: false,
                         effect: 0,
-                        error: Some("拖放执行线程已停止".into()),
+                        error: Some("拖放執行緒已停止".into()),
                     },
                 });
             })?;
@@ -262,7 +262,7 @@ impl Session {
         let mut desired = lock(&shared.desired);
         ensure!(
             desired.phase == Phase::Dragging && !shared.finished.load(Ordering::Acquire),
-            "拖放已结束"
+            "拖放已結束"
         );
         desired.point = point;
         desired.phase = Phase::Drop;
@@ -564,7 +564,7 @@ fn run(shared: &Shared, object: impl FnOnce() -> Result<Files>) -> Result<bool> 
             Ok(guard) => break guard,
             Err(std::sync::TryLockError::Poisoned(poisoned)) => break poisoned.into_inner(),
             Err(std::sync::TryLockError::WouldBlock) => {
-                ensure!(Instant::now() < deadline, "桌面正在处理另一个拖放");
+                ensure!(Instant::now() < deadline, "桌面正在處理另一個拖放");
                 std::thread::sleep(Duration::from_millis(10));
             }
         }
@@ -572,8 +572,8 @@ fn run(shared: &Shared, object: impl FnOnce() -> Result<Files>) -> Result<bool> 
     let _own = OwnDrag::new();
     let (connection, root, atoms) = xdnd::connect()?;
     let files = object()?;
-    ensure!(shared.allowed(), "拖放许可已撤销");
-    ensure!(!files.paths.is_empty(), "拖放文件为空");
+    ensure!(shared.allowed(), "拖放授權已撤銷");
+    ensure!(!files.paths.is_empty(), "拖放檔案為空");
     let uris = xdnd::uri_list(&files.paths);
     let plain = files
         .paths
@@ -581,12 +581,12 @@ fn run(shared: &Shared, object: impl FnOnce() -> Result<Files>) -> Result<bool> 
         .map(|path| path.to_string_lossy())
         .collect::<Vec<_>>()
         .join("\n");
-    ensure!(uris.len() < 256 * 1024, "拖放文件路径过长");
+    ensure!(uris.len() < 256 * 1024, "拖放檔案路徑過長");
     if !shared.physical {
         connection
             .xtest_get_version(2, 2)?
             .reply()
-            .context("X 服务器不支持 XTEST，无法移动拖放指针")?;
+            .context("X 伺服器不支援 XTEST，無法移動拖放指標")?;
     }
     let window = connection.generate_id()?;
     connection.create_window(
@@ -614,7 +614,7 @@ fn run(shared: &Shared, object: impl FnOnce() -> Result<Files>) -> Result<bool> 
             .reply()?
             .owner
             == window,
-        "无法取得拖放数据所有权"
+        "無法取得拖放資料所有權"
     );
     let escape = shared
         .physical
@@ -721,9 +721,9 @@ fn run(shared: &Shared, object: impl FnOnce() -> Result<Files>) -> Result<bool> 
             let deadline = Instant::now() + FINISH_WAIT;
             while source.finished.is_none() {
                 if !shared.allowed() {
-                    bail!("拖放许可已撤销");
+                    bail!("拖放授權已撤銷");
                 }
-                ensure!(Instant::now() < deadline, "目标未确认拖放");
+                ensure!(Instant::now() < deadline, "目標未確認拖放");
                 source.events()?;
                 connection.flush()?;
                 std::thread::sleep(TICK);

@@ -173,20 +173,20 @@ fn captured_size(device: &str) -> Option<(u32, u32)> {
 /// 凑巧对上的另一块屏。
 fn pick(state: &State, device: &str) -> Result<usize> {
     if state.outputs.is_empty() {
-        bail!("合成器没有报出任何输出");
+        bail!("合成器沒有報出任何輸出");
     }
     if state.outputs.len() == 1 {
         tracing::debug!(
             device,
             name = %state.outputs[0].name,
-            "合成器只有一块屏，就按它接取"
+            "合成器只有一個螢幕，就按它接取"
         );
         return Ok(0);
     }
     let describe = |index: usize| {
         let output = &state.outputs[index];
         if output.name.is_empty() {
-            format!("无名 {}x{}", output.physical.0, output.physical.1)
+            format!("無名 {}x{}", output.physical.0, output.physical.1)
         } else {
             output.name.clone()
         }
@@ -199,7 +199,7 @@ fn pick(state: &State, device: &str) -> Result<usize> {
     };
     let Some(size) = captured_size(device) else {
         bail!(
-            "合成器里没有名为 {device} 的输出，也读不到它的尺寸（它有：{}）",
+            "合成器裡沒有名為 {device} 的輸出，也讀不到它的尺寸（它有：{}）",
             listed()
         );
     };
@@ -219,18 +219,18 @@ fn pick(state: &State, device: &str) -> Result<usize> {
     }
     match matched[..] {
         [index] => {
-            tracing::debug!(device, "输出名对不上，按尺寸认屏");
+            tracing::debug!(device, "輸出名稱不符，改用尺寸辨識螢幕");
             Ok(index)
         }
         [] => bail!(
-            "合成器里没有名为 {device} 的输出，也没有 {}x{} 的屏（它有：{}）",
+            "合成器裡沒有名為 {device} 的輸出，也沒有 {}x{} 的螢幕（它有：{}）",
             size.0,
             size.1,
             listed()
         ),
         _ => bail!(
-            "合成器里没有名为 {device} 的输出，按尺寸 {}x{} 认又有好几块屏对得上（{}），\
-             分不出是哪一块",
+            "合成器裡沒有名為 {device} 的輸出，按尺寸 {}x{} 認又有好幾個螢幕對得上（{}），\
+             分不出是哪一塊",
             size.0,
             size.1,
             matched
@@ -248,18 +248,18 @@ fn run(
     allowed: &Arc<dyn Fn() -> bool + Send + Sync>,
     notify: &Arc<dyn Fn(Event) + Send + Sync>,
 ) -> Result<()> {
-    let connection = Connection::connect_to_env().context("没有可用的 Wayland 会话")?;
+    let connection = Connection::connect_to_env().context("沒有可用的 Wayland 工作階段")?;
     let mut queue = connection.new_event_queue::<State>();
     let handle = queue.handle();
     connection.display().get_registry(&handle, ());
     let mut state = State::default();
     queue
         .roundtrip(&mut state)
-        .context("读取 Wayland 全局对象失败")?;
+        .context("讀取 Wayland 全域物件失敗")?;
     // 输出绑定之后才会报上自己的名字，所以要再来一轮。
     queue
         .roundtrip(&mut state)
-        .context("读取 Wayland 输出描述失败")?;
+        .context("讀取 Wayland 輸出描述失敗")?;
 
     // 先确认必需的全局对象，再认屏：顺序反过来的话，GNOME 这类缺 wlr-layer-shell 的
     // 合成器上报出来的会是「没有名为 XWAYLAND0 的输出」，把真正的原因盖掉，而主控
@@ -267,17 +267,17 @@ fn run(
     let compositor = state
         .compositor
         .clone()
-        .context("合成器没有 wl_compositor")?;
+        .context("合成器沒有 wl_compositor")?;
     // 缺 layer-shell 的合成器上这条路走不通，得让主控看到原因，不能一声不吭。
     let layer = state.layer.clone().context(
-        "这个合成器不提供 wlr-layer-shell（GNOME 就是这样），没法在指针底下接取拖放",
+        "這個合成器不提供 wlr-layer-shell（GNOME 就是這樣），沒法在指標底下接取拖放",
     )?;
-    let shm = state.shm.clone().context("合成器没有 wl_shm")?;
-    let seat = state.seat.clone().context("合成器没有 wl_seat")?;
+    let shm = state.shm.clone().context("合成器沒有 wl_shm")?;
+    let seat = state.seat.clone().context("合成器沒有 wl_seat")?;
     let manager = state
         .manager
         .clone()
-        .context("合成器没有 wl_data_device_manager")?;
+        .context("合成器沒有 wl_data_device_manager")?;
 
     // 逻辑坐标只能问 xdg-output：`wl_output` 给的永远是物理尺寸，两者之间差着一个
     // 缩放（本机 DP-1 是 1.35 倍、DP-3 是 1.6 倍），而 layer surface 的边距和虚拟
@@ -286,7 +286,7 @@ fn run(
     let xdg = state
         .xdg
         .clone()
-        .context("合成器没有 zxdg_output_manager_v1，读不到屏幕的逻辑尺寸")?;
+        .context("合成器沒有 zxdg_output_manager_v1，讀不到螢幕的邏輯尺寸")?;
     state.described = state
         .outputs
         .iter()
@@ -343,7 +343,7 @@ fn run(
     }
     let (logical, (logical_width, logical_height)) = state.logical[index]
         .filter(|(_, (width, height))| *width > 0 && *height > 0)
-        .context("合成器没有给出这块屏的逻辑尺寸")?;
+        .context("合成器沒有給出這個螢幕的邏輯尺寸")?;
     // 摆在这块屏的正中间，指针也挪过去。中间是最稳的地方：不会碰到别的层，
     // 也离屏幕边缘最远。
     let local = (logical_width / 2, logical_height / 2);
@@ -384,7 +384,7 @@ fn run(
         dispatch(&mut queue, &mut state, &connection)?;
         wait(&mut queue, &mut state, &connection, POLL)?;
     }
-    let (serial, width, height) = state.configure.context("合成器没有给出这块 surface 的尺寸")?;
+    let (serial, width, height) = state.configure.context("合成器沒有給出這塊 surface 的尺寸")?;
 
     // 全透明：memfd 的页是内核给的零页，一个字节都不用写就是透明的。透明不代表
     // 收不到输入——surface 有缓冲才算上屏，上了屏才会被判定成指针底下的那个。
@@ -415,7 +415,7 @@ fn run(
         wait(&mut queue, &mut state, &connection, POLL)?;
     }
     if !state.entered {
-        tracing::info!(device, "合成器没有把这次拖放交给摆出来的 surface");
+        tracing::info!(device, "合成器沒有把這次拖放交給擺出來的 surface");
         shell.destroy();
         surface.destroy();
         notify(Event::Unavailable);
@@ -431,7 +431,7 @@ fn run(
         && Instant::now() < deadline
     {
         dispatch(&mut queue, &mut state, &connection)?;
-        connection.flush().context("发送 Wayland 请求失败")?;
+        connection.flush().context("傳送 Wayland 請求失敗")?;
         // `receive` 是个请求，得先发出去对端才会往管道里写。写完我们这一头的
         // 写端必须关掉，否则读端等不到 EOF。
         if let Some((mime, write, read)) = state.requested.take() {
@@ -439,7 +439,7 @@ fn run(
             let list = read_list(&read, READ)?;
             let paths = xdnd::parse_uri_list(&list);
             if paths.is_empty() {
-                bail!("{mime} 里没有本地路径");
+                bail!("{mime} 裡沒有本機路徑");
             }
             state.paths = Some(paths);
             state.captured = true;
@@ -454,7 +454,7 @@ fn run(
         // 接住了却拿不到路径，就把原因说出来：不说的话主控要等满 3 秒看门狗，界面
         // 上一句「取消了」，用户根本不知道是拖的东西不对。
         if state.refused {
-            notify(Event::Failed("拖动的不是文件".to_owned()));
+            notify(Event::Failed("拖曳的不是檔案".to_owned()));
         }
         return Ok(());
     };
@@ -477,10 +477,10 @@ fn run(
         && Instant::now() < deadline
     {
         dispatch(&mut queue, &mut state, &connection)?;
-        connection.flush().context("发送 Wayland 请求失败")?;
+        connection.flush().context("傳送 Wayland 請求失敗")?;
         wait(&mut queue, &mut state, &connection, POLL)?;
     }
-    tracing::info!(seen = state.ended, "Wayland 拖放交接结束");
+    tracing::info!(seen = state.ended, "Wayland 拖放交接結束");
     shell.destroy();
     surface.destroy();
     if !stop.load(Ordering::Acquire) && allowed() {
@@ -501,7 +501,7 @@ fn move_pointer(
     target: ((i32, i32), (i32, i32)),
 ) {
     let Some(manager) = state.pointer.as_ref() else {
-        tracing::debug!("合成器没有 zwlr_virtual_pointer_manager_v1，指针不会挪");
+        tracing::debug!("合成器沒有 zwlr_virtual_pointer_manager_v1，指標不會挪");
         return;
     };
     let Some(seat) = state.seat.as_ref() else {
@@ -544,7 +544,7 @@ fn dispatch(
     connection: &Connection,
 ) -> Result<()> {
     queue.dispatch_pending(state)?;
-    connection.flush().context("发送 Wayland 请求失败")?;
+    connection.flush().context("傳送 Wayland 請求失敗")?;
     Ok(())
 }
 
@@ -557,7 +557,7 @@ fn wait(
     timeout: Duration,
 ) -> Result<()> {
     queue.dispatch_pending(state)?;
-    connection.flush().context("发送 Wayland 请求失败")?;
+    connection.flush().context("傳送 Wayland 請求失敗")?;
     let Some(guard) = connection.prepare_read() else {
         return Ok(());
     };
@@ -571,7 +571,7 @@ fn wait(
     if ready < 0 {
         let error = std::io::Error::last_os_error();
         drop(guard);
-        bail!("等待 Wayland 事件失败：{error}");
+        bail!("等待 Wayland 事件失敗：{error}");
     }
     if ready == 0 {
         drop(guard);
@@ -585,7 +585,7 @@ fn wait(
         {
             return Ok(())
         }
-        Err(error) => return Err(error).context("读取 Wayland 事件失败"),
+        Err(error) => return Err(error).context("讀取 Wayland 事件失敗"),
     }
     Ok(())
 }
@@ -603,13 +603,13 @@ fn transparent(
     // Safe because the name is a valid C string and the flags are a plain bit set.
     let fd = unsafe { libc::memfd_create(name.as_ptr(), libc::MFD_CLOEXEC) };
     if fd < 0 {
-        bail!("创建共享内存失败：{}", std::io::Error::last_os_error());
+        bail!("建立共用記憶體失敗：{}", std::io::Error::last_os_error());
     }
     // Safe because the descriptor was just created by us and nothing else owns it.
     let fd = unsafe { OwnedFd::from_raw_fd(fd) };
     // Safe because the descriptor is ours and open for writing.
     if unsafe { libc::ftruncate(fd.as_raw_fd(), length as libc::off_t) } < 0 {
-        bail!("调整共享内存大小失败：{}", std::io::Error::last_os_error());
+        bail!("調整共用記憶體大小失敗：{}", std::io::Error::last_os_error());
     }
     let pool = shm.create_pool(fd.as_fd(), length as i32, handle, ());
     let buffer = pool.create_buffer(
@@ -638,7 +638,7 @@ fn read_list(fd: &OwnedFd, timeout: Duration) -> Result<Vec<u8>> {
     loop {
         let remaining = deadline.saturating_duration_since(Instant::now());
         if remaining.is_zero() {
-            bail!("对端没有在时限内给出文件列表");
+            bail!("遠端沒有在時限內給出檔案清單");
         }
         let mut poll = libc::pollfd {
             fd: fd.as_raw_fd(),
@@ -648,7 +648,7 @@ fn read_list(fd: &OwnedFd, timeout: Duration) -> Result<Vec<u8>> {
         // Safe because `poll` only writes into the one descriptor it was given.
         let ready = unsafe { libc::poll(&mut poll, 1, remaining.as_millis() as i32) };
         if ready < 0 {
-            bail!("等待文件列表失败：{}", std::io::Error::last_os_error());
+            bail!("等待檔案清單失敗：{}", std::io::Error::last_os_error());
         }
         if ready == 0 {
             continue;
@@ -666,7 +666,7 @@ fn read_list(fd: &OwnedFd, timeout: Duration) -> Result<Vec<u8>> {
             size if size > 0 => {
                 data.extend_from_slice(&buffer[..size as usize]);
                 if data.len() > MAX_LIST {
-                    bail!("文件列表过大");
+                    bail!("檔案清單過大");
                 }
             }
             _ => {
@@ -674,7 +674,7 @@ fn read_list(fd: &OwnedFd, timeout: Duration) -> Result<Vec<u8>> {
                 if error.kind() == std::io::ErrorKind::WouldBlock {
                     continue;
                 }
-                bail!("读取文件列表失败：{error}");
+                bail!("讀取檔案清單失敗：{error}");
             }
         }
     }
@@ -698,7 +698,7 @@ fn request(state: &mut State) {
     let (read, write) = match pipe() {
         Ok(ends) => ends,
         Err(error) => {
-            tracing::debug!(%error, "建立管道失败");
+            tracing::debug!(%error, "建立管道失敗");
             return;
         }
     };
@@ -710,7 +710,7 @@ fn pipe() -> Result<(OwnedFd, OwnedFd)> {
     let mut ends = [0i32; 2];
     // Safe because `ends` is a live array of exactly the two descriptors `pipe2` writes.
     if unsafe { libc::pipe2(ends.as_mut_ptr(), libc::O_CLOEXEC) } < 0 {
-        bail!("创建管道失败：{}", std::io::Error::last_os_error());
+        bail!("建立管道失敗：{}", std::io::Error::last_os_error());
     }
     // Safe because both descriptors were just created by us and nothing else owns them.
     unsafe { Ok((OwnedFd::from_raw_fd(ends[0]), OwnedFd::from_raw_fd(ends[1]))) }

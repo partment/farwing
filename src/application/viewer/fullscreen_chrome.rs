@@ -184,9 +184,9 @@ impl FullscreenChrome {
                         egui::WidgetType::Button,
                         true,
                         if self.expanded {
-                            "收起操作栏"
+                            "收合工具列"
                         } else {
-                            "展开操作栏"
+                            "展開工具列"
                         },
                     )
                 });
@@ -338,13 +338,13 @@ fn touch_target(handle: egui::Rect) -> egui::Rect {
 fn show_hint(ctx: &egui::Context, top: f32) {
     let fullscreen = viewer_shortcuts::label(Action::Fullscreen);
     let release = viewer_shortcuts::label(Action::ReleaseMouse);
-    let mut text = String::from("已进入全屏 · 点击顶部短条展开操作栏并退出全屏");
-    if fullscreen != "未绑定" {
-        text.push_str(&format!("\n退出全屏：{fullscreen}"));
+    let mut text = String::from("已進入全螢幕 · 按一下頂端的橫條即可展開工具列並結束全螢幕");
+    if fullscreen != "未設定" {
+        text.push_str(&format!("\n結束全螢幕：{fullscreen}"));
     }
-    text.push_str("\n触屏可点击顶部横条展开操作栏，点回画面收起");
-    if release != "未绑定" {
-        text.push_str(&format!("\n游戏鼠标锁定时，先按 {release} 释放键鼠"));
+    text.push_str("\n點一下頂端橫條展開工具列，點一下畫面即可收合");
+    if release != "未設定" {
+        text.push_str(&format!("\n遊戲滑鼠鎖定時，先按 {release} 釋放鍵盤與滑鼠"));
     }
     // Paint only: this reminder must never intercept desktop input or focus.
     let painter = ctx.layer_painter(egui::LayerId::new(

@@ -32,13 +32,13 @@ mod imp {
             // SAFETY: `tcgetattr` 只写我们提供的 termios。
             let mut original: libc::termios = unsafe { std::mem::zeroed() };
             if unsafe { libc::tcgetattr(0, &mut original) } != 0 {
-                bail!("无法读取终端设置");
+                bail!("無法讀取終端機設定");
             }
             let mut raw = original;
             // SAFETY: `cfmakeraw` 只改结构体字段。
             unsafe { libc::cfmakeraw(&mut raw) };
             if unsafe { libc::tcsetattr(0, libc::TCSANOW, &raw) } != 0 {
-                bail!("无法切换终端到原始模式");
+                bail!("無法切換終端機到原始模式");
             }
             Ok(Self { original })
         }
@@ -100,15 +100,15 @@ mod imp {
 
     impl RawMode {
         pub(crate) fn enter() -> Result<Self> {
-            let input = unsafe { GetStdHandle(STD_INPUT_HANDLE) }.context("读取标准输入失败")?;
+            let input = unsafe { GetStdHandle(STD_INPUT_HANDLE) }.context("讀取標準輸入失敗")?;
             let mut original = CONSOLE_MODE::default();
-            unsafe { GetConsoleMode(input, &mut original) }.context("读取控制台模式失败")?;
+            unsafe { GetConsoleMode(input, &mut original) }.context("讀取控制台模式失敗")?;
             let raw = CONSOLE_MODE(
                 (original.0
                     & !(ENABLE_LINE_INPUT.0 | ENABLE_ECHO_INPUT.0 | ENABLE_PROCESSED_INPUT.0))
                     | ENABLE_VIRTUAL_TERMINAL_INPUT.0,
             );
-            unsafe { SetConsoleMode(input, raw) }.context("切换控制台到原始模式失败")?;
+            unsafe { SetConsoleMode(input, raw) }.context("切換控制台到原始模式失敗")?;
             if let Ok(output) = unsafe { GetStdHandle(STD_OUTPUT_HANDLE) } {
                 let mut mode = CONSOLE_MODE::default();
                 if unsafe { GetConsoleMode(output, &mut mode) }.is_ok() {

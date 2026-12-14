@@ -41,9 +41,9 @@ x11rb::atom_manager! {
 /// session's own windows never see it, so it is refused there up front.
 pub(super) fn connect() -> Result<(RustConnection, Window, Atoms)> {
     if std::env::var("XDG_SESSION_TYPE").is_ok_and(|kind| kind == "wayland") {
-        bail!("Wayland 桌面暂不支持拖放文件，请使用 Xorg 会话");
+        bail!("Wayland 桌面暫時不支援拖放檔案，請使用 Xorg 工作階段");
     }
-    let (connection, screen) = x11rb::connect(None).context("连接 X11 显示失败")?;
+    let (connection, screen) = x11rb::connect(None).context("連線 X11 顯示失敗")?;
     let root = connection.setup().roots[screen].root;
     let atoms = Atoms::new(&connection)?.reply()?;
     Ok((connection, root, atoms))
@@ -241,7 +241,7 @@ mod tests {
     #[test]
     fn uri_lists_round_trip() {
         let paths = vec![
-            PathBuf::from("/tmp/a b/文件.txt"),
+            PathBuf::from("/tmp/a b/檔案.txt"),
             PathBuf::from("/run/user/1000/x%y"),
         ];
         assert_eq!(parse_uri_list(uri_list(&paths).as_bytes()), paths);

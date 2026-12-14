@@ -31,13 +31,13 @@ impl StreamControlHandle {
             if !state.features.as_ref().is_some_and(|p| {
                 p.is_windows() && p.supports(crate::account::feature_ability::Feature::Microphone)
             }) {
-                bail!("对端未开放麦克风功能");
+                bail!("遠端未開放麥克風功能");
             }
             if !state.viewing_enabled || state.mouse.mode() == MouseMode::View {
-                bail!("请先开启键鼠控制，再开启麦克风");
+                bail!("請先開啟鍵盤與滑鼠控制，再開啟麥克風");
             }
             if !self.microphone.configured() {
-                bail!("对端未协商可接收的Opus麦克风轨道");
+                bail!("遠端未協商可接收的Opus麥克風軌道");
             }
             self.microphone.start()?;
         }
@@ -55,7 +55,7 @@ impl StreamControlHandle {
         if !state.pb_connected || !state.text_channel_open {
             self.microphone.disconnect();
             if enabled {
-                bail!("麦克风控制通道未就绪");
+                bail!("麥克風控制通道尚未準備好");
             }
             return Ok(());
         }
@@ -86,8 +86,8 @@ impl StreamControlHandle {
             })
             .is_err()
         {
-            self.microphone.send_failed(sequence, "会话已结束");
-            bail!("会话已结束");
+            self.microphone.send_failed(sequence, "工作階段已結束");
+            bail!("工作階段已結束");
         }
         Ok(())
     }

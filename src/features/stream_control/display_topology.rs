@@ -33,10 +33,10 @@ pub enum DisplayTopologyAction {
 impl DisplayTopologyAction {
     pub fn label(self) -> &'static str {
         match self {
-            Self::Create { .. } => "添加虚拟屏",
-            Self::Remove { .. } => "删除虚拟屏",
-            Self::Exit => "退出超级屏",
-            _ => "切换超级屏",
+            Self::Create { .. } => "新增虛擬螢幕",
+            Self::Remove { .. } => "刪除虛擬螢幕",
+            Self::Exit => "結束超級螢幕",
+            _ => "切換超級螢幕",
         }
     }
     pub fn global(self) -> bool {
@@ -104,7 +104,7 @@ impl DisplayTopology {
         if self.status.pending {
             self.status.pending = false;
             self.status.error = true;
-            self.status.message = "连接已断开，请重新连接后查看实际显示状态".into();
+            self.status.message = "連線已中斷，請重新連線後查看實際顯示狀態".into();
         }
     }
 
@@ -190,9 +190,9 @@ impl DisplayTopology {
             if !self.status.error {
                 self.status.message =
                     if matches!(pending.action, DisplayTopologyAction::Remove { .. }) {
-                        "显示器已删除"
+                        "顯示器已刪除"
                     } else {
-                        "显示状态已更新，正在恢复画面…"
+                        "顯示狀態已更新，正在恢復畫面…"
                     }
                     .into();
             }
@@ -205,13 +205,13 @@ pub(super) fn support(state: &StreamControlState) -> DisplayTopologySupport {
     let available = display_settings::supported(state) && state.peer_capture_setting >= 5;
     let super_screen = state.screens.iter().any(|s| s.display.screen_type == 2);
     let create_unavailable = if !available {
-        Some("对端未开放虚拟屏")
+        Some("遠端未開放虛擬螢幕")
     } else if super_screen {
-        Some("请先退出超级屏")
+        Some("請先結束超級螢幕")
     } else if state.assistance {
-        Some("远程协助不开放添加虚拟屏")
+        Some("遠端協助不開放新增虛擬螢幕")
     } else if state.screens.len() >= 5 {
-        Some("最多支持5个显示器")
+        Some("最多支援5個顯示器")
     } else if state
         .screens
         .iter()
@@ -219,15 +219,15 @@ pub(super) fn support(state: &StreamControlState) -> DisplayTopologySupport {
         .count()
         >= 3
     {
-        Some("最多支持3个UU虚拟屏")
+        Some("最多支援3個UU虛擬螢幕")
     } else if state.registered_video_tracks.is_empty() {
-        Some("正在登记视频轨道")
+        Some("正在登記視訊軌道")
     } else if state
         .registered_video_tracks
         .iter()
         .all(|t| state.screens.iter().any(|s| s.video_track_index == *t))
     {
-        Some("没有可用视频轨道")
+        Some("沒有可用視訊軌道")
     } else {
         None
     };
@@ -275,7 +275,7 @@ impl StreamControlHandle {
                 .is_some_and(|at| received_at >= at)
         {
             state.topology.status.pending = false;
-            state.topology.status.message = "画面已恢复".into();
+            state.topology.status.message = "畫面已恢復".into();
             tracing::info!(screen_id, sequence = ?state.topology.status.sequence, "display topology presentation resumed");
             drop(state);
             self.mouse.repaint();
@@ -327,24 +327,24 @@ impl StreamControlHandle {
         let mut state = lock(&self.shared);
         ensure_ready(&state)?;
         let capabilities = support(&state);
-        anyhow::ensure!(capabilities.resolution_conversion, "对端未开放虚拟显示功能");
+        anyhow::ensure!(capabilities.resolution_conversion, "遠端未開放虛擬顯示功能");
         anyhow::ensure!(
             !state.topology.status.pending || state.topology.status.dismissed,
-            "正在处理显示器操作"
+            "正在處理顯示器操作"
         );
         anyhow::ensure!(
             state.screens.iter().any(|s| s.id == origin),
-            "发起操作的显示器已断开"
+            "發起操作的顯示器已中斷連線"
         );
         let mut request = PbRpcRequest::default();
         let mut rollback = None;
         match action {
             DisplayTopologyAction::Create { width, height } => {
-                super::entitlements::require(&state, "screen_virtual", None, "虚拟屏")?;
+                super::entitlements::require(&state, "screen_virtual", None, "虛擬螢幕")?;
                 anyhow::ensure!(
                     capabilities.create,
                     "{}",
-                    capabilities.create_unavailable.unwrap_or("无法添加虚拟屏")
+                    capabilities.create_unavailable.unwrap_or("無法新增虛擬螢幕")
                 );
                 request.payload = Some(PbRpcRequestPayload::CreateVirtualDisplay(
                     PbCreateVirtualDisplay {
@@ -359,11 +359,11 @@ impl StreamControlHandle {
                         .screens
                         .iter()
                         .any(|s| s.id == screen_id && s.display.screen_type == 1),
-                    "只能删除当前UU虚拟屏"
+                    "只能刪除目前UU虛擬螢幕"
                 );
                 anyhow::ensure!(
                     state.screens.len() > 1,
-                    "最后一个显示器不能删除，请关闭观看窗口"
+                    "最後一個顯示器不能刪除，請關閉觀看視窗"
                 );
                 request.payload = Some(PbRpcRequestPayload::RemoveVirtualDisplay(
                     PbRemoveVirtualDisplay {
@@ -372,8 +372,8 @@ impl StreamControlHandle {
                 ));
             }
             DisplayTopologyAction::Enter { width, height, dpi } => {
-                super::entitlements::require(&state, "screen_super", None, "超级屏")?;
-                anyhow::ensure!(capabilities.enter, "当前会话不能手动进入超级屏");
+                super::entitlements::require(&state, "screen_super", None, "超級螢幕")?;
+                anyhow::ensure!(capabilities.enter, "目前工作階段不能手動進入超級螢幕");
                 request.payload = Some(PbRpcRequestPayload::EnterSuperScreen(PbEnterSuperScreen {
                     reason: 1,
                     resolution: Some(resolution(width, height)?),
@@ -382,16 +382,16 @@ impl StreamControlHandle {
                 }));
             }
             DisplayTopologyAction::Exit => {
-                anyhow::ensure!(capabilities.exit, "当前未处于超级屏");
+                anyhow::ensure!(capabilities.exit, "目前未處於超級螢幕");
                 request.payload = Some(PbRpcRequestPayload::QuitSuperScreen(PbQuitSuperScreen {}));
             }
             DisplayTopologyAction::Resolution { screen_id, choice } => {
-                super::entitlements::require(&state, "screen_super", None, "超级屏")?;
+                super::entitlements::require(&state, "screen_super", None, "超級螢幕")?;
                 let screen = state
                     .screens
                     .iter()
                     .find(|s| s.id == screen_id)
-                    .ok_or_else(|| anyhow!("显示器已断开"))?;
+                    .ok_or_else(|| anyhow!("顯示器已中斷連線"))?;
                 let (mode, kind) = display_settings::expand_resolution(&screen.display, choice)?;
                 resolution(mode.width, mode.height)?;
                 let mut capture = capture_setting_request(state.baseline)?;
@@ -411,16 +411,16 @@ impl StreamControlHandle {
             } => {
                 anyhow::ensure!(
                     capabilities.fps_conversion,
-                    "当前会话不能通过帧率切换超级屏"
+                    "目前工作階段不能透過影格率切換超級螢幕"
                 );
-                super::entitlements::require(&state, "screen_super", None, "超级屏")?;
+                super::entitlements::require(&state, "screen_super", None, "超級螢幕")?;
                 super::entitlements::require(
                     &state,
                     "screen_refresh_rate",
                     Some(serde_json::json!(
                         settings.frame_rate.value(state.local_display)
                     )),
-                    "所选帧率",
+                    "所選影格率",
                 )?;
                 let target = resolution(width, height)?;
                 let dpi = i32::try_from(dpi)?;
@@ -476,8 +476,8 @@ impl StreamControlHandle {
             completion: None,
         });
         if sent.is_err() {
-            self.topology_send_failed(&mut state, sequence, "显示操作发送任务已停止");
-            bail!("显示操作发送任务已停止");
+            self.topology_send_failed(&mut state, sequence, "顯示操作傳送工作已停止");
+            bail!("顯示操作傳送工作已停止");
         }
         tracing::info!(
             sequence,
@@ -556,7 +556,7 @@ impl StreamControlHandle {
                 Some(PbRpcResponsePayload::EnterSuperScreenRep(bytes)),
             ) => PbDisplayResult::decode(bytes.as_slice())
                 .map(|r| r.error_code)
-                .map_err(|_| "显示操作回应无法解析".to_owned()),
+                .map_err(|_| "顯示操作回應無法解析".to_owned()),
             (
                 DisplayTopologyAction::Resolution { .. },
                 Some(PbRpcResponsePayload::CaptureSetting(result)),
@@ -570,8 +570,8 @@ impl StreamControlHandle {
                             .and_then(|v| v.get("error_code").and_then(|x| x.as_i64()))
                         {
                             Some(0) => {}
-                            Some(code) => error = Some(format!("超级屏转换未完成（{code}）")),
-                            None => error = Some("超级屏转换回应缺少有效结果".into()),
+                            Some(code) => error = Some(format!("超級螢幕轉換未完成（{code}）")),
+                            None => error = Some("超級螢幕轉換回應缺少有效結果".into()),
                         }
                     } else if item.error_code == -6 {
                         tracing::info!(sequence, detail = %item.error_detail, "super-screen conversion chroma result");
@@ -601,12 +601,12 @@ impl StreamControlHandle {
                     pending.rollback = None;
                 }
                 if !state.topology.status.reported {
-                    state.topology.status.message = "请求已受理，等待显示状态更新…".into();
+                    state.topology.status.message = "請求已接受，等待顯示狀態更新…".into();
                 }
             }
             error => {
                 let message = match error {
-                    Ok(code) => format!("显示操作未完成（{code}），请以实际显示状态为准"),
+                    Ok(code) => format!("顯示操作未完成（{code}），請以實際顯示狀態為準"),
                     Err(message) => message,
                 };
                 self.topology_send_failed(state, sequence, &message);
@@ -617,7 +617,7 @@ impl StreamControlHandle {
 }
 
 fn resolution(width: u32, height: u32) -> Result<PbScreenResolution> {
-    anyhow::ensure!(width > 0 && height > 0, "显示尺寸无效");
+    anyhow::ensure!(width > 0 && height > 0, "顯示尺寸無效");
     Ok(PbScreenResolution {
         width: i32::try_from(width)?,
         height: i32::try_from(height)?,

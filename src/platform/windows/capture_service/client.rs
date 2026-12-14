@@ -61,7 +61,7 @@ impl Client {
         }
         ensure!(
             reply.screen.identity == selected.identity && reply.screen.adapter == selected.adapter,
-            "服务采集源身份不匹配"
+            "服務擷取源身分不相符"
         );
         tracing::info!(
             verified_ms,
@@ -139,10 +139,10 @@ impl Client {
             if reply.needs_surface {
                 let layout = reply
                     .layout
-                    .ok_or_else(|| anyhow::anyhow!("服务没有提供纹理配置"))?;
+                    .ok_or_else(|| anyhow::anyhow!("服務沒有提供紋理設定"))?;
                 ensure!(
                     layout.adapter == self.screen.adapter,
-                    "采集纹理适配器不匹配"
+                    "擷取紋理介面卡不相符"
                 );
                 self.surface = Some(Surface::new(&self.device, layout)?);
                 self.offer_surface = true;
@@ -155,10 +155,10 @@ impl Client {
             let source = self
                 .surface
                 .as_ref()
-                .ok_or_else(|| anyhow::anyhow!("服务未准备共享纹理"))?;
+                .ok_or_else(|| anyhow::anyhow!("服務未準備分享紋理"))?;
             ensure!(
                 reply.layout == Some(source.layout),
-                "服务返回了过期采集纹理"
+                "服務返回了過期擷取紋理"
             );
             if self.pool_layout != Some(source.layout) {
                 self.pool.clear();
@@ -171,7 +171,7 @@ impl Client {
             {
                 Some(index) => index,
                 None => {
-                    ensure!(self.pool.len() < 3, "采集纹理仍被消费者持有");
+                    ensure!(self.pool.len() < 3, "擷取紋理仍被消費者持有");
                     self.pool.push((
                         texture::texture(&self.device, &texture::descriptor(source.layout)?)?,
                         Arc::new(()),

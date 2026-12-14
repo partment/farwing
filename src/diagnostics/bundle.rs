@@ -37,7 +37,7 @@ pub(crate) struct Progress {
 impl Default for Progress {
     fn default() -> Self {
         Self {
-            stage: "正在收集诊断信息".into(),
+            stage: "正在收集診斷資訊".into(),
             completed: 0,
             total: 0,
         }
@@ -95,7 +95,7 @@ impl Task {
                 REMOTE_EXPORTING
                     .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
                     .is_ok(),
-                "远端正在生成诊断包，请稍后重试"
+                "遠端正在產生診斷檔，請稍後再試一次"
             );
             Some(RemotePermit)
         } else {
@@ -104,7 +104,7 @@ impl Task {
         let activity = crate::platform::host_service::activity::Work::new();
         let progress = Arc::new(Mutex::new(Progress::default()));
         let worker_progress = progress.clone();
-        let snapshot = super::logging::snapshot().context("日志系统尚未初始化")?;
+        let snapshot = super::logging::snapshot().context("記錄系統尚未初始化")?;
         let cancel = Arc::new(AtomicBool::new(false));
         let worker_cancel = cancel.clone();
         let (tx, receiver) = std::sync::mpsc::channel();
@@ -116,7 +116,7 @@ impl Task {
                 let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
                     export(input, snapshot, &worker_cancel, &worker_progress, ephemeral)
                 }))
-                .map_err(|_| "诊断导出任务异常结束".to_owned())
+                .map_err(|_| "診斷匯出工作異常結束".to_owned())
                 .and_then(|r| r.map_err(|e| format!("{e:#}")));
                 let _ = tx.send(result);
                 if let Some(ctx) = ctx {
@@ -134,7 +134,7 @@ impl Task {
     }
 }
 fn cancelled(cancel: &AtomicBool) -> Result<()> {
-    ensure!(!cancel.load(Ordering::Acquire), "已取消导出");
+    ensure!(!cancel.load(Ordering::Acquire), "已取消匯出");
     Ok(())
 }
 /// Not a link: a reparse point on Windows; `symlink_metadata` already
@@ -184,7 +184,7 @@ impl Archive {
     fn required(&mut self, name: &str, data: &[u8]) -> Result<()> {
         ensure!(
             self.append(compressed_entry(name, data)?, 0)?,
-            "诊断元数据超过压缩包容量"
+            "診斷中繼資料超過壓縮檔容量"
         );
         Ok(())
     }
@@ -222,7 +222,7 @@ fn export(
         let entries = match fs::read_dir(root) {
             Ok(v) => v,
             Err(_) => {
-                warnings.push("一个日志目录无法读取".to_owned());
+                warnings.push("一個記錄資料夾無法讀取".to_owned());
                 continue;
             }
         };
@@ -254,22 +254,22 @@ fn export(
                         let stamp = m.modified().unwrap_or(SystemTime::UNIX_EPOCH);
                         candidates.push((stamp, path, m.len(), file));
                     }
-                    _ => warnings.push("一个日志快照不可读取或是重解析目标".into()),
+                    _ => warnings.push("一個記錄快照不可讀取或是重解析目標".into()),
                 },
-                Err(_) => warnings.push("一个日志文件无法读取或已轮转删除".into()),
+                Err(_) => warnings.push("一個記錄檔無法讀取或已輪轉刪除".into()),
             }
         }
     }
     candidates.sort_by(|a, b| b.0.cmp(&a.0));
     candidates.dedup_by(|a, b| a.1 == b.1);
-    progress.lock().unwrap_or_else(|e| e.into_inner()).stage = "正在读取硬件摘要".into();
+    progress.lock().unwrap_or_else(|e| e.into_inner()).stage = "正在讀取硬體摘要".into();
     // Hardware collection is read-only and does not enumerate windows or capture content.
     if let Ok(h) = crate::platform::device_profile::Hardware::read() {
         input.private_values.push(h.name);
         input.summary["hardware"] =
             json!({"os":h.os,"cpu":h.cpu,"base_board":h.base_board,"memory_mib":h.memory});
     } else {
-        warnings.push("硬件摘要读取失败".into());
+        warnings.push("硬體摘要讀取失敗".into());
     }
     cancelled(cancel)?;
     #[cfg(windows)]
@@ -284,7 +284,7 @@ fn export(
         ] {
             cancelled(cancel)?;
             *progress.lock().unwrap_or_else(|e| e.into_inner()) = Progress {
-                stage: "正在检查组件状态".into(),
+                stage: "正在檢查元件狀態".into(),
                 completed: components.len() as u64,
                 total: 4,
             };
@@ -341,7 +341,7 @@ fn export(
             limit: ARCHIVE_LIMIT,
         };
         archive.required("summary.json", &serde_json::to_vec_pretty(&input.summary)?)?;
-        archive.required("README.txt","本诊断包在日志所在设备生成，ZIP条目使用Zstandard（zstd）压缩，可用支持Zstandard ZIP的解压工具打开。\n日志按源文件编号与原始字节偏移分段，按段名从小到大拼接恢复顺序。最新日志优先，最终包不超过32MiB；没有压缩前总量、文件数或时间范围限制。\n不含配置文件、凭据、剪贴板、截图、壁纸或转储；脱敏与容量省略见manifest.json。分享前可自行查看。\n".as_bytes())?;
+        archive.required("README.txt","本診斷檔在記錄所在裝置產生，ZIP項目使用Zstandard（zstd）壓縮，可用支援Zstandard ZIP的解壓縮工具開啟。\n記錄按源檔案編號與原始位元組偏移分段，按段名從小到大拼接恢復順序。最新記錄優先，最終包不超過32MiB。沒有壓縮前總量、檔案數或時間範圍限制。\n不含設定檔、認證資料、剪貼簿、螢幕截圖、桌布或轉儲。脫敏與容量省略見manifest.json。分享前可自行查看。\n".as_bytes())?;
         let mut logs = 0;
         let mut segments = Vec::new();
         let mut coverage = Vec::new();
@@ -352,7 +352,7 @@ fn export(
         for (index, (stamp, _source, size, mut file)) in candidates.into_iter().enumerate() {
             cancelled(cancel)?;
             *progress.lock().unwrap_or_else(|e| e.into_inner()) = Progress {
-                stage: format!("正在打包日志 {}/{}", index + 1, source_count),
+                stage: format!("正在封裝記錄 {}/{}", index + 1, source_count),
                 completed,
                 total,
             };
@@ -368,7 +368,7 @@ fn export(
                 let mut bytes = Vec::with_capacity((end - start) as usize);
                 (&mut file).take(end - start).read_to_end(&mut bytes)?;
                 if bytes.len() as u64 != end - start {
-                    warnings.push(format!("日志{}导出期间缩短", index + 1));
+                    warnings.push(format!("記錄{}匯出期間縮短", index + 1));
                     break;
                 }
                 let skip = if start > 0 {
@@ -396,7 +396,7 @@ fn export(
                         report_at = processed;
                     }
                     if line.len() > 32768 {
-                        sanitized.push_str("[已移除超长日志行]\n");
+                        sanitized.push_str("[已移除超長記錄行]\n");
                     } else {
                         sanitized.push_str(&redactor.line(line));
                     }
@@ -427,26 +427,26 @@ fn export(
             coverage.push(json!({"source":index+1,"modified_utc":chrono::DateTime::<chrono::Utc>::from(stamp).to_rfc3339(),"source_bytes":size,"included_begin":end,"included_end":size,"complete":end==0}));
             if full {
                 warnings.push(format!(
-                    "达到压缩后32MiB预算：当前日志保留末尾，后续{}个较早日志未包含",
+                    "達到壓縮後32MiB預算：目前記錄保留末尾，後續{}個較早記錄未包含",
                     source_count - index - 1
                 ));
                 break;
             }
         }
         if logs == 0 {
-            warnings.push("未找到可读取的非空日志".into());
+            warnings.push("找不到可讀取的非空記錄".into());
         }
         cancelled(cancel)?;
         *progress.lock().unwrap_or_else(|e| e.into_inner()) = Progress {
-            stage: "正在完成诊断包".into(),
+            stage: "正在完成診斷檔".into(),
             completed: 0,
             total: 0,
         };
-        archive.required("manifest.json",&serde_json::to_vec_pretty(&json!({"created_utc":chrono::Utc::now().to_rfc3339(),"sources":coverage,"segments":segments,"warnings":warnings,"compression":"zstd","compressed_limit":ARCHIVE_LIMIT,"snapshot":"导出开始时的文件长度与界面状态；其他进程仍可能继续写入。","redaction":"脱敏别名仅本包关联；原始协议/认证与非结构化或超长内容不包含。"}))?)?;
+        archive.required("manifest.json",&serde_json::to_vec_pretty(&json!({"created_utc":chrono::Utc::now().to_rfc3339(),"sources":coverage,"segments":segments,"warnings":warnings,"compression":"zstd","compressed_limit":ARCHIVE_LIMIT,"snapshot":"匯出開始時的檔案長度與介面狀態。其他處理程序仍可能繼續寫入。","redaction":"脫敏別名僅本包關聯。原始通訊協定/認證與非結構化或超長內容不包含。"}))?)?;
         let file = archive.zip.finish()?;
         ensure!(
             file.metadata()?.len() <= ARCHIVE_LIMIT,
-            "诊断包超过压缩后容量限制"
+            "診斷檔超過壓縮後容量限制"
         );
 
         file.sync_all()?;
@@ -463,15 +463,15 @@ fn export(
     result
 }
 pub(crate) fn open_folder(path: &Path) -> Result<()> {
-    let parent = path.parent().context("诊断包路径无效")?;
+    let parent = path.parent().context("診斷檔路徑無效")?;
     super::logging::open_folder(parent)
 }
 
 pub(crate) fn output_directory() -> Result<PathBuf> {
-    let snapshot = super::logging::snapshot().context("日志系统尚未初始化")?;
+    let snapshot = super::logging::snapshot().context("記錄系統尚未初始化")?;
     Ok(snapshot
         .directory
         .parent()
-        .context("诊断输出目录无效")?
+        .context("診斷輸出資料夾無效")?
         .join("diagnostics"))
 }

@@ -143,7 +143,7 @@ impl Pipe {
                     let mut count = 0;
                     let _ = GetOverlappedResult(self.handle.0, op, &mut count, true);
                 }
-                anyhow::bail!("被控服务通信已取消或超时");
+                anyhow::bail!("被控服務通信已取消或逾時");
             }
         }
     }
@@ -243,14 +243,14 @@ impl Pipe {
             if wait == WAIT_TIMEOUT {
                 return Ok(false);
             }
-            ensure!(wait == WAIT_OBJECT_0, "被控服务等待失败");
+            ensure!(wait == WAIT_OBJECT_0, "被控服務等待失敗");
             // The kernel has completed the buffer before this state is cleared.
             prefix.pending = false;
             unsafe {
                 GetOverlappedResult(self.handle.0, &prefix.op, &mut count, false)?;
             }
         }
-        ensure!(count > 0, "被控服务已断开");
+        ensure!(count > 0, "被控服務已中斷連線");
         prefix.offset += count as usize;
         Ok(prefix.offset == 4)
     }
@@ -271,7 +271,7 @@ impl Pipe {
     ) -> Result<()> {
         let mut offset = 0;
         while offset < bytes.len() {
-            ensure!(permitted(), "输入许可已撤销");
+            ensure!(permitted(), "輸入授權已撤銷");
             let event = Handle(unsafe { CreateEventW(None, true, false, None)? });
             let mut op = OVERLAPPED {
                 hEvent: event.0,
@@ -302,7 +302,7 @@ impl Pipe {
                 }
                 Err(e) => return Err(e.into()),
             }
-            ensure!(count > 0, "被控服务已断开");
+            ensure!(count > 0, "被控服務已中斷連線");
             offset += count as usize;
         }
         Ok(())
@@ -315,7 +315,7 @@ impl Pipe {
         self.send_raw(serde_json::to_vec(message)?, permitted)
     }
     pub(crate) fn send_raw(&self, mut bytes: Vec<u8>, permitted: impl Fn() -> bool) -> Result<()> {
-        ensure!(bytes.len() <= MAX_FRAME, "被控服务消息过长");
+        ensure!(bytes.len() <= MAX_FRAME, "被控服務訊息過長");
         self.transfer(&mut (bytes.len() as u32).to_le_bytes(), true, &permitted)?;
         self.transfer(&mut bytes, true, &permitted)
     }
@@ -331,7 +331,7 @@ impl Pipe {
         permitted: impl Fn() -> bool,
     ) -> Result<T> {
         let bytes = self.receive_raw(timeout, permitted)?;
-        serde_json::from_slice(&bytes).map_err(|_| anyhow::anyhow!("被控服务消息无效"))
+        serde_json::from_slice(&bytes).map_err(|_| anyhow::anyhow!("被控服務訊息無效"))
     }
     pub(crate) fn receive_raw(
         &self,
@@ -344,7 +344,7 @@ impl Pipe {
             while !self.available()? {
                 ensure!(
                     permitted() && Instant::now() < deadline,
-                    "被控服务通信已取消或超时"
+                    "被控服務通信已取消或逾時"
                 );
             }
             let mut reader = self.reader.borrow_mut();
@@ -355,7 +355,7 @@ impl Pipe {
             self.transfer_until(&mut size, false, &permitted, deadline)?;
         }
         let size = u32::from_le_bytes(size) as usize;
-        ensure!(size <= MAX_FRAME, "被控服务消息过长");
+        ensure!(size <= MAX_FRAME, "被控服務訊息過長");
         let mut bytes = vec![0; size];
         self.transfer_until(&mut bytes, false, &permitted, deadline)?;
         Ok(bytes)

@@ -12,14 +12,14 @@ fn is_current(value: Result<Vec<u8>, Error>) -> Result<bool> {
     match value {
         Ok(bytes) if bytes == CURRENT => Ok(true),
         Err(Error::NoEntry) => Ok(false),
-        Ok(_) => anyhow::bail!("本机鉴权存储格式与此版本不符，未覆盖记录"),
-        Err(error) => Err(error).context("无法读取本机鉴权存储版本"),
+        Ok(_) => anyhow::bail!("本機驗證身分儲存格式與此版本不符，未覆蓋記錄"),
+        Err(error) => Err(error).context("無法讀取本機驗證身分儲存版本"),
     }
 }
 fn deleted(value: Result<(), Error>) -> Result<()> {
     match value {
         Ok(()) | Err(Error::NoEntry) => Ok(()),
-        Err(error) => Err(error).context("无法清除旧鉴权记录"),
+        Err(error) => Err(error).context("無法清除舊驗證身分記錄"),
     }
 }
 

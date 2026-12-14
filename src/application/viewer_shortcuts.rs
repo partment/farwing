@@ -38,10 +38,10 @@ impl Action {
     ];
     pub fn label(self) -> &'static str {
         match self {
-            Self::ReleaseMouse => "退出键鼠控制",
-            Self::Fullscreen => "切换全屏",
-            Self::Close => "关闭串流窗口",
-            Self::Performance => "切换性能监控",
+            Self::ReleaseMouse => "結束鍵盤與滑鼠控制",
+            Self::Fullscreen => "切換全螢幕",
+            Self::Close => "關閉串流視窗",
+            Self::Performance => "切換效能監控",
         }
     }
     fn index(self) -> usize {
@@ -103,27 +103,27 @@ impl Default for Settings {
 }
 impl Settings {
     pub fn validate(&self) -> Result<()> {
-        ensure!(self.schema == 1, "快捷键配置格式不支持");
+        ensure!(self.schema == 1, "快速鍵設定格式不支援");
         for (index, binding) in self.bindings.iter().enumerate() {
             if let Some(b) = binding {
                 ensure!(
                     (8..=254).contains(&b.key)
                         && !matches!(b.key,16..=18|91..=92|160..=165|229|231)
                         && b.modifiers <= 15,
-                    "请选择一个普通按键或组合键"
+                    "請選擇一個普通按鍵或組合鍵"
                 );
                 ensure!(
                     !(b.key == 27 && b.modifiers == 0),
-                    "Esc 用于取消与关闭菜单，请添加修饰键"
+                    "Esc 用於取消與關閉選單，請新增修飾鍵"
                 );
                 ensure!(
                     !(b.key == 46 && b.modifiers & 5 == 5)
                         && !(b.key == 76 && b.modifiers & 8 != 0),
-                    "此组合由 Windows 保留"
+                    "此組合由 Windows 保留"
                 );
                 if let Some(other) = self.bindings[..index].iter().position(|v| v == binding) {
                     bail!(
-                        "与“{}”重复，请修改或解绑其中一项",
+                        "與「{}」重複，請修改或解除綁定其中一項",
                         Action::ALL[other].label()
                     );
                 }
@@ -189,7 +189,7 @@ pub(crate) fn binding_label(action: Action) -> Option<String> {
     Settings::unpack(revision()).bindings[action.index()].map(Binding::label)
 }
 pub(crate) fn label(action: Action) -> String {
-    binding_label(action).unwrap_or_else(|| "未绑定".into())
+    binding_label(action).unwrap_or_else(|| "未設定".into())
 }
 pub(crate) fn capture_active() -> bool {
     let owner = runtime().capture.load(Ordering::Acquire);
@@ -301,8 +301,8 @@ pub(crate) fn modifiers(m: winit::keyboard::ModifiersState) -> u8 {
         | (u8::from(m.super_key()) << 3)
 }
 fn path() -> Result<PathBuf> {
-    let base = crate::platform::paths::local_app_data().context("无法确定本地设置目录")?;
-    ensure!(base.is_absolute(), "设置目录必须为绝对路径");
+    let base = crate::platform::paths::local_app_data().context("無法確定本機設定資料夾")?;
+    ensure!(base.is_absolute(), "設定資料夾必須為絕對路徑");
     Ok(base.join("OpenUUYC").join("shortcuts.json"))
 }
 fn read(path: &std::path::Path) -> Result<Option<Vec<u8>>> {
@@ -313,7 +313,7 @@ fn read(path: &std::path::Path) -> Result<Option<Vec<u8>>> {
     };
     let mut bytes = Vec::new();
     file.take(8193).read_to_end(&mut bytes)?;
-    ensure!(bytes.len() <= 8192, "快捷键配置过大");
+    ensure!(bytes.len() <= 8192, "快速鍵設定過大");
     Ok(Some(bytes))
 }
 fn refresh() {
@@ -346,7 +346,7 @@ fn apply_refresh(state: &Runtime, revision: u64, result: Result<Option<Vec<u8>>>
                 .as_ref()
                 .map_or_else(
                     || Ok(Settings::default()),
-                    |b| serde_json::from_slice::<Settings>(b).context("快捷键配置无效"),
+                    |b| serde_json::from_slice::<Settings>(b).context("快速鍵設定無效"),
                 )
                 .and_then(|s| {
                     s.validate()?;
@@ -391,7 +391,7 @@ fn save(expected: &Option<Vec<u8>>, settings: &Settings) -> Result<()> {
             unsafe {
                 let _ = CloseHandle(handle);
             }
-            bail!("其他窗口正在保存快捷键，请稍后重试");
+            bail!("其他視窗正在儲存快速鍵，請稍後再試一次");
         }
         FileGuard(handle)
     };
@@ -400,9 +400,9 @@ fn save(expected: &Option<Vec<u8>>, settings: &Settings) -> Result<()> {
     let path = path()?;
     ensure!(
         &read(&path)? == expected,
-        "快捷键已在其他窗口修改，请点击重新载入"
+        "快速鍵已在其他視窗修改，請按一下重新載入"
     );
-    std::fs::create_dir_all(path.parent().context("设置目录无效")?)?;
+    std::fs::create_dir_all(path.parent().context("設定資料夾無效")?)?;
     let bytes = serde_json::to_vec_pretty(settings)?;
     let tmp = path.with_extension(format!("{}.tmp", uuid::Uuid::new_v4()));
     let result = (|| -> Result<()> {
@@ -481,7 +481,7 @@ impl Editor {
             self.cancel_recording();
         } else if self.pending_unsupported {
             self.pending_unsupported = false;
-            self.error = Some("此按键暂不支持，请尝试其他按键或组合键".into());
+            self.error = Some("此按鍵暫時不支援，請嘗試其他按鍵或組合鍵".into());
         }
     }
     fn reload(&mut self) {
@@ -657,7 +657,7 @@ impl Editor {
             ui.ctx().request_repaint_after(Duration::from_millis(30));
         }
         ui.label(
-            egui::RichText::new("在播放窗口内生效 · 所有设备通用")
+            egui::RichText::new("在播放視窗內生效 · 所有裝置通用")
                 .size(crate::ui::theme::SMALL)
                 .color(crate::ui::theme::MUTED),
         );
@@ -714,15 +714,15 @@ impl Editor {
         crate::ui::controls::observe_notice(
             ui.ctx(),
             "shortcut-settings-error",
-            "快捷键设置",
+            "快速鍵設定",
             crate::ui::controls::DialogIcon::Error,
             validation.as_deref().or(self.error.as_deref()),
         );
         let dirty = self.draft != self.baseline;
         ui.horizontal(|ui| {
             if ui
-                .add(crate::ui::controls::quiet_button("恢复默认"))
-                .on_hover_text("恢复默认组合，保存后生效")
+                .add(crate::ui::controls::quiet_button("恢復預設"))
+                .on_hover_text("恢復預設組合，儲存後生效")
                 .clicked()
             {
                 self.cancel_recording();
@@ -731,7 +731,7 @@ impl Editor {
             }
             if dirty {
                 ui.label(
-                    egui::RichText::new("未保存")
+                    egui::RichText::new("未儲存")
                         .size(crate::ui::theme::SMALL)
                         .color(crate::ui::theme::MUTED),
                 );
@@ -742,7 +742,7 @@ impl Editor {
                         validation.is_none()
                             && self.recording.is_none()
                             && (dirty || self.error.is_some()),
-                        crate::ui::controls::primary("保存更改"),
+                        crate::ui::controls::primary("儲存更改"),
                     )
                     .clicked()
                 {
@@ -757,7 +757,7 @@ impl Editor {
                     self.reload();
                 }
                 if self.error.is_some()
-                    && ui.add(crate::ui::controls::secondary("重新载入")).clicked()
+                    && ui.add(crate::ui::controls::secondary("重新載入")).clicked()
                 {
                     self.reload();
                 }
@@ -780,18 +780,18 @@ fn settings_lock() -> Result<std::fs::File> {
         .create(true)
         .truncate(false)
         .open(&path)
-        .context("打开快捷键配置锁")?;
+        .context("開啟快速鍵設定鎖")?;
     let deadline = Instant::now() + Duration::from_secs(3);
     loop {
         match file.try_lock() {
             Ok(()) => return Ok(file),
             Err(std::fs::TryLockError::WouldBlock) => {}
             Err(std::fs::TryLockError::Error(error)) => {
-                return Err(anyhow::Error::new(error).context("锁定快捷键配置失败"));
+                return Err(anyhow::Error::new(error).context("鎖定快速鍵設定失敗"));
             }
         }
         if Instant::now() >= deadline {
-            bail!("其他窗口正在保存快捷键，请稍后重试");
+            bail!("其他視窗正在儲存快速鍵，請稍後再試一次");
         }
         std::thread::sleep(Duration::from_millis(50));
     }

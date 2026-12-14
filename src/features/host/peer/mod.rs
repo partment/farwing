@@ -654,11 +654,11 @@ impl Peer {
                 true,
                 state == RTCPeerConnectionState::Connected,
                 match state {
-                    RTCPeerConnectionState::Connected => "正在被远程访问",
-                    RTCPeerConnectionState::Disconnected => "连接暂时中断",
-                    RTCPeerConnectionState::Failed => "连接已中断",
-                    RTCPeerConnectionState::Closed => "等待连接",
-                    _ => "正在建立远程连接",
+                    RTCPeerConnectionState::Connected => "有人正在遠端控制本機",
+                    RTCPeerConnectionState::Disconnected => "連線暫時中斷",
+                    RTCPeerConnectionState::Failed => "連線已中斷",
+                    RTCPeerConnectionState::Closed => "等待連線",
+                    _ => "正在建立遠端連線",
                 },
             );
             if matches!(
@@ -1036,7 +1036,7 @@ impl Peer {
             0 => (true, self.transport.network_attempt() == 2),
             1 => (true, true),
             2 | 3 => (false, false),
-            _ => anyhow::bail!("无效的ICE网络类型"),
+            _ => anyhow::bail!("無效的ICE網路類型"),
         };
         let mut servers = self.ice_servers.clone();
         if tls {
@@ -1046,7 +1046,7 @@ impl Peer {
                     .retain(|url| url.to_ascii_lowercase().contains("turns:"));
             }
             servers.retain(|server| !server.urls.is_empty());
-            anyhow::ensure!(!servers.is_empty(), "当前会话未提供TURNS服务器");
+            anyhow::ensure!(!servers.is_empty(), "目前工作階段未提供TURNS伺服器");
         }
         let policy = if relay {
             RTCIceTransportPolicy::Relay
@@ -1154,7 +1154,7 @@ impl Peer {
             .core
             .answer("audio_0 video_0 video_1 video_2 video_3 video_4", mixed_kcp)
             .await?;
-        anyhow::ensure!(!self.ended() && self.handle.requested(), "画面会话已取消");
+        anyhow::ensure!(!self.ended() && self.handle.requested(), "畫面工作階段已取消");
         self.core
             .activate_control(mixed_kcp, self.control_receiver.clone())?;
         self.audio.configure(audio_config);
@@ -1179,7 +1179,7 @@ impl Peer {
                 .as_ref()
                 .is_some_and(|f| !ice.current.contains(f))
         {
-            anyhow::ensure!(ice.pending.len() < 256, "等待SDP的ICE候选过多");
+            anyhow::ensure!(ice.pending.len() < 256, "等待SDP的ICE候選過多");
             ice.pending.push_back(candidate);
             return Ok(());
         }

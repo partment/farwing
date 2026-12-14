@@ -229,13 +229,13 @@ impl ScreenPlayback {
     ) -> Result<(Arc<VideoTrackSource>, bool)> {
         let generation = {
             let mut stopped = self.capture_lock.lock().await;
-            anyhow::ensure!(!self.tasks.shutdown.is_cancelled(), "观看窗口已关闭");
+            anyhow::ensure!(!self.tasks.shutdown.is_cancelled(), "觀看視窗已關閉");
             let snapshot = self.control.snapshot();
             let screen = snapshot
                 .screens
                 .iter()
                 .find(|screen| screen.id == screen_id)
-                .context("显示器已断开")?;
+                .context("顯示器已中斷連線")?;
             if screen.video_track_index < 0 || stopped.contains(&screen_id) {
                 // Keep restart required until the new mapping arrives, including cancellation.
                 // A local stop may already be sent while its ScreenSources is still in flight.
@@ -253,7 +253,7 @@ impl ScreenPlayback {
                     .screens
                     .iter()
                     .find(|screen| screen.id == screen_id)
-                    .context("显示器已断开")?;
+                    .context("顯示器已中斷連線")?;
                 if generation.is_none_or(|generation| snapshot.screens_generation > generation)
                     && screen.video_track_index >= 0
                     && let Some(track) = peer.video_tracks().get(screen.video_track_index)
@@ -264,7 +264,7 @@ impl ScreenPlayback {
             }
         })
         .await
-        .map_err(|_| anyhow!("显示器未返回视频，请重试"))??;
+        .map_err(|_| anyhow!("顯示器未返回視訊，請再試一次"))??;
         let restarted = generation.is_some();
         if restarted {
             self.capture_lock.lock().await.remove(&screen_id);
@@ -280,8 +280,8 @@ impl ScreenPlayback {
     ) -> Result<Arc<NativeViewerSession>> {
         let switch_started = Instant::now();
         let _opening = self.opening.lock().await;
-        anyhow::ensure!(!self.tasks.shutdown.is_cancelled(), "观看窗口已关闭");
-        let peer = self.peer.upgrade().context("观看连接已关闭")?;
+        anyhow::ensure!(!self.tasks.shutdown.is_cancelled(), "觀看視窗已關閉");
+        let peer = self.peer.upgrade().context("觀看連線已關閉")?;
         let existing_sessions = super::mutex_lock(&self.decoders)
             .values()
             .cloned()
@@ -302,7 +302,7 @@ impl ScreenPlayback {
             .screens()
             .into_iter()
             .find(|screen| screen.id == screen_id && screen.video_track_index == track.index)
-            .context("显示器映射已变化")?;
+            .context("顯示器對應已變化")?;
         tracing::debug!(
             screen_id,
             elapsed_ms = switch_started.elapsed().as_secs_f64() * 1000.0,
@@ -342,7 +342,7 @@ impl ScreenPlayback {
         peer.request_keyframe(track.metadata.ssrc).await?;
         tokio::time::timeout(Duration::from_secs(12), session.startup())
             .await
-            .context("等待屏幕解码器启动超时")??;
+            .context("等待螢幕解碼器啟動逾時")??;
         let session = Arc::new(session);
         self.register(Arc::clone(&session));
         Ok(session)
@@ -354,6 +354,6 @@ fn codec(value: &str) -> Result<VideoCodec> {
         "video/h264" => Ok(VideoCodec::H264),
         "video/h265" | "video/hevc" => Ok(VideoCodec::H265),
         "video/av1" => Ok(VideoCodec::Av1),
-        _ => bail!("不支持的视频编码：{value}"),
+        _ => bail!("不支援的視訊編碼：{value}"),
     }
 }

@@ -40,7 +40,7 @@ impl StreamControlHandle {
             finish_request(
                 &mut state,
                 sequence,
-                vec!["换路后的串流设置确认超时".into()],
+                vec!["換路後的串流設定確認逾時".into()],
                 Vec::new(),
             );
         }
@@ -93,7 +93,7 @@ impl StreamControlHandle {
             state.host_settings.disconnect();
             state
                 .display_changes
-                .cancel_all("连接已断开，显示设置未确认");
+                .cancel_all("連線已中斷，顯示設定未確認");
             state.peer_mouse_relative = None;
             state.cursor_sync_needed = false;
             state.cursor_desired_capture = true;
@@ -101,7 +101,7 @@ impl StreamControlHandle {
             state.baseline.cursor_capture = true;
             state.mouse.set_ready(false);
             if let Some((sequence, _, _)) = state.cursor_pending {
-                fail_cursor_request(&mut state, sequence, "连接已断开，光标设置未确认".into());
+                fail_cursor_request(&mut state, sequence, "連線已中斷，游標設定未確認".into());
             }
             state.registered_video_tracks.clear();
             state.track_registration = None;
@@ -109,7 +109,7 @@ impl StreamControlHandle {
             if let Some(sequence) = state.pending_sequences.back().copied() {
                 state
                     .performance
-                    .fail_stream_switch(sequence, format!("{label} 通道已关闭"));
+                    .fail_stream_switch(sequence, format!("{label} 通道已關閉"));
             }
             state.pending_sequences.clear();
             state.pending_capture_preferences.clear();
@@ -203,7 +203,7 @@ impl StreamControlHandle {
             .is_some_and(|(seq, _)| *seq == sequence)
         {
             state.track_registration = None;
-            state.track_registration_error = Some(format!("视频轨道注册发送失败：{error}"));
+            state.track_registration_error = Some(format!("視訊軌道註冊傳送失敗：{error}"));
             return;
         }
         state
@@ -252,7 +252,7 @@ impl StreamControlHandle {
         if !state.pb_connected {
             // D4C410 only stops retrying. No ECHO response means no negotiated
             // feature version; no protocol is selected without a response.
-            state.last_error = Some("PB 特性协商超时；画面继续播放，串流设置尚未就绪".to_owned());
+            state.last_error = Some("PB 特性協商逾時。畫面繼續播放，串流設定尚未準備好".to_owned());
         }
     }
 
@@ -344,7 +344,7 @@ impl StreamControlHandle {
                             handshake_changed = true;
                             state.last_error = (protocol(&state)
                                 == StreamControlProtocol::Unsupported)
-                                .then(|| "对端不支持当前串流协议（需要CaptureSetting RPC）".into());
+                                .then(|| "遠端不支援目前串流通訊協定（需要CaptureSetting RPC）".into());
                             tracing::info!(
                                 capture_setting_feature_level = state.peer_capture_setting,
                                 protocol = protocol(&state).label(),
@@ -368,7 +368,7 @@ impl StreamControlHandle {
                 if report.error_code == -9 {
                     state.remote_notice = Some((
                         Instant::now(),
-                        "被控端系统会话发生变化，画面会有短暂卡顿，请稍候",
+                        "被控端系統工作階段發生變化，畫面會有短暫頓挫，請稍候",
                     ));
                 }
                 tracing::debug!(
@@ -466,7 +466,7 @@ impl StreamControlHandle {
                                     state.registered_video_tracks = tracks;
                                 } else {
                                     state.track_registration_error = Some(format!(
-                                        "视频轨道注册被拒绝（{}）",
+                                        "視訊軌道註冊被拒絕（{}）",
                                         result.error_code
                                     ));
                                 }
@@ -544,7 +544,7 @@ impl StreamControlHandle {
             Ok(Some(outgoing)) => outgoing,
             Ok(None) => return,
             Err(error) => {
-                state.last_error = Some(format!("初始串流设置未发送：{error}"));
+                state.last_error = Some(format!("初始串流設定未傳送：{error}"));
                 tracing::warn!(%error, "failed to prepare official initial capture-setting sync");
                 if let Some(sync) = &mut state.route_capture_sync {
                     sync.attempts_left -= 1;

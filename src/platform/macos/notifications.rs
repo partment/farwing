@@ -58,7 +58,7 @@ impl Placement {
         let monitor = window
             .primary_monitor()
             .or_else(|| window.current_monitor())
-            .context("找不到用于放置通知的显示器")?;
+            .context("找不到用於放置通知的顯示器")?;
         placement.move_to(window, &monitor);
         Ok(placement)
     }

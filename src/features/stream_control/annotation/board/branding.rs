@@ -51,7 +51,7 @@ fn text_paths(text: &str, size: f32, weight: i32) -> Result<Vec<Path>> {
         old_font: HGDIOBJ::default(),
     };
     if surface.dc.is_invalid() {
-        bail!("无法创建白板文字画布");
+        bail!("無法建立白板文字畫布");
     }
     surface.font = unsafe {
         CreateFontW(
@@ -72,11 +72,11 @@ fn text_paths(text: &str, size: f32, weight: i32) -> Result<Vec<Path>> {
         )
     };
     if surface.font.is_invalid() {
-        bail!("无法加载白板字体");
+        bail!("無法載入白板字型");
     }
     surface.old_font = unsafe { SelectObject(surface.dc, surface.font.into()) };
     if surface.old_font.is_invalid() {
-        bail!("无法选择白板字体");
+        bail!("無法選擇白板字型");
     }
     let text = text.encode_utf16().collect::<Vec<_>>();
     let mut extent = SIZE::default();
@@ -86,7 +86,7 @@ fn text_paths(text: &str, size: f32, weight: i32) -> Result<Vec<Path>> {
     let width = extent.cx.max(1) as usize + 4;
     let height = (size * 2.).ceil() as usize + 8;
     if width > 2048 || height > 128 {
-        bail!("白板文字尺寸超出范围");
+        bail!("白板文字尺寸超出範圍");
     }
     let info = BITMAPINFO {
         bmiHeader: BITMAPINFOHEADER {
@@ -104,11 +104,11 @@ fn text_paths(text: &str, size: f32, weight: i32) -> Result<Vec<Path>> {
     surface.bitmap =
         unsafe { CreateDIBSection(Some(surface.dc), &info, DIB_RGB_COLORS, &mut bits, None, 0)? };
     if bits.is_null() {
-        bail!("无法分配白板文字画布");
+        bail!("無法設定白板文字畫布");
     }
     surface.old_bitmap = unsafe { SelectObject(surface.dc, surface.bitmap.into()) };
     if surface.old_bitmap.is_invalid() {
-        bail!("无法选择白板文字画布");
+        bail!("無法選擇白板文字畫布");
     }
     unsafe {
         std::ptr::write_bytes(bits.cast::<u8>(), 0, width * height * 4);
@@ -345,7 +345,7 @@ pub(super) fn build(
             });
     let scale = (lw / extent[0]).min(lh / extent[1]).min(1.);
     if paths.len() >= BOARD_SLOT_IDS as usize {
-        bail!("白板标识内容超出范围");
+        bail!("白板識別碼內容超出範圍");
     }
     Ok(paths
         .into_iter()

@@ -98,18 +98,18 @@ impl DevicePreferences {
     fn validate(self) -> Result<Self> {
         anyhow::ensure!(
             !self.codec.is_some_and(|codec| codec.restricted()),
-            "设备首选不能包含全局格式限制"
+            "裝置首選不能包含全域格式限制"
         );
         anyhow::ensure!(
             self.mouse_mode != crate::features::remote_input::MouseMode::View,
-            "已保存的鼠标模式无效"
+            "已儲存的滑鼠模式無效"
         );
         anyhow::ensure!(
             self.window_size.is_none_or(|(width, height)| {
                 (1..=MAX_VIEWER_WINDOW_SIDE).contains(&width)
                     && (1..=MAX_VIEWER_WINDOW_SIDE).contains(&height)
             }),
-            "已保存的窗口大小无效"
+            "已儲存的視窗大小無效"
         );
         Ok(self)
     }
@@ -140,19 +140,19 @@ struct Record {
 impl Record {
     fn decode(bytes: &[u8]) -> Result<Self> {
         let record: Self = serde_json::from_slice(bytes).map_err(|error| {
-            anyhow::anyhow!("已保存的画面设置格式无效，请重新应用画质设置：{error}")
+            anyhow::anyhow!("已儲存的畫面設定格式無效，請重新套用畫質設定：{error}")
         })?;
         record.validate()?;
         Ok(record)
     }
 
     fn validate(&self) -> Result<()> {
-        anyhow::ensure!(self.schema == 1, "画面设置版本不受支持，请重新应用画质设置");
+        anyhow::ensure!(self.schema == 1, "畫面設定版本不受支援，請重新套用畫質設定");
         anyhow::ensure!(
             self.settings.is_none_or(|settings| {
                 (1..=MAX_CUSTOM_BITRATE_MBPS).contains(&settings.custom_bitrate_mbps)
             }) && (1..=6).contains(&self.auto_frame_quality),
-            "已保存的画面设置数值无效，请重新应用画质设置"
+            "已儲存的畫面設定數值無效，請重新套用畫質設定"
         );
         Ok(())
     }
@@ -168,7 +168,7 @@ impl ViewingSettingsStore {
     pub(crate) fn new(user_id: &str, publisher_id: &str) -> Result<Self> {
         crate::account::api::validate_device_id(publisher_id)?;
         if user_id.is_empty() {
-            bail!("无法确定画面设置所属账号");
+            bail!("無法確定畫面設定所屬帳號");
         }
         let service = format!(
             "com.openuuyc.viewing.{:x}",
@@ -187,15 +187,15 @@ impl ViewingSettingsStore {
                     ),
                     publisher_id,
                 )
-                .map_err(|_| anyhow::anyhow!("设备偏好存储不可用"))?,
+                .map_err(|_| anyhow::anyhow!("裝置偏好儲存不可用"))?,
             ),
             viewing: Arc::new(
                 Entry::new(&service, publisher_id)
-                    .map_err(|_| anyhow::anyhow!("画面设置存储不可用"))?,
+                    .map_err(|_| anyhow::anyhow!("畫面設定儲存不可用"))?,
             ),
             audio: Arc::new(
                 Entry::new(&audio_service, publisher_id)
-                    .map_err(|_| anyhow::anyhow!("音量设置存储不可用"))?,
+                    .map_err(|_| anyhow::anyhow!("音量設定儲存不可用"))?,
             ),
             microphone: Arc::new(
                 Entry::new(
@@ -205,7 +205,7 @@ impl ViewingSettingsStore {
                     ),
                     publisher_id,
                 )
-                .map_err(|_| anyhow::anyhow!("麦克风设置存储不可用"))?,
+                .map_err(|_| anyhow::anyhow!("麥克風設定儲存不可用"))?,
             ),
         })
     }
@@ -216,7 +216,7 @@ impl ViewingSettingsStore {
             let bytes = match entry.get_secret() {
                 Ok(bytes) => bytes,
                 Err(Error::NoEntry) => return Ok(None),
-                Err(_) => bail!("无法读取此设备的画面设置"),
+                Err(_) => bail!("無法讀取這台裝置的畫面設定"),
             };
             let record = Record::decode(&bytes)?;
             Ok(Some(LoadedStreamControl {
@@ -225,7 +225,7 @@ impl ViewingSettingsStore {
             }))
         })
         .await
-        .context("画面设置读取任务中断")?
+        .context("畫面設定讀取工作中斷")?
     }
 
     async fn save(&self, saved: SavedStreamControl) -> Result<()> {
@@ -240,10 +240,10 @@ impl ViewingSettingsStore {
             let bytes = serde_json::to_vec(&record)?;
             entry
                 .set_secret(&bytes)
-                .map_err(|_| anyhow::anyhow!("无法保存此设备的画面设置"))
+                .map_err(|_| anyhow::anyhow!("無法儲存這台裝置的畫面設定"))
         })
         .await
-        .context("画面设置保存任务中断")?
+        .context("畫面設定儲存工作中斷")?
     }
 
     pub(crate) async fn load_audio(&self) -> Result<Option<crate::media::audio::AudioSettings>> {
@@ -252,17 +252,17 @@ impl ViewingSettingsStore {
             let bytes = match entry.get_secret() {
                 Ok(bytes) => bytes,
                 Err(Error::NoEntry) => return Ok(None),
-                Err(_) => bail!("无法读取此设备的音量设置"),
+                Err(_) => bail!("無法讀取這台裝置的音量設定"),
             };
             let record: AudioRecord = serde_json::from_slice(&bytes)
-                .map_err(|_| anyhow::anyhow!("已保存的音量设置格式无效"))?;
+                .map_err(|_| anyhow::anyhow!("已儲存的音量設定格式無效"))?;
             if record.schema != 1 || record.settings.volume > crate::media::audio::MAX_VOLUME {
-                bail!("已保存的音量设置无效");
+                bail!("已儲存的音量設定無效");
             }
             Ok(Some(record.settings))
         })
         .await
-        .context("音量设置读取任务中断")?
+        .context("音量設定讀取工作中斷")?
     }
 
     async fn save_audio(&self, settings: crate::media::audio::AudioSettings) -> Result<()> {
@@ -274,10 +274,10 @@ impl ViewingSettingsStore {
             })?;
             entry
                 .set_secret(&bytes)
-                .map_err(|_| anyhow::anyhow!("无法保存此设备的音量设置"))
+                .map_err(|_| anyhow::anyhow!("無法儲存這台裝置的音量設定"))
         })
         .await
-        .context("音量设置保存任务中断")?
+        .context("音量設定儲存工作中斷")?
     }
 
     pub(crate) async fn load_microphone(&self) -> Result<crate::media::audio::encoder::Quality> {
@@ -286,13 +286,13 @@ impl ViewingSettingsStore {
             let bytes = match entry.get_secret() {
                 Ok(bytes) => bytes,
                 Err(Error::NoEntry) => return Ok(Default::default()),
-                Err(_) => bail!("无法读取麦克风音质设置"),
+                Err(_) => bail!("無法讀取麥克風音質設定"),
             };
             let quality: crate::media::audio::encoder::Quality = serde_json::from_slice(&bytes)?;
             quality.restore()
         })
         .await
-        .context("麦克风设置读取任务中断")?
+        .context("麥克風設定讀取工作中斷")?
     }
     async fn save_microphone(&self, quality: crate::media::audio::encoder::Quality) -> Result<()> {
         quality.validate()?;
@@ -300,10 +300,10 @@ impl ViewingSettingsStore {
         tokio::task::spawn_blocking(move || {
             entry
                 .set_secret(&serde_json::to_vec(&quality)?)
-                .map_err(|_| anyhow::anyhow!("无法保存麦克风音质设置"))
+                .map_err(|_| anyhow::anyhow!("無法儲存麥克風音質設定"))
         })
         .await
-        .context("麦克风设置保存任务中断")?
+        .context("麥克風設定儲存工作中斷")?
     }
     pub(crate) async fn load_device(&self) -> Result<DevicePreferences> {
         let entry = self.device.clone();
@@ -311,24 +311,24 @@ impl ViewingSettingsStore {
             let bytes = match entry.get_secret() {
                 Ok(bytes) => bytes,
                 Err(Error::NoEntry) => return Ok(DevicePreferences::default()),
-                Err(_) => bail!("无法读取此设备的控制偏好"),
+                Err(_) => bail!("無法讀取這台裝置的控制偏好"),
             };
             let saved: serde_json::Value =
-                serde_json::from_slice(&bytes).context("设备偏好格式无效")?;
+                serde_json::from_slice(&bytes).context("裝置偏好格式無效")?;
             let temporary = matches!(
                 saved["preferences"]["performance_mode"].as_str(),
                 Some("Hidden" | "Alerts")
             );
             let mut record: DeviceRecord =
-                serde_json::from_value(saved).context("设备偏好格式无效")?;
+                serde_json::from_value(saved).context("裝置偏好格式無效")?;
             if temporary {
                 record.preferences.performance_always_visible = false;
             }
-            anyhow::ensure!(record.schema == 1, "设备偏好版本无效");
+            anyhow::ensure!(record.schema == 1, "裝置偏好版本無效");
             record.preferences.validate()
         })
         .await
-        .context("设备偏好读取任务中断")
+        .context("裝置偏好讀取工作中斷")
         .and_then(|r| r)
     }
 
@@ -355,10 +355,10 @@ impl ViewingSettingsStore {
             })?;
             entry
                 .set_secret(&bytes)
-                .map_err(|_| anyhow::anyhow!("无法保存此设备的控制偏好"))
+                .map_err(|_| anyhow::anyhow!("無法儲存這台裝置的控制偏好"))
         })
         .await
-        .context("设备偏好写入任务中断")?
+        .context("裝置偏好寫入工作中斷")?
     }
 
     pub(crate) fn bind_local_preferences(self, handle: StreamControlHandle) -> PreferenceWriter {
@@ -488,16 +488,16 @@ impl ViewingSettingsStore {
                     settings: None,
                     auto_frame_quality: quality,
                 },
-                Err(_) => bail!("无法读取此设备的画面设置"),
+                Err(_) => bail!("無法讀取這台裝置的畫面設定"),
             };
-            anyhow::ensure!((1..=6).contains(&quality), "自动画质状态无效");
+            anyhow::ensure!((1..=6).contains(&quality), "自動畫質狀態無效");
             record.auto_frame_quality = quality;
             entry
                 .set_secret(&serde_json::to_vec(&record)?)
-                .map_err(|_| anyhow::anyhow!("无法保存自动画质"))
+                .map_err(|_| anyhow::anyhow!("無法儲存自動畫質"))
         })
         .await
-        .context("自动画质写入任务中断")?
+        .context("自動畫質寫入工作中斷")?
     }
 }
 

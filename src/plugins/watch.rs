@@ -34,10 +34,10 @@ impl Watcher {
                         let stamp = (metadata.modified().ok(), metadata.len());
                         if previous != Some(stamp) {
                             let result = (|| -> Result<(String, Compiled)> {
-                                ensure!(metadata.len() <= 1024 * 1024, "节点图文件过大");
+                                ensure!(metadata.len() <= 1024 * 1024, "節點圖檔案過大");
                                 let publication: Publication =
                                     serde_json::from_slice(&std::fs::read(&source)?)?;
-                                ensure!(publication.document.graph_id == id, "节点图身份不匹配");
+                                ensure!(publication.document.graph_id == id, "節點圖身分不相符");
                                 let catalog = Catalog::load()?;
                                 let plan =
                                     compile(&publication.document, &catalog).map_err(|d| {
@@ -73,7 +73,7 @@ impl Watcher {
                         && sender
                             .try_send(Update {
                                 revision: String::new(),
-                                result: Err("此图尚未发布，请在编辑器中点击应用".into()),
+                                result: Err("此圖尚未發布，請在編輯器中按一下套用".into()),
                             })
                             .is_ok()
                     {

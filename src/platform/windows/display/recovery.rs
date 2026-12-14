@@ -19,7 +19,7 @@ impl Serial {
         let result = unsafe { WaitForSingleObject(handle.0, INFINITE) };
         ensure!(
             result == WAIT_OBJECT_0 || result == WAIT_ABANDONED,
-            "无法取得显示操作锁"
+            "無法取得顯示操作鎖"
         );
         Ok(Self(handle))
     }
@@ -67,16 +67,16 @@ pub(crate) fn parent(pid: u32, created: u64) -> Result<Handle> {
                 pid,
             )
         }
-        .context("无法打开显示拥有者进程")?,
+        .context("無法開啟顯示擁有者處理程序")?,
     );
-    ensure!(birth(handle.0)? == created, "显示拥有者进程已更换");
+    ensure!(birth(handle.0)? == created, "顯示擁有者處理程序已更換");
     Ok(handle)
 }
 pub(crate) fn exited(handle: &Handle, timeout: u32) -> Result<bool> {
     let result = unsafe { WaitForSingleObject(handle.0, timeout) };
     ensure!(
         result == WAIT_OBJECT_0 || result == WAIT_TIMEOUT,
-        "无法等待显示拥有者进程"
+        "無法等待顯示擁有者處理程序"
     );
     Ok(result == WAIT_OBJECT_0)
 }
@@ -100,7 +100,7 @@ pub(crate) fn start_guard(token: &str) -> Result<()> {
     let result = unsafe { WaitForSingleObject(ready.0, 10000) };
     if result != WAIT_OBJECT_0 {
         let status = child.try_wait()?;
-        anyhow::bail!("显示恢复守护未就绪：{status:?}");
+        anyhow::bail!("顯示恢復守護尚未準備好：{status:?}");
     }
     Ok(())
 }

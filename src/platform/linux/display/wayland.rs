@@ -93,7 +93,7 @@ fn watching() -> bool {
         std::thread::Builder::new()
             .name("compositor-layout".into())
             .spawn(watch)
-            .inspect_err(|error| tracing::warn!(%error, "无法启动合成器布局监视线程"))
+            .inspect_err(|error| tracing::warn!(%error, "無法啟動合成器設定監視執行緒"))
             .is_ok()
     })
 }
@@ -104,7 +104,7 @@ fn publish(layout: Option<CompositorLayout>) {
         UNAVAILABLE.store(false, Ordering::Release);
     }
     if snapshot.as_deref() != layout.as_ref() {
-        tracing::info!(?layout, "合成器输出布局");
+        tracing::info!(?layout, "合成器輸出設定");
         *snapshot = layout.map(Arc::new);
     }
 }
@@ -126,7 +126,7 @@ fn watch() {
         // The same failure every minute is one message, not a log full of it.
         let message = format!("{error:#}");
         if reported.as_ref() != Some(&message) {
-            tracing::warn!(error = %message, "合成器输出布局不可用：绝对定位改用相对移动，缩放的桌面上门户采集也认不出屏");
+            tracing::warn!(error = %message, "合成器輸出設定不可用：絕對定位改用相對移動，縮放的桌面上入口服務擷取也無法辨識螢幕");
             reported = Some(message);
         }
         std::thread::sleep(pause);
@@ -138,18 +138,18 @@ fn watch() {
 /// Returns only on failure; `described` tells whether anything was published.
 fn follow(described: &mut bool) -> Result<std::convert::Infallible> {
     let connection =
-        Connection::connect_to_env().context("没有可用的 Wayland 会话（WAYLAND_DISPLAY）")?;
+        Connection::connect_to_env().context("沒有可用的 Wayland 工作階段（WAYLAND_DISPLAY）")?;
     let mut queue = connection.new_event_queue::<State>();
     let handle = queue.handle();
     connection.display().get_registry(&handle, ());
     let mut state = State::default();
-    sync(&connection, &mut queue, &mut state, "读取合成器全局对象")?;
+    sync(&connection, &mut queue, &mut state, "讀取合成器全域物件")?;
     if state.manager.is_none() {
-        bail!("合成器没有提供 zxdg_output_manager_v1，无法得知输出的逻辑位置");
+        bail!("合成器沒有提供 zxdg_output_manager_v1，無法得知輸出的邏輯位置");
     }
     // The outputs announced before the manager were asked for as soon as it
     // was bound; the descriptions arrive one round trip later.
-    sync(&connection, &mut queue, &mut state, "读取输出描述")?;
+    sync(&connection, &mut queue, &mut state, "讀取輸出描述")?;
     publish(Some(state.layout()));
     *described = true;
     state.changed = false;
@@ -173,7 +173,7 @@ fn sync(
     let deadline = Instant::now() + SETUP_TIMEOUT;
     while !state.synced {
         dispatch(connection, queue, state, Some(deadline))
-            .with_context(|| format!("{what}失败"))?;
+            .with_context(|| format!("{what}失敗"))?;
     }
     Ok(())
 }
@@ -195,7 +195,7 @@ fn dispatch(
         Some(deadline) => {
             let left = deadline.saturating_duration_since(Instant::now());
             if left.is_zero() {
-                bail!("合成器没有在 {} 秒内应答", SETUP_TIMEOUT.as_secs());
+                bail!("合成器沒有在 {} 秒內應答", SETUP_TIMEOUT.as_secs());
             }
             i32::try_from(left.as_millis()).unwrap_or(i32::MAX).max(1)
         }
@@ -212,14 +212,14 @@ fn dispatch(
         if error.kind() == std::io::ErrorKind::Interrupted {
             return Ok(());
         }
-        return Err(error).context("等待合成器消息失败");
+        return Err(error).context("等待合成器訊息失敗");
     }
     if ready > 0 {
         match guard.read() {
             Ok(_) => {}
             Err(wayland_client::backend::WaylandError::Io(error))
                 if error.kind() == std::io::ErrorKind::WouldBlock => {}
-            Err(error) => return Err(error).context("读取合成器消息失败"),
+            Err(error) => return Err(error).context("讀取合成器訊息失敗"),
         }
     }
     queue.dispatch_pending(state)?;

@@ -37,10 +37,10 @@ impl Api {
             #[cfg(windows)]
             let library =
                 libloading::os::windows::Library::load_with_flags("nvEncodeAPI64.dll", 0x00000800)
-                    .context("未找到 NVIDIA NVENC 驱动")?;
+                    .context("找不到 NVIDIA NVENC 驅動程式")?;
             #[cfg(not(windows))]
             let library = libloading::Library::new("libnvidia-encode.so.1")
-                .context("未找到 NVIDIA NVENC 驱动")?;
+                .context("找不到 NVIDIA NVENC 驅動程式")?;
             let maximum = *library.get::<unsafe extern "C" fn(*mut u32) -> nv::NVENCSTATUS>(
                 b"NvEncodeAPIGetMaxSupportedVersion\0",
             )?;
@@ -57,16 +57,16 @@ impl Api {
             let mut supported = 0;
             ensure!(
                 maximum(&mut supported) == nv::NVENCSTATUS::NV_ENC_SUCCESS,
-                "查询 NVENC API 失败"
+                "查詢 NVENC API 失敗"
             );
-            ensure!(supported >= 0x80, "NVIDIA 驱动不支持NVENC API 8.0");
+            ensure!(supported >= 0x80, "NVIDIA 驅動程式不支援NVENC API 8.0");
             let level = supported.min(0xc1);
             let version = (level >> 4) | ((level & 15) << 24);
             let mut functions = nv::NV_ENCODE_API_FUNCTION_LIST::default();
             functions.version = version | 0x70020000;
             ensure!(
                 create(&mut functions) == nv::NVENCSTATUS::NV_ENC_SUCCESS,
-                "创建 NVENC API 失败"
+                "建立 NVENC API 失敗"
             );
             ensure!(
                 functions.nvEncOpenEncodeSessionEx.is_some()
@@ -88,7 +88,7 @@ impl Api {
                     && functions.nvEncUnlockBitstream.is_some()
                     && functions.nvEncReconfigureEncoder.is_some()
                     && functions.nvEncDestroyEncoder.is_some(),
-                "NVENC 驱动接口不完整"
+                "NVENC 驅動程式介面不完整"
             );
             Ok(Self {
                 functions,
@@ -155,7 +155,7 @@ impl Api {
                 })
                 .unwrap_or_default()
         };
-        bail!("NVENC {operation} 失败（{}）：{detail}", status.0)
+        bail!("NVENC {operation} 失敗（{}）：{detail}", status.0)
     }
 }
 
@@ -199,16 +199,16 @@ impl Session {
         } = rate;
         ensure!(
             width > 0 && height > 0 && width % 2 == 0 && height % 2 == 0,
-            "NVENC 尺寸必须为正偶数"
+            "NVENC 尺寸必須為正偶數"
         );
         ensure!(
             (1..=144).contains(&fps) && bitrate > 0,
-            "NVENC 编码参数无效"
+            "NVENC 編碼參數無效"
         );
         let api = Api::load()?;
         ensure!(
             format.codec != Codec::Av1 || api.level >= 0xc0,
-            "AV1需要NVENC API 12及支持的显卡驱动"
+            "AV1需要NVENC API 12及支援的顯示卡驅動程式"
         );
         // Query the actual codec-specific preset; changing only its GUID on
         // reconfigure would leave the old preset configuration in place.
@@ -237,7 +237,7 @@ impl Session {
             encoder
                 .api
                 .check(encoder.session, status, "OpenEncodeSessionEx")?;
-            ensure!(!encoder.session.is_null(), "NVENC 未返回会话");
+            ensure!(!encoder.session.is_null(), "NVENC 未返回工作階段");
             let dimension = |cap| -> Result<u32> {
                 let mut query = nv::NV_ENC_CAPS_PARAM::default();
                 query.version = encoder.api.structure(1, false);
@@ -253,7 +253,7 @@ impl Session {
                     ),
                     "GetEncodeCaps",
                 )?;
-                ensure!(value > 0 && value <= 16384, "NVENC 返回无效尺寸能力");
+                ensure!(value > 0 && value <= 16384, "NVENC 返回無效尺寸能力");
                 Ok(value as u32)
             };
             encoder.maximum = (
@@ -262,7 +262,7 @@ impl Session {
             );
             ensure!(
                 width <= encoder.maximum.0 && height <= encoder.maximum.1,
-                "所选画面超出 NVENC 尺寸能力"
+                "所選畫面超出 NVENC 尺寸能力"
             );
             let mut preset = nv::NV_ENC_PRESET_CONFIG::default();
             preset.version = encoder.api.structure(4, true);
@@ -412,7 +412,7 @@ impl Session {
                 "CreateBitstreamBuffer",
             )?;
             encoder.bitstream = buffer.bitstreamBuffer;
-            ensure!(!encoder.bitstream.is_null(), "NVENC未返回码流缓冲");
+            ensure!(!encoder.bitstream.is_null(), "NVENC未返回位元流緩衝");
         }
         tracing::info!(
             width,
@@ -454,7 +454,7 @@ impl Session {
             )?;
             ensure!(
                 !registration.registeredResource.is_null(),
-                "驱动未返回注册资源"
+                "驅動程式未返回註冊資源"
             );
             Ok(Registered(registration.registeredResource, pitch))
         }
@@ -480,7 +480,7 @@ impl Session {
         self.maximum = (self.maximum.0.min(limit.0), self.maximum.1.min(limit.1));
         ensure!(
             self.init.encodeWidth <= self.maximum.0 && self.init.encodeHeight <= self.maximum.1,
-            "所选画面超出 NVENC 尺寸能力"
+            "所選畫面超出 NVENC 尺寸能力"
         );
         Ok(())
     }
@@ -488,7 +488,7 @@ impl Session {
     pub fn configure_rate(&mut self, rate: Rate) -> Result<bool> {
         ensure!(
             (1..=144).contains(&rate.fps) && rate.target > 0,
-            "NVENC 重配参数无效"
+            "NVENC 重配參數無效"
         );
         let Some(update) = self.frame_rate.decide(rate) else {
             return Ok(false);
@@ -601,7 +601,7 @@ impl Session {
                 !bitstream.bitstreamBufferPtr.is_null()
                     && bitstream.bitstreamSizeInBytes > 0
                     && bitstream.bitstreamSizeInBytes <= 64 * 1024 * 1024,
-                "NVENC 输出码流无效"
+                "NVENC 輸出位元流無效"
             );
             let bytes = std::slice::from_raw_parts(
                 bitstream.bitstreamBufferPtr.cast::<u8>(),
@@ -618,7 +618,7 @@ impl Session {
                 timestamp_100ns: bitstream
                     .outputTimeStamp
                     .try_into()
-                    .context("NVENC 时间戳溢出")?,
+                    .context("NVENC 時間戳記溢出")?,
             }])
         }
     }

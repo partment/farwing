@@ -54,7 +54,7 @@ fn exchange(pipe: &Pipe, request: &Request, permitted: impl Fn() -> bool) -> Res
         }
         failure.borrow().is_none()
     };
-    ensure!(poll(), "输入取消请求发送失败");
+    ensure!(poll(), "輸入取消請求傳送失敗");
     let reply = pipe.receive(&poll);
     let _ = poll();
     if let Some(error) = failure.into_inner() {
@@ -65,7 +65,7 @@ fn exchange(pipe: &Pipe, request: &Request, permitted: impl Fn() -> bool) -> Res
         reply = pipe.receive(|| true)?;
         reply.sas = false;
         if reply.error.is_none() {
-            reply.error = Some("本次输入已取消，已释放持有状态".into());
+            reply.error = Some("這次輸入已取消，已釋放持有狀態".into());
         }
     }
     Ok(reply)
@@ -120,8 +120,8 @@ impl Remote {
         !self.failed
     }
     fn request(&mut self, request: Request, permitted: impl Fn() -> bool) -> Result<()> {
-        ensure!(!self.failed, "被控服务连接已失效");
-        ensure!(permitted(), "本次输入已取消");
+        ensure!(!self.failed, "被控服務連線已失效");
+        ensure!(permitted(), "這次輸入已取消");
         let result = exchange(&self.pipe, &request, permitted);
         // A lost response does not authorize replaying the command through another
         // backend. Disconnect is the only recovery for this input generation.
@@ -200,7 +200,7 @@ fn service_pid() -> Result<u32> {
             QueryServiceStatusEx(service, SC_STATUS_PROCESS_INFO, Some(bytes), &mut needed);
         let _ = CloseServiceHandle(service);
         result?;
-        ensure!(state.dwCurrentState == SERVICE_RUNNING, "被控服务未运行");
+        ensure!(state.dwCurrentState == SERVICE_RUNNING, "被控服務未執行");
         Ok(state.dwProcessId)
     }
 }
@@ -210,12 +210,12 @@ fn service_pid() -> Result<u32> {
 pub(crate) fn agent(name: &str, parent: u32) -> Result<()> {
     ensure!(
         name.starts_with(r"\\.\pipe\OpenUUYC.Input.Agent.") && name.len() < 200,
-        "输入会话管道无效"
+        "輸入工作階段管道無效"
     );
-    ensure!(service_pid()? == parent, "输入会话父进程无效");
+    ensure!(service_pid()? == parent, "輸入工作階段父處理程序無效");
     process::verify_image(parent)?;
-    let pipe = Pipe::client(name)?.ok_or_else(|| anyhow::anyhow!("输入会话已结束"))?;
-    ensure!(pipe.peer_pid(false)? == parent, "输入会话服务身份无效");
+    let pipe = Pipe::client(name)?.ok_or_else(|| anyhow::anyhow!("輸入工作階段已結束"))?;
+    ensure!(pipe.peer_pid(false)? == parent, "輸入工作階段服務身分無效");
     let session = process::session(std::process::id())?;
     let hardware =
         session == unsafe { windows::Win32::System::RemoteDesktop::WTSGetActiveConsoleSessionId() };
@@ -229,7 +229,7 @@ pub(crate) fn agent(name: &str, parent: u32) -> Result<()> {
                     })
     };
     let Request::Hello { policy, origin } = pipe.receive(permitted)? else {
-        anyhow::bail!("缺少输入会话握手")
+        anyhow::bail!("缺少輸入工作階段握手")
     };
     let mut engine = Engine::new(hardware, policy, origin, true)?;
     pipe.send(
@@ -253,7 +253,7 @@ pub(crate) fn agent(name: &str, parent: u32) -> Result<()> {
             Request::Input { events, geometry } => {
                 ensure!(
                     !events.is_empty() && events.len() <= super::MAX_BATCH,
-                    "输入批次长度无效"
+                    "輸入批次長度無效"
                 );
                 for event in &events {
                     event.validate()?;
@@ -285,7 +285,7 @@ pub(crate) fn agent(name: &str, parent: u32) -> Result<()> {
             }
             Request::Configure(configuration) => engine.configure(configuration),
             Request::Hello { .. } | Request::SecureAttention { .. } => {
-                anyhow::bail!("输入会话请求无效")
+                anyhow::bail!("輸入工作階段請求無效")
             }
         };
         if result.is_err() {
@@ -316,21 +316,21 @@ pub(crate) fn serve(pipe: Pipe, permitted: impl Fn() -> bool) -> Result<()> {
     let session = process::session(pid)?;
     ensure!(
         session == process::active_session(),
-        "输入请求不属于当前Windows会话"
+        "輸入請求不屬於目前Windows工作階段"
     );
     let permitted =
         || permitted() && process::active_session() == session && pipe.queued_bytes().is_ok();
     let first = pipe.receive::<Request>(&permitted)?;
     if let Request::SecureAttention { origin } = first {
-        ensure!(origin == pid, "输入来源进程不匹配");
+        ensure!(origin == pid, "輸入來源處理程序不相符");
         ensure!(
             permitted() && pipe.queued_bytes()? == 0,
-            "安全注意序列请求已撤销"
+            "安全注意序列請求已撤銷"
         );
         let result = crate::platform::windows::host_service::service::secure_attention();
         return pipe.send(
             &Reply {
-                backend: "Windows · 系统服务".into(),
+                backend: "Windows · 系統服務".into(),
                 error: result.err().map(|error| error.to_string()),
                 sas: false,
                 mouse_policy: Default::default(),
@@ -339,9 +339,9 @@ pub(crate) fn serve(pipe: Pipe, permitted: impl Fn() -> bool) -> Result<()> {
         );
     }
     let Request::Hello { policy, origin } = first else {
-        anyhow::bail!("缺少被控服务握手")
+        anyhow::bail!("缺少被控服務握手")
     };
-    ensure!(origin == pid, "输入来源进程不匹配");
+    ensure!(origin == pid, "輸入來源處理程序不相符");
     let name = format!(r"\\.\pipe\OpenUUYC.Input.Agent.{}", uuid::Uuid::new_v4());
     let agent_pipe = Pipe::server(&name, false)?;
     let agent = process::Agent::start(session, &name)?;
@@ -350,7 +350,7 @@ pub(crate) fn serve(pipe: Pipe, permitted: impl Fn() -> bool) -> Result<()> {
         .accept(|| permitted() && agent.alive() && started.elapsed() < Duration::from_secs(10))?;
     ensure!(
         agent_pipe.peer_pid(true)? == agent.pid,
-        "输入会话进程身份无效"
+        "輸入工作階段處理程序身分無效"
     );
     agent_pipe.send(&Request::Hello { policy, origin }, &permitted)?;
     pipe.send(&agent_pipe.receive::<Reply>(&permitted)?, &permitted)?;
@@ -368,7 +368,7 @@ pub(crate) fn serve(pipe: Pipe, permitted: impl Fn() -> bool) -> Result<()> {
             })?;
             if reply.sas {
                 reply.sas = false;
-                ensure!(permitted(), "安全注意序列请求已撤销");
+                ensure!(permitted(), "安全注意序列請求已撤銷");
                 if let Err(error) =
                     crate::platform::windows::host_service::service::secure_attention()
                 {
@@ -393,8 +393,8 @@ pub(crate) fn serve(pipe: Pipe, permitted: impl Fn() -> bool) -> Result<()> {
 /// The resident already owns native input, but SAS remains an explicit service
 /// operation. No second HID owner or input-agent is created for this command.
 pub(super) fn secure_attention(permitted: impl Fn() -> bool) -> Result<()> {
-    ensure!(permitted(), "安全注意序列请求已撤销");
-    let pipe = Pipe::client(NAME)?.ok_or_else(|| anyhow::anyhow!("被控服务未运行"))?;
+    ensure!(permitted(), "安全注意序列請求已撤銷");
+    let pipe = Pipe::client(NAME)?.ok_or_else(|| anyhow::anyhow!("被控服務未執行"))?;
     crate::platform::windows::host_service::install::verify_running(pipe.peer_pid(false)?)?;
     pipe.send(
         &Request::SecureAttention {

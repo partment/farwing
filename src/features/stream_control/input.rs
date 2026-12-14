@@ -30,7 +30,7 @@ impl StreamControlHandle {
             state.baseline.cursor_capture = true;
             state.initial_capture_sync_sent = false;
             if let Some((sequence, _, _)) = state.cursor_pending {
-                fail_cursor_request(&mut state, sequence, "鼠标连接已中断".into());
+                fail_cursor_request(&mut state, sequence, "滑鼠連線已中斷".into());
                 state
                     .pending_sequences
                     .retain(|pending| *pending != sequence);
@@ -153,7 +153,7 @@ impl StreamControlHandle {
         } else {
             ensure_ready(&state)?;
             if state.annotation.enabled || state.annotation.toggling() {
-                bail!("请先关闭批注，再开启键鼠控制");
+                bail!("請先關閉標註，再開啟鍵盤與滑鼠控制");
             }
             let (relative, _) = mouse_policy(&state, mode);
             state.mouse.enable(mode, relative)?;
@@ -240,9 +240,9 @@ impl StreamControlHandle {
         let payload = match active_protocol {
             StreamControlProtocol::CaptureSetting => encode_capture_setting(sequence, baseline)?,
 
-            StreamControlProtocol::Negotiating => bail!("PB 特性协商尚未完成"),
+            StreamControlProtocol::Negotiating => bail!("PB 特性協商尚未完成"),
             StreamControlProtocol::Unsupported => {
-                bail!("对端不支持当前串流协议（需要CaptureSetting RPC）")
+                bail!("遠端不支援目前串流通訊協定（需要CaptureSetting RPC）")
             }
         };
         state.next_sequence = state.next_sequence.wrapping_add(1);
@@ -263,9 +263,9 @@ impl StreamControlHandle {
             },
             Some(
                 if visible {
-                    "显示远端光标"
+                    "顯示遠端游標"
                 } else {
-                    "隐藏远端光标"
+                    "隱藏遠端游標"
                 }
                 .into(),
             ),
@@ -310,7 +310,7 @@ impl StreamControlHandle {
             return;
         }
         state.guessed_relative = true;
-        tracing::info!("远端光标隐藏且本地指针在动，按三维游戏处理：切相对鼠标");
+        tracing::info!("遠端游標隱藏且本機指標在動，按三維遊戲處理：切相對滑鼠");
         self.refresh_mouse_policy(&mut state);
         drop(state);
         self.mouse.repaint();
@@ -424,7 +424,7 @@ impl StreamControlHandle {
                 peer_ready = state.peer_clipboard_reports_ready.then_some(state.peer_clipboard_ready),
                 mode = ?mode,
                 files_allowed = state.clipboard_files_allowed,
-                "剪贴板同步条件"
+                "剪貼簿同步條件"
             );
         }
         self.clipboard.openuuyc_peer(
@@ -535,15 +535,15 @@ pub(super) fn fail_cursor_request(state: &mut StreamControlState, sequence: i64,
 pub(super) fn clipboard_wait(state: &StreamControlState) -> Option<&'static str> {
     if !state.viewing_enabled || !state.pb_connected || !state.control_channel_open
         || !state.text_channel_open || !state.mouse_transport_connected {
-        Some("正在等待远端连接")
+        Some("正在等待遠端連線")
     } else if state.peer_clipboard < 1 {
-        Some("对端不支持剪贴板同步")
+        Some("遠端不支援剪貼簿同步")
     } else if state.peer_clipboard_enabled == Some(false) {
-        Some("被控端已关闭剪贴板同步")
+        Some("被控端已關閉剪貼簿同步")
     } else if state.mouse.policy_mode() == MouseMode::View {
-        Some("开启键鼠控制后才能同步剪贴板")
+        Some("開啟鍵盤與滑鼠控制後才能同步剪貼簿")
     } else if state.peer_clipboard_reports_ready && !state.peer_clipboard_ready {
-        Some("正在等待被控端的剪贴板服务就绪")
+        Some("正在等待被控端的剪貼簿服務準備完成")
     } else {
         None
     }
@@ -552,7 +552,7 @@ pub(super) fn expire_cursor_request(state: &mut StreamControlState) {
     if let Some((sequence, _, started)) = state.cursor_pending
         && started.elapsed() >= std::time::Duration::from_secs(10)
     {
-        let error = "光标设置确认超时，远端状态未知；请重试".to_owned();
+        let error = "游標設定確認逾時，遠端狀態未知。請再試一次".to_owned();
         fail_cursor_request(state, sequence, error.clone());
         state
             .pending_capture_preferences
@@ -640,7 +640,7 @@ mod tests {
         report(true, false);
         assert!(!ready());
         handle.handle_protocol_message(&publisher::clipboard_permission(false, false, false), PbMessageSource::Text).unwrap();
-        assert_eq!(handle.snapshot().clipboard_wait, Some("被控端已关闭剪贴板同步"));
+        assert_eq!(handle.snapshot().clipboard_wait, Some("被控端已關閉剪貼簿同步"));
         report(false, true);
         assert!(ready());
         assert!(!lock(&handle.shared).clipboard_files_allowed);

@@ -38,7 +38,7 @@ impl PrivacyScreen {
     pub(super) fn expire(&mut self) {
         if self.pending.is_some_and(|(_, _, sent)| sent.elapsed() >= std::time::Duration::from_secs(8)) {
             self.pending = None;
-            self.error = Some("未收到黑屏防护确认，请检查被控端后重试".into());
+            self.error = Some("未收到螢幕隱私保護確認，請檢查被控端後再試一次".into());
         }
     }
     /// 被控端记住的黑屏设置（SettingMetric.private_screen）；等回执时以回执为准。
@@ -53,7 +53,7 @@ impl PrivacyScreen {
             return false;
         }
         self.pending = None;
-        self.error = Some(format!("黑屏防护请求发送失败：{error}"));
+        self.error = Some(format!("螢幕隱私保護請求傳送失敗：{error}"));
         true
     }
 
@@ -71,7 +71,7 @@ impl PrivacyScreen {
         }
         self.error = (reply.error_code != 0).then(|| {
             format!(
-                "被控端黑屏防护设置失败（错误码 {}），原因见被控端日志",
+                "遠端螢幕隱私設定失敗（錯誤碼 {}），原因見被控端記錄",
                 reply.error_code
             )
         });
@@ -89,11 +89,11 @@ impl StreamControlHandle {
     pub(crate) fn set_privacy_screen(&self, enable: bool) -> Result<()> {
         let mut state = lock(&self.shared);
         ensure_business_ready(&state)?;
-        anyhow::ensure!(!state.assistance, "远程协助不开放黑屏防护");
-        anyhow::ensure!(state.peer_private_screen >= 1, "对端不支持黑屏防护");
+        anyhow::ensure!(!state.assistance, "遠端協助不開放螢幕隱私保護");
+        anyhow::ensure!(state.peer_private_screen >= 1, "遠端不支援螢幕隱私保護");
         anyhow::ensure!(
             state.privacy.pending.is_none(),
-            "正在等待被控端确认黑屏防护"
+            "正在等待被控端確認螢幕隱私保護"
         );
         let sequence = state.next_sequence;
         state.next_sequence = state.next_sequence.wrapping_add(1);
@@ -117,7 +117,7 @@ impl StreamControlHandle {
                 protocol: StreamControlProtocol::CaptureSetting,
                 completion: None,
             })
-            .map_err(|_| anyhow!("会话已结束"))?;
+            .map_err(|_| anyhow!("工作階段已結束"))?;
         state.privacy.pending = Some((sequence, enable, Instant::now()));
         state.privacy.error = None;
         tracing::info!(enable, request_id = sequence, "privacy screen requested");

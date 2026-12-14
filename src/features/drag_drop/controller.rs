@@ -74,7 +74,7 @@ impl Controller {
             while let Some(packet) = output.recv().await {
                 let sender = if packet.bulk { &bulk_tx } else { &control_tx };
                 if sender.try_send(packet.data).is_err() {
-                    fail(&state, &active, "拖放发送队列已满".into());
+                    fail(&state, &active, "拖放傳送佇列已滿".into());
                     break;
                 }
             }
@@ -115,10 +115,10 @@ impl Controller {
         }
     }
     pub fn receive(&self, channel: &Arc<RTCDataChannel>, bytes: &[u8], bulk: bool) -> Result<()> {
-        let packet = wire::decode(bytes)?.ok_or_else(|| anyhow::anyhow!("拖放消息标记缺失"))?;
+        let packet = wire::decode(bytes)?.ok_or_else(|| anyhow::anyhow!("拖放訊息標記遺失"))?;
         ensure!(
             !bulk || matches!(&packet.payload, Some(Payload::Data(_))),
-            "FILE通道不能承载拖放控制"
+            "FILE通道不能承載拖放控制"
         );
         let mut binding = lock(&self.0);
         let current = if bulk { &binding.file } else { &binding.text };
@@ -145,13 +145,13 @@ impl Controller {
         point: Point,
         input: crate::features::remote_input::RemoteInput,
     ) -> Result<()> {
-        ensure!(self.available(), "当前连接没有原生拖出能力");
+        ensure!(self.available(), "目前連線沒有原生拖出能力");
         let mut binding = lock(&self.0);
-        ensure!(binding.reverse.len() < 4, "正在处理的拖出过多");
+        ensure!(binding.reverse.len() < 4, "正在處理的拖出過多");
         let endpoint = binding
             .endpoint
             .as_ref()
-            .ok_or_else(|| anyhow::anyhow!("拖放连接已关闭"))?;
+            .ok_or_else(|| anyhow::anyhow!("拖放連線已關閉"))?;
         let hold = if endpoint.shared.return_capable.load(Ordering::Acquire) {
             Some(input.hold_drag(owner)?)
         } else {
@@ -252,12 +252,12 @@ impl Controller {
             })
     }
     pub fn begin(&self, paths: Vec<PathBuf>, point: Point) -> Result<Arc<Ticket>> {
-        ensure!(self.available(), "原生拖放尚未就绪");
+        ensure!(self.available(), "原生拖放尚未準備好");
         let mut binding = lock(&self.0);
         let ticket = binding
             .endpoint
             .as_ref()
-            .ok_or_else(|| anyhow::anyhow!("拖放连接已关闭"))?
+            .ok_or_else(|| anyhow::anyhow!("拖放連線已關閉"))?
             .begin(paths, point)?;
         binding.reverse_owner = None;
         binding.active = Arc::downgrade(&ticket);
@@ -282,11 +282,11 @@ async fn write(
         let data = tokio::select! { _=stop.cancelled()=>break, v=input.recv()=>match v {Some(v)=>v,None=>break} };
         let sending = tokio::time::timeout(Duration::from_secs(30), async {
             while channel.buffered_amount().await + data.len() > 2 * 1024 * 1024 {
-                tokio::select! { _=stop.cancelled()=>anyhow::bail!("拖放已结束"), _=tokio::time::sleep(Duration::from_millis(5))=>{} }
+                tokio::select! { _=stop.cancelled()=>anyhow::bail!("拖放已結束"), _=tokio::time::sleep(Duration::from_millis(5))=>{} }
             }
             ensure!(
                 channel.ready_state() == RTCDataChannelState::Open,
-                "拖放数据通道已关闭"
+                "拖放資料通道已關閉"
             );
             if bulk {
                 channel.send(&bytes::Bytes::from(data)).await?;
@@ -299,7 +299,7 @@ async fn write(
         // Already admitted messages remain whole and are not replayed.
         let result = tokio::select! { biased; _=stop.cancelled()=>break, result=sending=>result };
         if !matches!(result, Ok(Ok(()))) {
-            fail(&state, &endpoint, "拖放发送失败，未自动重试".into());
+            fail(&state, &endpoint, "拖放傳送失敗，未自動再試一次".into());
             break;
         }
     }

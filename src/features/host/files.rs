@@ -85,7 +85,7 @@ impl Receiver {
         };
         if let Some((tx, generation)) = delivery {
             tx.try_send((generation, bytes.to_vec()))
-                .map_err(|_| anyhow::anyhow!("文件接收队列已满或关闭"))?;
+                .map_err(|_| anyhow::anyhow!("檔案接收佇列已滿或關閉"))?;
             if decoded.is_some_and(|v| v.is_directory()) {
                 tracing::debug!(
                     channel = "CONTROL_DATA_CHANNEL",
@@ -122,7 +122,7 @@ impl Receiver {
         if let Some((tx, generation)) = delivery {
             tx.send((generation, bytes.to_vec()))
                 .await
-                .map_err(|_| anyhow::anyhow!("文件接收队列已关闭"))?;
+                .map_err(|_| anyhow::anyhow!("檔案接收佇列已關閉"))?;
         }
         Ok(true)
     }
@@ -255,7 +255,7 @@ async fn send(
     }
     let channel = {
         let s = lock(&receiver.0);
-        ensure!(s.generation == generation, "文件通道已替换");
+        ensure!(s.generation == generation, "檔案通道已替換");
         s.channels
             .get(if packet.file {
                 "FILE_DATA_CHANNEL"
@@ -263,7 +263,7 @@ async fn send(
                 "TEXT_DATA_CHANNEL"
             })
             .and_then(Weak::upgrade)
-            .ok_or_else(|| anyhow::anyhow!("文件通道已关闭"))?
+            .ok_or_else(|| anyhow::anyhow!("檔案通道已關閉"))?
     };
     let deadline = tokio::time::Instant::now() + Duration::from_secs(30);
     while channel.buffered_amount().await + packet.data.len() > 2 * 1024 * 1024 {
@@ -275,13 +275,13 @@ async fn send(
         }
         ensure!(
             !cancel.is_cancelled() && tokio::time::Instant::now() < deadline,
-            "文件发送队列已取消或超时"
+            "檔案傳送佇列已取消或逾時"
         );
         tokio::time::sleep(Duration::from_millis(5)).await;
     }
     ensure!(
         !cancel.is_cancelled() && channel.ready_state() == RTCDataChannelState::Open,
-        "文件通道未就绪"
+        "檔案通道尚未準備好"
     );
     if !lease.requested()
         || !connected.load(Ordering::Acquire)
@@ -289,7 +289,7 @@ async fn send(
     {
         return Ok(());
     }
-    ensure!(lock(&receiver.0).generation == generation, "文件通道已替换");
+    ensure!(lock(&receiver.0).generation == generation, "檔案通道已替換");
     let file_allowed = lease.file_access();
     let is_settings = settings.is_some();
     if let Some(settings) = settings {

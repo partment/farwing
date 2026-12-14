@@ -12,9 +12,9 @@ pub(crate) enum PowerAction {
 impl PowerAction {
     pub fn label(self) -> &'static str {
         match self {
-            Self::Wake => "开机",
-            Self::Shutdown => "关机",
-            Self::Reboot => "重启",
+            Self::Wake => "開機",
+            Self::Shutdown => "關機",
+            Self::Reboot => "重新啟動",
         }
     }
 
@@ -25,18 +25,18 @@ impl PowerAction {
     ) -> Result<()> {
         device.validated_device_id()?;
         if !matches!(device.platform, 1 | 4) || !device.controlled_support {
-            bail!("该设备不支持电脑电源操作");
+            bail!("該裝置不支援電腦電源操作");
         }
         if !device.controllable {
-            bail!("该设备未开放远程控制");
+            bail!("該裝置未開放遠端控制");
         }
         match self {
             Self::Wake => {
                 if device.status != "DISCONNECTED" {
-                    bail!("只有离线设备可以发送开机请求");
+                    bail!("只有離線裝置可以傳送開機請求");
                 }
                 if !device.support_wol {
-                    bail!("该设备未提供远程开机能力");
+                    bail!("該裝置未提供遠端開機能力");
                 }
             }
             Self::Shutdown | Self::Reboot => {
@@ -49,10 +49,10 @@ impl PowerAction {
                     .policy(device.platform, &device.version_name)
                     .supports(feature)
                 {
-                    bail!("官方当前能力配置不支持该设备的电源操作");
+                    bail!("官方目前能力設定不支援該裝置的電源操作");
                 }
                 if !device.is_connected() {
-                    bail!("只有在线设备可以关机或重启");
+                    bail!("只有上線裝置可以關機或重新啟動");
                 }
             }
         }
@@ -71,22 +71,22 @@ pub(crate) struct PowerReceipt {
 impl PowerReceipt {
     pub fn summary(&self, action: PowerAction) -> String {
         if action != PowerAction::Wake {
-            return "请求已受理，等待设备状态变化".into();
+            return "請求已接受，等待裝置狀態變化".into();
         }
         let mut routes = Vec::new();
         if self.current_device_in_same_network == Some(true) {
-            routes.push("当前设备同网".to_owned());
+            routes.push("目前裝置同網".to_owned());
         }
         if let Some(count) = self.assist_count {
-            routes.push(format!("{count} 台协助设备"));
+            routes.push(format!("{count} 台協助裝置"));
         }
         if self.router_wol == Some(true) {
-            routes.push("路由器唤醒".to_owned());
+            routes.push("路由器喚醒".to_owned());
         }
         if routes.is_empty() {
-            "开机请求已受理，等待上线".into()
+            "開機請求已接受，等待上線".into()
         } else {
-            format!("开机请求已受理，等待上线 · {}", routes.join(" · "))
+            format!("開機請求已接受，等待上線 · {}", routes.join(" · "))
         }
     }
 }

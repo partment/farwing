@@ -102,14 +102,14 @@ impl DeviceCenterApp {
             }
         };
         if !self.phone.agreed {
-            self.phone.status = "请先同意用户协议和隐私政策".into();
+            self.phone.status = "請先同意使用者條款和隱私權政策".into();
             return;
         }
         self.phone.cancel();
         self.phone.sending = true;
         self.sync_login_running();
         self.phone.resend_at = Some(Instant::now() + sms::RESEND_INTERVAL);
-        self.phone.status = "正在发送验证码…".into();
+        self.phone.status = "正在傳送驗證碼…".into();
         if self
             .worker
             .commands
@@ -124,7 +124,7 @@ impl DeviceCenterApp {
             self.phone.sending = false;
             self.sync_login_running();
             self.phone.resend_at = None;
-            self.phone.status = "登录服务不可用".into();
+            self.phone.status = "登入服務不可用".into();
         }
     }
 
@@ -146,7 +146,7 @@ impl DeviceCenterApp {
         self.phone.submitting = true;
         self.sync_login_running();
         self.phone.error = None;
-        self.phone.status = "正在登录…".into();
+        self.phone.status = "正在登入…".into();
         if self
             .worker
             .commands
@@ -161,7 +161,7 @@ impl DeviceCenterApp {
         {
             self.phone.submitting = false;
             self.sync_login_running();
-            self.phone.status = "登录服务不可用".into();
+            self.phone.status = "登入服務不可用".into();
         }
     }
 }

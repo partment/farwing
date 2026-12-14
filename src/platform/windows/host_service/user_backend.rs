@@ -134,7 +134,7 @@ fn authorize(pipe: &Pipe, _session: u32) -> Result<u32> {
     let token = Handle(token);
     ensure!(
         vault::token_sid(token.0)? == "S-1-5-18",
-        "用户后台仅接受系统执行进程"
+        "使用者背景僅接受系統執行處理程序"
     );
     Ok(pid)
 }
@@ -147,7 +147,7 @@ impl Server {
     pub fn start() -> Result<Self> {
         ensure!(
             vault::sid(std::process::id())? != "S-1-5-18",
-            "用户后台不能使用SYSTEM身份"
+            "使用者背景不能使用SYSTEM身分"
         );
         let session = process::session(std::process::id())?;
         let listener = Pipe::listener(&name(session), true, 16, true)?;
@@ -218,7 +218,7 @@ impl Server {
                                         } => {
                                             ensure!(
                                                 pipe.peer_session(true)? == session,
-                                                "用户后台请求跨Windows会话"
+                                                "使用者背景請求跨Windows工作階段"
                                             );
                                             let resident = std::fs::read_to_string(
                                                 super::install::directory()?.join("resident.pid"),
@@ -227,20 +227,20 @@ impl Server {
                                             .parse::<u32>()?;
                                             ensure!(
                                                 parent == resident,
-                                                "用户工作不属于当前系统执行进程"
+                                                "使用者工作不屬於目前系統執行處理程序"
                                             );
                                             let suffix = channel
                                                 .strip_prefix(role.prefix())
-                                                .context("用户工作通道类型不符")?;
+                                                .context("使用者工作通道類型不符")?;
                                             ensure!(
                                                 uuid::Uuid::parse_str(suffix).is_ok(),
-                                                "用户工作通道标识无效"
+                                                "使用者工作通道識別碼無效"
                                             );
                                             ensure!(
                                                 session == process::active_session(),
-                                                "用户会话已切换"
+                                                "使用者工作階段已切換"
                                             );
-                                            ensure!(permitted(), "用户后台正在退出");
+                                            ensure!(permitted(), "使用者背景正在結束");
                                             let _job = Job::new();
                                             pipe.send(
                                                 &Reply::Ready {
@@ -315,26 +315,26 @@ impl Lease {
         let control = loop {
             ensure!(
                 allowed() && session == process::active_session(),
-                "用户工作已取消"
+                "使用者工作已取消"
             );
             if let Some(pipe) = Pipe::client(&name(session))? {
                 break pipe;
             }
             ensure!(
                 started.elapsed() < Duration::from_secs(5),
-                "普通用户后台尚未就绪"
+                "普通使用者背景尚未準備好"
             );
             std::thread::sleep(Duration::from_millis(20));
         };
         let pid = control.peer_pid(false)?;
         ensure!(
             control.peer_session(false)? == session,
-            "用户后台会话不匹配"
+            "使用者背景工作階段不相符"
         );
         process::verify_image(pid)?;
         ensure!(
             process_identity(pid)? == user_identity(session)?,
-            "用户后台Windows身份不匹配"
+            "使用者背景Windows身分不相符"
         );
         control.send(
             &Request::Open {
@@ -345,7 +345,7 @@ impl Lease {
         )?;
         ensure!(
             matches!(control.receive::<Reply>(&allowed)?, Reply::Ready { .. }),
-            "用户后台拒绝工作"
+            "使用者背景拒絕工作"
         );
         remember(pid)?;
         Ok(Self { control, pid })
@@ -360,7 +360,7 @@ impl Lease {
         {
             Reply::Finished(None) => Ok(()),
             Reply::Finished(Some(error)) => anyhow::bail!(error),
-            _ => anyhow::bail!("用户工作尚未清理"),
+            _ => anyhow::bail!("使用者工作尚未清理"),
         }
     }
 }
@@ -429,14 +429,14 @@ pub(crate) fn idle() -> Result<bool> {
     if alive {
         ensure!(
             seen.as_ref().is_some_and(|s| s.pid == pid),
-            "旧用户后台尚未结束"
+            "舊使用者背景尚未結束"
         );
     } else {
-        ensure!(pipe.peer_session(false)? == session, "用户后台会话不匹配");
+        ensure!(pipe.peer_session(false)? == session, "使用者背景工作階段不相符");
         process::verify_image(pid)?;
         ensure!(
             process_identity(pid)? == user_identity(session)?,
-            "用户后台Windows身份不匹配"
+            "使用者背景Windows身分不相符"
         );
         drop(seen);
         remember(pid)?;
@@ -447,7 +447,7 @@ pub(crate) fn idle() -> Result<bool> {
     drop(seen);
     match reply {
         Reply::Ready { active } => Ok(active == 0),
-        _ => anyhow::bail!("用户后台未确认空闲"),
+        _ => anyhow::bail!("使用者背景未確認閒置"),
     }
 }
 

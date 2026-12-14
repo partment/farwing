@@ -34,7 +34,7 @@ impl Encoder {
         format: Format,
         rate: Rate,
     ) -> Result<Self> {
-        ensure!(Self::accepts(format), "NVENC 的 CUDA 输入只支持 8 位格式");
+        ensure!(Self::accepts(format), "NVENC 的 CUDA 輸入只支援 8 位格式");
         let input = Buffer::new(context, size.0, size.1)?;
         let _current = context.enter()?;
         let session = Session::open(
@@ -78,7 +78,7 @@ impl Encoder {
         let (width, height) = image.size();
         ensure!(
             (width, height) == (self.input.width, self.input.height),
-            "采集画面尺寸与编码器不一致"
+            "擷取畫面尺寸與編碼器不一致"
         );
         match image {
             Image::Cpu { pixels, .. } => self.input.upload(pixels)?,

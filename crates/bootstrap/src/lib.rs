@@ -38,16 +38,16 @@ impl Manifest {
     pub fn validate(&self) -> Result<()> {
         ensure!(
             self.schema == 1 && self.architecture == "x86_64",
-            "分发包格式不支持"
+            "發行套件格式不支援"
         );
-        ensure!((1024..=MAX_IMAGE).contains(&self.bytes), "分发包长度无效");
+        ensure!((1024..=MAX_IMAGE).contains(&self.bytes), "發行套件長度無效");
         ensure!(
             !self.version.is_empty()
                 && self.version.len() <= 80
                 && !self.version.chars().any(char::is_control),
-            "分发包版本无效"
+            "發行套件版本無效"
         );
-        ensure!(valid_hash(&self.sha256), "分发包摘要无效");
+        ensure!(valid_hash(&self.sha256), "發行套件摘要無效");
         Ok(())
     }
 }
@@ -104,7 +104,7 @@ fn no_reparse(path: &Path) -> Result<()> {
     match std::fs::symlink_metadata(path) {
         Ok(m) => ensure!(
             m.file_attributes() & 0x400 == 0,
-            "运行目录不能是重解析点：{}",
+            "執行資料夾不能是重解析點：{}",
             path.display()
         ),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => (),
@@ -122,17 +122,17 @@ fn directory(path: &Path) -> Result<File> {
         .open(path)?;
     ensure!(
         f.metadata()?.is_dir() && f.metadata()?.file_attributes() & 0x400 == 0,
-        "运行目录无效"
+        "執行資料夾無效"
     );
     Ok(f)
 }
 fn read_json<T: serde::de::DeserializeOwned>(path: &Path) -> Result<T> {
     no_reparse(path)?;
     let mut f = OpenOptions::new().read(true).share_mode(1).open(path)?;
-    ensure!(f.metadata()?.len() <= 16384, "运行记录过大");
+    ensure!(f.metadata()?.len() <= 16384, "執行記錄過大");
     let mut bytes = Vec::new();
     Read::by_ref(&mut f).take(16385).read_to_end(&mut bytes)?;
-    ensure!(bytes.len() <= 16384, "运行记录过大");
+    ensure!(bytes.len() <= 16384, "執行記錄過大");
     Ok(serde_json::from_slice(&bytes)?)
 }
 fn write_json(path: &Path, value: &impl Serialize) -> Result<()> {
@@ -140,7 +140,7 @@ fn write_json(path: &Path, value: &impl Serialize) -> Result<()> {
     no_reparse(path)?;
     no_reparse(&temporary)?;
     let bytes = serde_json::to_vec(value)?;
-    ensure!(bytes.len() <= 16384, "运行记录过大");
+    ensure!(bytes.len() <= 16384, "執行記錄過大");
     if temporary.exists() {
         std::fs::remove_file(&temporary)?;
     }
@@ -187,7 +187,7 @@ pub fn verify(path: &Path, manifest: &Manifest) -> Result<Image> {
     // creation, so verifying bytes cannot race a renamed ancestor directory.
     let mut directories = Vec::new();
     for parent in path.ancestors().skip(1).take(3) {
-        ensure!(parent.is_dir(), "运行目录不存在");
+        ensure!(parent.is_dir(), "執行資料夾不存在");
         directories.push(directory(parent)?);
     }
     no_reparse(path)?;
@@ -196,7 +196,7 @@ pub fn verify(path: &Path, manifest: &Manifest) -> Result<Image> {
         f.metadata()?.is_file()
             && f.metadata()?.len() == manifest.bytes
             && hash(&f)? == manifest.sha256,
-        "运行文件校验失败"
+        "執行檔案驗證失敗"
     );
     Ok(Image {
         path: dunce::canonicalize(path)?,
@@ -225,15 +225,15 @@ impl Ready {
             std::env::remove_var(READY_ENV);
         }
         let Some(value) = value else { return Ok(None) };
-        let name = value.to_str().context("启动交接标识无效")?;
+        let name = value.to_str().context("啟動交接識別碼無效")?;
         let suffix = name
             .strip_prefix("Local\\OpenUUYC.Boot.")
-            .context("启动交接标识无效")?;
+            .context("啟動交接識別碼無效")?;
         ensure!(
             !suffix.is_empty()
                 && suffix.len() <= 100
                 && suffix.bytes().all(|c| c.is_ascii_hexdigit() || c == b'-'),
-            "启动交接标识无效"
+            "啟動交接識別碼無效"
         );
         let wide: Vec<_> = value.encode_wide().chain(Some(0)).collect();
         let handle = unsafe {

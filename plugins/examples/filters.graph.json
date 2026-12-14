@@ -1,13 +1,13 @@
 {
   "graph_format_version": 1,
   "graph_id": "6aef660d-c986-451d-8dc3-104b024d68ef",
-  "name": "画面滤镜示例",
+  "name": "畫面濾鏡範例",
   "nodes": [
     {
       "id": "b1737947-0348-4cd3-9020-9fb3944f421f",
       "type_id": "host.video_source.v1",
       "type_version": 1,
-      "name": "原始画面",
+      "name": "原始畫面",
       "position": [
         40,
         80
@@ -18,7 +18,7 @@
       "outputs": [
         {
           "id": "frames",
-          "name": "画面",
+          "name": "畫面",
           "data_type": "frame",
           "many": false,
           "optional": false
@@ -29,7 +29,7 @@
       "id": "4d141520-438c-489f-895f-a3e3e231f29b",
       "type_id": "openuuyc.effects.color",
       "type_version": 1,
-      "name": "色彩调整",
+      "name": "色彩調整",
       "position": [
         420,
         80
@@ -43,14 +43,14 @@
       "inputs": [
         {
           "id": "frames",
-          "name": "画面",
+          "name": "畫面",
           "data_type": "frame"
         }
       ],
       "outputs": [
         {
           "id": "frames",
-          "name": "画面",
+          "name": "畫面",
           "data_type": "frame"
         }
       ]
@@ -59,7 +59,7 @@
       "id": "a4d7a12e-be06-4f3a-9c45-0ff19b91336b",
       "type_id": "openuuyc.effects.sharpen",
       "type_version": 1,
-      "name": "锐化",
+      "name": "銳化",
       "position": [
         800,
         80
@@ -71,14 +71,14 @@
       "inputs": [
         {
           "id": "frames",
-          "name": "画面",
+          "name": "畫面",
           "data_type": "frame"
         }
       ],
       "outputs": [
         {
           "id": "frames",
-          "name": "画面",
+          "name": "畫面",
           "data_type": "frame"
         }
       ]
@@ -87,7 +87,7 @@
       "id": "39a45486-64a3-4461-8210-b94308a2bd6c",
       "type_id": "host.video_output.v1",
       "type_version": 1,
-      "name": "视频输出",
+      "name": "視訊輸出",
       "position": [
         1180,
         80
@@ -97,7 +97,7 @@
       "inputs": [
         {
           "id": "video",
-          "name": "画面",
+          "name": "畫面",
           "data_type": "frame",
           "many": false,
           "optional": false

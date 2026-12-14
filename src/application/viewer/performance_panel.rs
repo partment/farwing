@@ -108,7 +108,7 @@ pub(super) fn show(
     panel.sample(monitor.history_identity(), s);
     ctx.request_repaint_after(Duration::from_millis(250));
     let width = theme::PERFORMANCE_WIDTH.min((ctx.content_rect().width() - 56.0).max(340.0));
-    egui::Window::new("性能监控")
+    egui::Window::new("效能監控")
         .id(egui::Id::new((id, "monitor")))
         .anchor(egui::Align2::RIGHT_BOTTOM, [-12.0, -12.0])
         .default_width(width)
@@ -121,7 +121,7 @@ pub(super) fn show(
             ui.set_width(width);
             ui.spacing_mut().item_spacing = egui::vec2(8.0, 4.0);
             ui.horizontal(|ui| {
-                ui.label(RichText::new("性能监控").size(theme::COMPACT_TEXT).strong());
+                ui.label(RichText::new("效能監控").size(theme::COMPACT_TEXT).strong());
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     ui.label(
                         RichText::new(format_uptime(s.uptime))
@@ -152,11 +152,11 @@ pub(super) fn show(
                     panel.trace(
                         ui,
                         0,
-                        "画面更新",
+                        "畫面更新",
                         "FPS",
                         30.0,
                         1,
-                        "仅统计实际呈现的新画面；静态桌面时可以低于设定帧率。",
+                        "僅統計實際呈現的新畫面。靜態桌面時可以低於設定影格率。",
                         Some(s.actual_fps),
                         super::hud::frame_rate_color(s),
                         now,
@@ -164,11 +164,11 @@ pub(super) fn show(
                     panel.trace(
                         ui,
                         1,
-                        "网络往返",
+                        "網路往返",
                         "ms",
                         5.0,
                         2,
-                        "优先媒体 RTCP RTT，缺少时使用当前 ICE 链路 RTT；不是单向网络延迟。",
+                        "優先媒體 RTCP RTT，缺少時使用目前 ICE 連線 RTT。不是單向網路延遲。",
                         s.health.value(Metric::Rtt),
                         health_color(s.health.level(Metric::Rtt)),
                         now,
@@ -176,11 +176,11 @@ pub(super) fn show(
                     panel.trace(
                         ui,
                         2,
-                        "接收码率",
+                        "接收位元率",
                         "Mbps",
                         1.0,
                         2,
-                        "实际收到的视频 RTP 码率，不是配置的码率上限。",
+                        "實際收到的視訊 RTP 位元率，不是設定的位元率上限。",
                         Some(s.bitrate_mbps),
                         theme::TEXT,
                         now,
@@ -192,20 +192,20 @@ pub(super) fn show(
                         health_metric(&mut columns[1], s, Metric::Loss);
                         controls::metric_pair(
                             &mut columns[1],
-                            "近期呈现丢帧",
+                            "近期呈現掉格",
                             s.health
                                 .recent_drop_percent
                                 .map_or_else(|| "—".into(), |v| format!("{v:.2}%")),
                         );
                     });
                     ui.add_space(theme::MENU_GROUP_GAP);
-                    egui::CollapsingHeader::new("网络与恢复")
+                    egui::CollapsingHeader::new("網路與恢復")
                         .id_salt((id, "network"))
                         .show(ui, |ui| network(ui, s));
-                    egui::CollapsingHeader::new("解码与呈现")
+                    egui::CollapsingHeader::new("解碼與呈現")
                         .id_salt((id, "playback"))
                         .show(ui, |ui| playback(ui, s));
-                    egui::CollapsingHeader::new("媒体与切换")
+                    egui::CollapsingHeader::new("媒體與切換")
                         .id_salt((id, "media"))
                         .show(ui, |ui| media(ui, s));
                 });
@@ -229,7 +229,7 @@ fn health_metric(ui: &mut Ui, s: &PerformanceSnapshot, metric: Metric) {
     });
     if metric == Metric::Loss {
         row.response.on_hover_text(
-            "恢复前的接收丢包率，补回的数据仍计入；乱序到达的原始包会修正统计。暂无有效样本时显示 —。",
+            "恢復前的接收封包遺失率，補回的資料仍計入。亂序到達的原始包會修正統計。目前沒有有效樣本時顯示 —。",
         );
     }
 }
@@ -240,13 +240,13 @@ fn heading(ui: &mut Ui, title: &str) {
 fn network(ui: &mut Ui, s: &PerformanceSnapshot) {
     controls::metric_pair(
         ui,
-        "自动切路",
+        "自動切換連線方式",
         format!(
-            "{} · 尝试 {} / 成功 {}",
+            "{} · 嘗試 {} / 成功 {}",
             match s.network_switch_phase {
-                1 => "UDP 中转",
-                2 => "TLS 中转",
-                _ => "直连",
+                1 => "UDP 轉送",
+                2 => "TLS 轉送",
+                _ => "直連",
             },
             s.network_switch_attempts,
             s.network_switch_successes
@@ -254,21 +254,21 @@ fn network(ui: &mut Ui, s: &PerformanceSnapshot) {
     );
     controls::metric_pair(
         ui,
-        "入口队列",
+        "入口佇列",
         format!(
             "{} 包 · 峰值 {}",
             s.ingress_queue_packets, s.ingress_queue_peak_packets
         ),
     );
-    controls::metric_pair(ui, "待恢复 NACK", format!("{} 包", s.outstanding_nacks));
+    controls::metric_pair(ui, "待恢復 NACK", format!("{} 包", s.outstanding_nacks));
     controls::metric_pair(
         ui,
-        "放弃修复累计",
+        "放棄修復累計",
         format!("{} 包", s.abandoned_repair_packets),
     );
     controls::metric_pair(
         ui,
-        "RTX 累计",
+        "RTX 累計",
         format!(
             "回灌 {} / 收到 {} 包",
             s.rtx_packets_accepted, s.rtx_packets_received
@@ -276,25 +276,25 @@ fn network(ui: &mut Ui, s: &PerformanceSnapshot) {
     );
     controls::metric_pair(
         ui,
-        "FEC 累计",
+        "FEC 累計",
         format!(
-            "恢复 {} / 修复包 {}",
+            "恢復 {} / 修復包 {}",
             s.fec_packets_recovered, s.fec_packets_received
         ),
     );
     controls::metric_pair(
         ui,
-        "接收总量",
+        "接收總量",
         format!("{:.1} MiB", s.total_received_rtp_bytes as f64 / 1_048_576.0),
     );
     controls::metric_pair(
         ui,
-        "接收调度",
+        "接收排程",
         if s.low_latency_playout {
-            "UU 低延迟 · 直接呈现".into()
+            "UU 低延遲 · 直接呈現".into()
         } else {
             format!(
-                "目标 {:.1} / 抖动估计 {:.1} ms",
+                "目標 {:.1} / 延遲變動估計 {:.1} ms",
                 s.target_playout_delay_ms, s.jitter_playout_delay_ms
             )
         },
@@ -303,7 +303,7 @@ fn network(ui: &mut Ui, s: &PerformanceSnapshot) {
 fn playback(ui: &mut Ui, s: &PerformanceSnapshot) {
     controls::metric_pair(
         ui,
-        "接收 / 解码 / 呈现",
+        "接收 / 解碼 / 呈現",
         format!(
             "{:.1} / {:.1} / {:.1} FPS",
             s.receive_fps, s.decode_fps, s.render_fps
@@ -311,31 +311,31 @@ fn playback(ui: &mut Ui, s: &PerformanceSnapshot) {
     );
     health_metric(ui, s, Metric::FrameDelay);
     health_metric(ui, s, Metric::PresentationStall);
-    heading(ui, "最近一帧 · 首包接收到呈现提交 · ms");
+    heading(ui, "最近一影格 · 首包接收到呈現提交 · ms");
     for (label, value) in [
-        ("组帧 / 恢复", s.assembly_delay_ms),
-        ("输入排队", s.input_queue_delay_ms),
-        ("解码", s.decode_pipeline_delay_ms),
-        ("纹理交接", s.surface_transfer_delay_ms),
-        ("呈现等待", s.present_wait_delay_ms),
-        ("渲染排队", s.render_queue_delay_ms),
+        ("組影格 / 恢復", s.assembly_delay_ms),
+        ("輸入排隊", s.input_queue_delay_ms),
+        ("解碼", s.decode_pipeline_delay_ms),
+        ("紋理交接", s.surface_transfer_delay_ms),
+        ("呈現等待", s.present_wait_delay_ms),
+        ("繪製排隊", s.render_queue_delay_ms),
     ] {
         controls::metric_pair(ui, label, format!("{value:.2}"));
     }
     controls::metric_pair(
         ui,
-        "近 300 帧",
+        "近 300 影格",
         format!(
             "均值 {:.2} / P95 {:.2} / 最大 {:.2}",
             s.local_frame_delay_average_ms, s.local_frame_delay_p95_ms, s.local_frame_delay_max_ms
         ),
     );
-    heading(ui, "帧间隔 · 均值 / P95 / 最大 · ms");
+    heading(ui, "影格間隔 · 均值 / P95 / 最大 · ms");
     for (label, c) in [
-        ("源时间戳", s.source_cadence),
-        ("组帧到达", s.receive_cadence),
-        ("解码输出", s.decode_cadence),
-        ("呈现提交", s.render_cadence),
+        ("來源時間戳記", s.source_cadence),
+        ("組影格到達", s.receive_cadence),
+        ("解碼輸出", s.decode_cadence),
+        ("呈現提交", s.render_cadence),
     ] {
         controls::metric_pair(
             ui,
@@ -343,56 +343,56 @@ fn playback(ui: &mut Ui, s: &PerformanceSnapshot) {
             format!("{:.2} / {:.2} / {:.2}", c.average_ms, c.p95_ms, c.max_ms),
         );
     }
-    heading(ui, "队列 · 当前 / 峰值");
+    heading(ui, "佇列 · 目前 / 峰值");
     for (label, current, peak) in [
         (
-            "组帧缓冲",
+            "組影格緩衝",
             s.frame_buffer_frames,
             s.frame_buffer_peak_frames,
         ),
         (
-            "解码队列",
+            "解碼佇列",
             s.decoder_queue_frames,
             s.decoder_queue_peak_frames,
         ),
         (
-            "呈现队列",
+            "呈現佇列",
             s.presentation_queue_frames,
             s.presentation_queue_peak_frames,
         ),
     ] {
-        controls::metric_pair(ui, label, format!("{current} / {peak} 帧"));
+        controls::metric_pair(ui, label, format!("{current} / {peak} 影格"));
     }
     controls::metric_pair(
         ui,
-        "累计丢弃",
+        "累計捨棄",
         format!(
-            "解码前 {} / 呈现 {} 帧",
+            "解碼前 {} / 呈現 {} 影格",
             s.predecode_dropped_frames, s.dropped_present_frames
         ),
     );
     controls::metric_pair(
         ui,
-        "累计呈现丢帧",
+        "累計呈現掉格",
         format!("{:.2}%", s.presentation_drop_percent),
     );
     controls::metric_pair(
         ui,
-        "长间隔累计",
+        "長間隔累計",
         format!(
             "100–179 ms: {} · ≥180 ms: {} · ≥500 ms: {}",
             s.small_jank_count, s.jank_count, s.big_jank_count
         ),
     );
     if let Some(p) = &s.pipeline_stats {
-        heading(ui, "采集至解码 · P50 / P90 · ms");
+        heading(ui, "擷取至解碼 · P50 / P90 · ms");
         for (label, phase) in [
-            ("远端采集", p.capture),
-            ("远端编码", p.encode),
-            ("远端节奏控制", p.pacer),
-            ("传输", p.transport),
-            ("组帧", p.assembly),
-            ("解码", p.decode),
+            ("遠端擷取", p.capture),
+            ("遠端編碼", p.encode),
+            ("遠端節奏控制", p.pacer),
+            ("傳輸", p.transport),
+            ("組影格", p.assembly),
+            ("解碼", p.decode),
         ] {
             controls::metric_pair(
                 ui,
@@ -405,7 +405,7 @@ fn playback(ui: &mut Ui, s: &PerformanceSnapshot) {
         }
         controls::metric_pair(
             ui,
-            "发送 / 接收帧率",
+            "傳送 / 接收影格率",
             format!(
                 "{} / {:.1} FPS",
                 p.source_fps
@@ -416,14 +416,14 @@ fn playback(ui: &mut Ui, s: &PerformanceSnapshot) {
         if let Some(v) = p.sending {
             controls::metric_pair(
                 ui,
-                "发送总计",
+                "傳送總計",
                 format!("均值 {:.2} / 最大 {:.2} ms", v.average_ms, v.max_ms),
             );
         }
         if let Some(v) = p.e2e {
             controls::metric_pair(
                 ui,
-                "采集→解码完成",
+                "擷取→解碼完成",
                 format!(
                     "均值 {:.2} / P50 {:.2} / P90 {:.2} / P99 {:.2} / 最大 {:.2} ms",
                     v.average_ms, v.p50_ms, v.p90_ms, v.p99_ms, v.max_ms
@@ -433,43 +433,43 @@ fn playback(ui: &mut Ui, s: &PerformanceSnapshot) {
     }
 }
 fn media(ui: &mut Ui, s: &PerformanceSnapshot) {
-    heading(ui, "当前画面");
+    heading(ui, "目前畫面");
     for (label, value) in [
-        ("画质", &s.quality),
-        ("编码", &s.video_codec),
-        ("码流格式", &s.video_format),
-        ("本地解码器", &s.decoder),
-        ("远端采集", &s.remote_capture),
-        ("远端编码器", &s.remote_encoder),
+        ("畫質", &s.quality),
+        ("編碼", &s.video_codec),
+        ("位元流格式", &s.video_format),
+        ("本機解碼器", &s.decoder),
+        ("遠端擷取", &s.remote_capture),
+        ("遠端編碼器", &s.remote_encoder),
     ] {
         controls::metric_pair(ui, label, if value.is_empty() { "—" } else { value });
     }
-    controls::metric_pair(ui, "解码尺寸", format_resolution(s.decoded_resolution));
+    controls::metric_pair(ui, "解碼尺寸", format_resolution(s.decoded_resolution));
     controls::metric_pair(
         ui,
-        "累计帧数",
+        "累計影格數",
         format!(
-            "接收 {} / 解码 {} / 呈现 {}",
+            "接收 {} / 解碼 {} / 呈現 {}",
             s.total_received_frames, s.total_decoded_frames, s.total_rendered_frames
         ),
     );
-    controls::metric_pair(ui, "累计关键帧", s.total_key_frames_decoded.to_string());
+    controls::metric_pair(ui, "累計關鍵影格", s.total_key_frames_decoded.to_string());
     controls::metric_pair(
         ui,
-        "累计画面更新",
+        "累計畫面更新",
         s.total_actual_rendered_frames.to_string(),
     );
-    heading(ui, "最近串流切换");
+    heading(ui, "最近串流切換");
     if let Some(v) = &s.stream_switch {
         controls::metric_pair(
             ui,
-            "状态",
+            "狀態",
             format!("{} · #{}, {:.0} ms", v.stage, v.sequence, v.age_ms),
         );
-        controls::metric_pair(ui, "目标", &v.target);
+        controls::metric_pair(ui, "目標", &v.target);
         controls::metric_pair(
             ui,
-            "分辨率",
+            "解析度",
             format!(
                 "{} → {}",
                 format_resolution(v.from_resolution),
@@ -477,24 +477,24 @@ fn media(ui: &mut Ui, s: &PerformanceSnapshot) {
             ),
         );
         for (label, value) in [
-            ("请求→回执", v.request_to_ack_ms),
-            ("请求→持续画面", v.request_to_continuity_ms),
-            ("请求→关键帧", v.request_to_media_ms),
-            ("请求→呈现", v.request_to_present_ms),
-            ("接收间隔", v.receive_gap_ms),
-            ("解码间隔", v.decode_gap_ms),
-            ("呈现间隔", v.presentation_gap_ms),
+            ("請求→確認回覆", v.request_to_ack_ms),
+            ("請求→持續畫面", v.request_to_continuity_ms),
+            ("請求→關鍵影格", v.request_to_media_ms),
+            ("請求→呈現", v.request_to_present_ms),
+            ("接收間隔", v.receive_gap_ms),
+            ("解碼間隔", v.decode_gap_ms),
+            ("呈現間隔", v.presentation_gap_ms),
         ] {
             controls::metric_pair(ui, label, ms(value));
         }
         crate::ui::controls::observe_notice(
             ui.ctx(),
             "performance-switch-error",
-            "画面切换异常",
+            "畫面切換異常",
             crate::ui::controls::DialogIcon::Error,
             v.error.as_deref(),
         );
     } else {
-        controls::metric_pair(ui, "切换记录", "暂无");
+        controls::metric_pair(ui, "切換記錄", "目前沒有");
     }
 }

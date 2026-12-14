@@ -60,13 +60,13 @@ impl Submission {
                         .upgrade()
                         .is_some_and(|s| s.valid(self.epoch) && s.file_allowed()) =>
             {
-                Failed("连接或文件权限已结束".into())
+                Failed("連線或檔案權限已結束".into())
             }
             HandedOff => HandedOff,
             Failed(e) => Failed(e.clone()),
             _ if !self.valid() => {
                 self.release();
-                Failed("文件拖放已结束或等待超时".into())
+                Failed("檔案拖放已結束或等待逾時".into())
             }
             Preparing => Preparing,
             Waiting => Waiting,
@@ -129,7 +129,7 @@ impl Clipboard {
             && self.0.explicit_drop.load(Ordering::Acquire) == 0
     }
     pub(crate) fn drop_files(&self, paths: Vec<PathBuf>, point: Point) -> Result<Arc<Submission>> {
-        ensure!(point.valid(), "拖放落点无效");
+        ensure!(point.valid(), "拖放落點無效");
         self.submit_files(
             paths,
             ClipboardFormatListRequestKind::OleDrop(DragDropOleDrop {
@@ -142,7 +142,7 @@ impl Clipboard {
     pub(crate) fn send_files(&self, paths: Vec<PathBuf>) -> Result<Arc<Submission>> {
         ensure!(
             self.0.host_role.load(Ordering::Acquire),
-            "只有被控端可发送到主控接收目录"
+            "只有被控端可傳送到主控接收資料夾"
         );
         self.submit_files(
             paths,
@@ -158,7 +158,7 @@ impl Clipboard {
     ) -> Result<Arc<Submission>> {
         ensure!(
             self.drop_available(),
-            "需要开启文件剪贴板与远端控制，且上次拖放已被接收"
+            "需要開啟檔案剪貼簿與遠端控制，且上次拖放已被接收"
         );
         let id = (uuid::Uuid::new_v4().as_u128() as u64).max(1);
         ensure!(
@@ -235,7 +235,7 @@ pub(super) fn receive(
             .fetch_update(Ordering::AcqRel, Ordering::Acquire, |n| (n < 4)
                 .then_some(n + 1))
             .is_ok(),
-        "正在接收的拖放过多"
+        "正在接收的拖放過多"
     );
     struct Active(Arc<Inner>);
     impl Drop for Active {
@@ -251,7 +251,7 @@ pub(super) fn receive(
     std::thread::Builder::new().name("official file drop".into()).spawn(move || {
         let _active=active;
         let result=(||->Result<()> {
-            ensure!(crate::features::host::clipboard::agent::desktop_available(),"用户桌面不可用");
+            ensure!(crate::features::host::clipboard::agent::desktop_available(),"使用者桌面不可用");
             offer.prepare()?;
             match action {
                 ClipboardFormatListRequestKind::AutoSave(action)=>{
@@ -280,9 +280,9 @@ pub(super) fn receive(
                 }
                 ClipboardFormatListRequestKind::OleDrop(action)=>{
                     let point=Point{screen:action.screen_id,x:action.target_x,y:action.target_y};
-                    ensure!(point.valid(),"拖放落点无效");
+                    ensure!(point.valid(),"拖放落點無效");
                     let screens=crate::platform::capture::screens()?;
-                    let screen=screens.iter().find(|s|s.id==point.screen && s.width>0 && s.height>0).ok_or_else(||anyhow!("拖放显示器已断开"))?;
+                    let screen=screens.iter().find(|s|s.id==point.screen && s.width>0 && s.height>0).ok_or_else(||anyhow!("拖放顯示器已中斷連線"))?;
                     let position=crate::platform::drag_drop::Position {
                         x:i32::try_from(i64::from(screen.left)+(point.x*f64::from(screen.width)).round().clamp(0.,f64::from(screen.width-1)) as i64)?,
                         y:i32::try_from(i64::from(screen.top)+(point.y*f64::from(screen.height)).round().clamp(0.,f64::from(screen.height-1)) as i64)?,
@@ -299,21 +299,21 @@ pub(super) fn receive(
                         }))?;
                     let deadline=Instant::now()+Duration::from_secs(10);let mut committed=false;
                     loop {
-                        ensure!(offer.valid() && Instant::now()<deadline,"拖放已取消或目标未响应");
+                        ensure!(offer.valid() && Instant::now()<deadline,"拖放已取消或目標未回應");
                         match rx.recv_timeout(Duration::from_millis(50)) {
                             Ok(crate::platform::drag_drop::Event::Feedback(effect)) if !committed=>{
-                                ensure!(effect & 1 != 0,"落点不能接收文件");
+                                ensure!(effect & 1 != 0,"落點不能接收檔案");
                                 offer.dragging(false);drag.commit(position)?;committed=true;
                             }
                             Ok(crate::platform::drag_drop::Event::Finished{accepted,error,..})=>{
-                                ensure!(accepted,"{}",error.unwrap_or_else(||"目标未接收文件".into()));break;
+                                ensure!(accepted,"{}",error.unwrap_or_else(||"目標未接收檔案".into()));break;
                             }
                             Ok(_)|Err(std::sync::mpsc::RecvTimeoutError::Timeout)=>{},
-                            Err(_)=>anyhow::bail!("拖放执行已结束"),
+                            Err(_)=>anyhow::bail!("拖放執行已結束"),
                         }
                     }
                     loop {
-                        ensure!(offer.valid(),"文件接收已取消");
+                        ensure!(offer.valid(),"檔案接收已取消");
                         if let Some(result)=offer.status().completed {result.map_err(anyhow::Error::msg)?;break;}
                         std::thread::sleep(Duration::from_millis(25));
                     }

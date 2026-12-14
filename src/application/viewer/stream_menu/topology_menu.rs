@@ -99,16 +99,16 @@ pub(super) fn entries(
     };
     let ready = snapshot.ready && (!snapshot.topology.pending || snapshot.topology.dismissed);
     let action = if screen.display.screen_type == 2 {
-        Some(("退出超级屏", Action::Exit, snapshot.topology_support.exit))
+        Some(("結束超級螢幕", Action::Exit, snapshot.topology_support.exit))
     } else if screen.display.screen_type == 1 {
         Some((
-            "删除虚拟屏",
+            "刪除虛擬螢幕",
             Action::Remove { screen_id: id },
             snapshot.dpi_settings_supported && snapshot.screens.len() > 1,
         ))
     } else if snapshot.topology_support.enter {
         let (width, height, dpi) = local_parameters(ui.ctx(), handle, local);
-        Some(("切换超级屏", Action::Enter { width, height, dpi }, true))
+        Some(("切換超級螢幕", Action::Enter { width, height, dpi }, true))
     } else {
         None
     };
@@ -144,16 +144,16 @@ pub(super) fn show(
         ui.set_width(340.0);
         close = crate::ui::controls::dialog_header(ui,pending.action.label(),crate::ui::controls::DialogIcon::Warning,true);
         let description = match pending.action {
-            Action::Create { .. } => "将在远端添加一个UU虚拟显示器，并打开新增屏幕。".to_owned(),
-            Action::Remove { .. } => format!("删除远端的“{}”？该屏幕上的窗口可能移到其他显示器。", pending.target.label(&snapshot.screens)),
-            Action::Exit => "退出超级屏并恢复远端显示布局，画面会短暂中断。".into(),
-            Action::Resolution { .. } => "此屏幕不支持所选分辨率。继续将切换为超级屏，影响远端全部显示器及本次多窗口观看。".into(),
-            Action::FrameRate { .. } => "远端屏幕刷新率低于所选帧率。继续将切换为超级屏，影响远端全部显示器及本次多窗口观看。".into(),
-            Action::Enter { .. } => "切换为超级屏将暂时停用远端其他显示目标，并调整本次多窗口观看。退出后由远端恢复显示布局。".into(),
+            Action::Create { .. } => "將在遠端新增一個UU虛擬顯示器，並開啟新增螢幕。".to_owned(),
+            Action::Remove { .. } => format!("刪除遠端的「{}」？該螢幕上的視窗可能移到其他顯示器。", pending.target.label(&snapshot.screens)),
+            Action::Exit => "結束超級螢幕並恢復遠端顯示設定，畫面會短暫中斷。".into(),
+            Action::Resolution { .. } => "此螢幕不支援所選解析度。繼續將切換為超級螢幕，影響遠端全部顯示器及這次多視窗觀看。".into(),
+            Action::FrameRate { .. } => "遠端螢幕更新率低於所選影格率。繼續將切換為超級螢幕，影響遠端全部顯示器及這次多視窗觀看。".into(),
+            Action::Enter { .. } => "切換為超級螢幕將暫時停用遠端其他顯示目標，並調整這次多視窗觀看。結束後由遠端恢復顯示設定。".into(),
         };
         ui.label(description);
-        if !valid { ui.add_space(8.0); ui.label(RichText::new("显示状态或连接已变化，请重新选择操作").color(crate::ui::theme::MUTED)); }
-        let (apply,cancel) = crate::ui::controls::dialog_actions(ui,Some(crate::ui::controls::DialogAction::new("确认").enabled(valid)),Some("取消"));
+        if !valid { ui.add_space(8.0); ui.label(RichText::new("顯示狀態或連線已變化，請重新選擇操作").color(crate::ui::theme::MUTED)); }
+        let (apply,cancel) = crate::ui::controls::dialog_actions(ui,Some(crate::ui::controls::DialogAction::new("確認").enabled(valid)),Some("取消"));
         close |= cancel;
         {
             if apply {
@@ -195,14 +195,14 @@ pub(super) fn show_error(ctx: &egui::Context, handle: &StreamControlHandle) {
                 ui.set_width(340.0);
                 let close = crate::ui::controls::dialog_header(
                     ui,
-                    "显示器操作",
+                    "顯示器操作",
                     crate::ui::controls::DialogIcon::Error,
                     true,
                 );
                 ui.label(error);
                 let accept = crate::ui::controls::dialog_actions(
                     ui,
-                    Some(crate::ui::controls::DialogAction::new("确定")),
+                    Some(crate::ui::controls::DialogAction::new("確定")),
                     None,
                 )
                 .0;

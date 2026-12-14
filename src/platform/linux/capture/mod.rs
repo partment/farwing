@@ -203,10 +203,10 @@ pub(crate) fn screens() -> Result<Vec<Screen>> {
     // Monitors come from RandR, which XWayland also provides on Wayland.
     ensure!(
         std::env::var_os("DISPLAY").is_some(),
-        "没有 X11 显示（DISPLAY 未设置），无法枚举显示器"
+        "沒有 X11 顯示（DISPLAY 未設定），無法枚舉顯示器"
     );
     let monitors = super::display::topology::Topology::query(true)?.monitors();
-    ensure!(!monitors.is_empty(), "没有检测到显示器");
+    ensure!(!monitors.is_empty(), "沒有檢測到顯示器");
     monitors
         .into_iter()
         .map(|monitor| {
@@ -260,7 +260,7 @@ impl Kind {
             Self::NvFbc => "NvFBC",
             Self::X11 => "X11",
             Self::Wlr => "wlr-screencopy",
-            Self::Portal => "XDG 门户",
+            Self::Portal => "XDG 入口服務",
         }
     }
 }
@@ -275,10 +275,10 @@ fn candidates() -> Result<Vec<Kind>> {
                 "x11" => Ok(Kind::X11),
                 "wlr" => Ok(Kind::Wlr),
                 "portal" => Ok(Kind::Portal),
-                other => bail!("OPENUUYC_CAPTURE 中有未知的采集方式：{other}"),
+                other => bail!("OPENUUYC_CAPTURE 中有未知的擷取方式：{other}"),
             })
             .collect::<Result<Vec<_>>>()?;
-        ensure!(!kinds.is_empty(), "OPENUUYC_CAPTURE 为空");
+        ensure!(!kinds.is_empty(), "OPENUUYC_CAPTURE 為空");
         return Ok(kinds);
     }
     Ok(if wayland_session() {
@@ -360,7 +360,7 @@ impl Backend {
                 }
             }
         }
-        bail!("没有可用的屏幕采集方式（{}）", failures.join("；"))
+        bail!("沒有可用的螢幕擷取方式（{}）", failures.join("；"))
     }
     fn name(&self) -> &'static str {
         match self {
@@ -406,7 +406,7 @@ impl Desktop {
         // 桌面不提供抑制接口时不拦住采集：会话照常，只是屏幕可能按空闲策略熄灭。
         let power = super::power_request::Request::capture()
             .inspect_err(|error| {
-                tracing::warn!(error = %format!("{error:#}"), "熄灭屏幕的唤醒与息屏抑制不可用")
+                tracing::warn!(error = %format!("{error:#}"), "熄滅螢幕的喚醒與關閉螢幕抑制不可用")
             })
             .ok();
         let screen = refresh(selected)?;
@@ -1057,7 +1057,7 @@ mod tests {
                 .unwrap();
             assert!(
                 worst <= 1,
-                "{from:?} -> {to:?} 与参考实现相差 {worst} 个色阶"
+                "{from:?} -> {to:?} 與參考實現相差 {worst} 個色階"
             );
         }
     }

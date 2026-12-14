@@ -73,7 +73,7 @@ impl StreamControlHandle {
         let mut s = lock(&self.shared);
         ensure_ready(&s)?;
         if !s.annotation.owners.contains(&owner) {
-            bail!("批注窗口已关闭");
+            bail!("標註視窗已關閉");
         }
         self.set_board_locked(&mut s, screen, color)
     }
@@ -85,16 +85,16 @@ impl StreamControlHandle {
         color: Option<[u8; 3]>,
     ) -> Result<()> {
         if !s.annotation.enabled || s.annotation.toggling() || s.annotation.uncertain {
-            bail!("批注尚未就绪");
+            bail!("標註尚未準備好");
         }
         if s.annotation.busy() {
-            bail!("请等待当前批注操作完成");
+            bail!("請等待目前標註操作完成");
         }
         let display = s
             .screens
             .iter()
             .find(|v| v.id == screen && screen >= 0)
-            .ok_or_else(|| anyhow!("批注屏幕已变化"))?;
+            .ok_or_else(|| anyhow!("標註螢幕已變化"))?;
         let metrics = Metrics::from_display(display);
         let wanted = color.map(|rgb| u32::from_be_bytes([255, rgb[0], rgb[1], rgb[2]]));
         let old = s.annotation.boards.get(&screen);
@@ -132,7 +132,7 @@ impl StreamControlHandle {
             return Ok(());
         };
         if requests.len() > MAX_PENDING {
-            bail!("白板标识请求超出范围");
+            bail!("白板識別碼請求超出範圍");
         }
         s.annotation.board_edit = Some(BoardEdit {
             screen,

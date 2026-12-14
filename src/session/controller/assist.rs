@@ -17,21 +17,21 @@ impl AssistConnection {
             report_progress(
                 reporter,
                 3,
-                "恢复远程协助会话",
-                "正在更新已授权房间的连接凭据",
+                "恢復遠端協助工作階段",
+                "正在更新已授權房間的連線認證資料",
             );
             let mut reply = cancellable(cancel, client.assist_refetch(&previous.token)).await?;
             if !reply.publisher_device_id.is_empty()
                 && !previous.publisher_device_id.is_empty()
                 && reply.publisher_device_id != previous.publisher_device_id
             {
-                bail!("恢复会话时目标设备发生变化，已停止连接");
+                bail!("恢復工作階段時目標裝置發生變化，已停止連線");
             }
             if !reply.share_id.is_empty()
                 && !previous.share_id.is_empty()
                 && reply.share_id != previous.share_id
             {
-                bail!("恢复会话时远程协助身份发生变化，已停止连接");
+                bail!("恢復工作階段時遠端協助身分發生變化，已停止連線");
             }
             if reply.publisher_device_id.is_empty() {
                 reply.publisher_device_id = previous.publisher_device_id.clone();
@@ -64,15 +64,15 @@ impl AssistConnection {
             .as_ref()
             .is_some_and(|id| id != &reply.publisher_device_id)
         {
-            bail!("该记录对应的设备身份发生变化，请刷新记录后重试");
+            bail!("該記錄對應的裝置身分發生變化，請重新整理記錄後再試一次");
         }
         if reply.device_name.trim().is_empty() {
-            reply.device_name = format!("远程协助 {}", self.request.connect_id);
+            reply.device_name = format!("遠端協助 {}", self.request.connect_id);
         }
         report_progress(
             reporter,
             3,
-            "远程协助已授权",
+            "遠端協助已授權",
             format!("{} · {}", reply.device_name, reply.publisher_version_name),
         );
         self.room = Some(reply.clone());
@@ -84,7 +84,7 @@ impl AssistConnection {
             return Ok(());
         }
         let code = std::mem::take(&mut self.request.connect_code);
-        let room = self.room.as_ref().context("没有已连接的远程协助会话")?;
+        let room = self.room.as_ref().context("沒有已連線的遠端協助工作階段")?;
         client
             .remember_assist_code(
                 self.request.connect_id.clone(),
@@ -103,7 +103,7 @@ pub(super) async fn resolve(
     reporter: Option<&ConnectionProgressReporter>,
 ) -> Result<ResolvedConnection> {
     request.validate()?;
-    report_progress(reporter, 1, "验证本地会话", "正在恢复账号与本机设备身份");
+    report_progress(reporter, 1, "驗證本機工作階段", "正在恢復帳號與本機裝置身分");
     client.account_info().await?;
     let controller_device_id = client.device_id();
     crate::account::api::validate_device_id(&controller_device_id)?;
@@ -111,7 +111,7 @@ pub(super) async fn resolve(
         Ok(display) => (display, None),
         Err(error) => (
             LocalDisplayInfo::FALLBACK,
-            Some(format!("本机显示器探测失败：{error}")),
+            Some(format!("本機顯示器探測失敗：{error}")),
         ),
     };
     let profile = options.resolve(display)?;
@@ -148,13 +148,13 @@ async fn authorize(
     reporter: Option<&ConnectionProgressReporter>,
     cancel: &CancellationToken,
 ) -> Result<JoinReply> {
-    report_progress(reporter, 2, "检查远程协助", "正在确认对端验证方式");
+    report_progress(reporter, 2, "檢查遠端協助", "正在確認遠端驗證方式");
     let mode = if let Some(mode) = &request.control_mode {
         mode.clone()
     } else {
         let mode = cancellable(cancel, client.assist_mode(&request.connect_id)).await?;
         if !mode.can_remote_control {
-            bail!("对端当前不允许远程协助");
+            bail!("遠端目前不允許遠端協助");
         }
         mode.control_mode
     };
@@ -164,16 +164,16 @@ async fn authorize(
             report_progress(
                 reporter,
                 3,
-                "等待对端确认",
-                "请在对端允许本次连接；关闭此窗口可取消",
+                "等待遠端確認",
+                "請在遠端允許這次連線。關閉此視窗可取消",
             );
             dispatched = true;
             cancellable(cancel, client.assist_confirm(&request.connect_id, "")).await?
         } else {
             if !request.has_code() {
-                bail!("请输入对端的设备验证码（1133）");
+                bail!("請輸入遠端的裝置驗證碼（1133）");
             }
-            report_progress(reporter, 3, "验证设备验证码", "正在请求远程协助会话");
+            report_progress(reporter, 3, "驗證裝置驗證碼", "正在請求遠端協助工作階段");
             dispatched = true;
             let response = cancellable(
                 cancel,
@@ -186,12 +186,12 @@ async fn authorize(
                     .as_ref()
                     .map(|r| r.control_id.as_str())
                     .filter(|id| !id.is_empty())
-                    .context("等待确认的响应缺少 control_id，已停止连接")?;
+                    .context("等待確認的回應缺少 control_id，已停止連線")?;
                 report_progress(
                     reporter,
                     3,
-                    "等待对端确认",
-                    "验证码已提交，等待对端允许本次连接",
+                    "等待遠端確認",
+                    "驗證碼已提交，等待遠端允許這次連線",
                 );
                 cancellable(
                     cancel,
@@ -203,8 +203,8 @@ async fn authorize(
             }
         };
         match response.code {
-            1131 => bail!("设备验证码不正确（1131）"),
-            1133 => bail!("对端要求重新输入设备验证码（1133）"),
+            1131 => bail!("裝置驗證碼不正確（1131）"),
+            1133 => bail!("遠端要求重新輸入裝置驗證碼（1133）"),
             _ => response.into_data(),
         }
     }

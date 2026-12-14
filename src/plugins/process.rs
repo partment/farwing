@@ -136,7 +136,7 @@ impl Runtime {
                     if !shared.enabled.load(Ordering::Acquire) || Instant::now() > *lock(&deadline)
                     {
                         if shared.enabled.load(Ordering::Acquire) {
-                            shared.fail("插件响应超时，已停用".into());
+                            shared.fail("外掛程式回應逾時，已停用".into());
                         }
                         timer_stop.store(true, Ordering::Release);
                         if let Some(child) = lock(&timer_child).as_mut() {
@@ -197,7 +197,7 @@ fn run(
     #[cfg(windows)]
     command.creation_flags(0x08000000);
     crate::diagnostics::logging::configure_child(&mut command);
-    let mut child = command.spawn().context("启动插件宿主")?;
+    let mut child = command.spawn().context("啟動外掛程式宿主")?;
     let job = match Job::attach(&child) {
         Ok(j) => j,
         Err(e) => {
@@ -220,7 +220,7 @@ fn run(
             "plugin initialization handshake failed"
         );
         shared.ready.store(true, Ordering::Release);
-        lock(&shared.display).status = "运行中".into();
+        lock(&shared.display).status = "執行中".into();
         shared.context.request_repaint();
         let mut last_view = None;
         let mut last_sample = Instant::now();
@@ -326,7 +326,7 @@ fn run(
                                 }
                             })
                     }),
-                "插件输入指令超限"
+                "外掛程式輸入指令超限"
             );
             if request.width > 0 {
                 tracing::trace!(target: "openuuyc::plugins", sequence, elapsed_ms = started.elapsed().as_secs_f64()*1000.0, "analysis frame completed");
@@ -376,7 +376,7 @@ fn run(
                         .map(|u| u.pixels.len())
                         .sum::<usize>()
                         <= 8 * 1024 * 1024,
-                "插件纹理更新积压"
+                "外掛程式紋理更新積壓"
             );
             display.reply = Some(Reply {
                 generation,
@@ -526,7 +526,7 @@ impl AnalysisSlot {
                 let _ = CloseHandle(handle);
             }
         }
-        anyhow::bail!("同时运行的分析分支已达到4个")
+        anyhow::bail!("同時執行的分析分支已達到4個")
     }
 }
 #[cfg(windows)]
@@ -566,7 +566,7 @@ impl AnalysisSlot {
                 Err(std::fs::TryLockError::Error(error)) => return Err(error.into()),
             }
         }
-        anyhow::bail!("同时运行的分析分支已达到4个")
+        anyhow::bail!("同時執行的分析分支已達到4個")
     }
 }
 #[cfg(not(windows))]

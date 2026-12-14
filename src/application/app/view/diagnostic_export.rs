@@ -20,7 +20,7 @@ impl DeviceCenterApp {
                     state.task = None;
                 }
                 Err(std::sync::mpsc::TryRecvError::Disconnected) => {
-                    state.error = Some("导出任务中断".into());
+                    state.error = Some("匯出工作中斷".into());
                     state.task = None;
                 }
                 Err(_) => {
@@ -34,9 +34,9 @@ impl DeviceCenterApp {
                     .add_enabled(
                         state.task.is_none(),
                         egui::Button::new(if state.task.is_some() {
-                            "正在导出…"
+                            "正在匯出…"
                         } else {
-                            "导出诊断包"
+                            "匯出診斷檔"
                         }),
                     )
                     .clicked();
@@ -47,15 +47,15 @@ impl DeviceCenterApp {
                 }
                 if let Some(result) = &state.result {
                     ui.label(format!(
-                        "已导出 · {} 个日志{}",
+                        "已匯出 · {} 個記錄{}",
                         result.logs,
                         if result.warnings > 0 {
-                            "（部分内容未包含）"
+                            "（部分內容未包含）"
                         } else {
                             ""
                         }
                     ));
-                    if ui.link("打开文件夹").clicked() {
+                    if ui.link("開啟資料夾").clicked() {
                         if let Err(e) = crate::diagnostics::bundle::open_folder(&result.path) {
                             state.error = Some(format!("{e:#}"));
                         }
@@ -86,7 +86,7 @@ impl DeviceCenterApp {
             state.result = None;
             match Task::start(input, ui.ctx().clone()) {
                 Ok(task) => state.task = Some(task),
-                Err(e) => state.error = Some(format!("无法导出：{e:#}")),
+                Err(e) => state.error = Some(format!("無法匯出：{e:#}")),
             }
         }
     }
@@ -100,7 +100,7 @@ impl DeviceCenterApp {
             }
         }
         for (label, value) in &self.diagnostics.rows {
-            if label == "设备名称" {
+            if label == "裝置名稱" {
                 private_values.push(value.clone());
             }
         }

@@ -27,9 +27,9 @@ pub(super) struct Store {
 }
 impl Store {
     pub fn new(scope: &str) -> Result<Self> {
-        ensure!(!scope.is_empty() && scope.len() <= 1024, "文件会话身份无效");
+        ensure!(!scope.is_empty() && scope.len() <= 1024, "檔案工作階段身分無效");
         let directory = crate::platform::paths::local_app_data()
-            .context("用户目录不可用")?
+            .context("使用者資料夾不可用")?
             .join("OpenUUYC/file-receive")
             .join(format!("{:x}", Sha256::digest(scope)));
         let store = Self {
@@ -47,11 +47,11 @@ impl Store {
                     File::open(entry.path())?
                         .take(32 * 1024 * 1024 + 1)
                         .read_to_end(&mut bytes)?;
-                    ensure!(bytes.len() <= 32 * 1024 * 1024, "续传记录过大");
+                    ensure!(bytes.len() <= 32 * 1024 * 1024, "續傳記錄過大");
                     let record: Record = serde_json::from_slice(&bytes)?;
                     ensure!(
                         store.path(&record.remote_key)? == entry.path(),
-                        "续传记录身份不符"
+                        "續傳記錄身分不符"
                     );
                     store.cache_temporary(&record)
                 })();
@@ -65,7 +65,7 @@ impl Store {
     fn path(&self, key: &str) -> Result<PathBuf> {
         ensure!(
             !key.is_empty() && key.len() <= 1024 && !key.contains('\0'),
-            "续传标识无效"
+            "續傳識別碼無效"
         );
         Ok(self
             .directory
@@ -82,17 +82,17 @@ impl Store {
         };
         let mut bytes = Vec::new();
         f.take(32 * 1024 * 1024 + 1).read_to_end(&mut bytes)?;
-        ensure!(bytes.len() <= 32 * 1024 * 1024, "续传记录过大");
+        ensure!(bytes.len() <= 32 * 1024 * 1024, "續傳記錄過大");
         let record: Record = serde_json::from_slice(&bytes)?;
         ensure!(
             record.remote_key == key && uuid::Uuid::parse_str(&record.key).is_ok(),
-            "续传身份不符"
+            "續傳身分不符"
         );
         storage::validate_manifest(&record.files)?;
         let root = local_path(&record.root.to_string_lossy())?;
         ensure!(
             root == record.root && record.partial.len() <= storage::MAX_FILES,
-            "续传记录路径无效"
+            "續傳記錄路徑無效"
         );
         for p in &record.partial {
             storage::safe_relative(&p.target)?;
@@ -102,13 +102,13 @@ impl Store {
     }
     pub fn save(&self, r: &Record) -> Result<()> {
         let bytes = serde_json::to_vec(r)?;
-        ensure!(bytes.len() <= 32 * 1024 * 1024, "续传记录过大");
+        ensure!(bytes.len() <= 32 * 1024 * 1024, "續傳記錄過大");
         std::fs::create_dir_all(&self.directory)?;
         let final_path = self.path(&r.remote_key)?;
         if !final_path.exists() {
             ensure!(
                 std::fs::read_dir(&self.directory)?.take(257).count() < 256,
-                "未完成的接收任务过多，请先清理旧任务"
+                "未完成的接收工作過多，請先清理舊工作"
             );
         }
         let temp = final_path.with_extension(format!("{}.tmp", uuid::Uuid::new_v4()));
@@ -131,10 +131,10 @@ impl Store {
     }
     fn cache_temporary(&self, r: &Record) -> Result<()> {
         uuid::Uuid::parse_str(&r.key)?;
-        ensure!(r.root.is_absolute(), "续传根目录无效");
+        ensure!(r.root.is_absolute(), "續傳根資料夾無效");
         let mut entries = Vec::new();
         for p in r.partial.iter().filter(|p| !p.done && !p.skipped) {
-            ensure!(entries.len() < 1, "接收记录同时打开了多个文件");
+            ensure!(entries.len() < 1, "接收記錄同時開啟了多個檔案");
             let relative = storage::safe_relative(&p.target)?;
             entries.push(storage::temp_path(&r.root, &relative, &r.key));
         }
@@ -192,7 +192,7 @@ fn within(key: &str, parent: &str) -> bool {
         ))
 }
 fn parent_locks(path: &Path) -> Result<Vec<File>> {
-    let parent = path.parent().context("不能修改磁盘根目录")?;
+    let parent = path.parent().context("不能修改磁碟根資料夾")?;
     #[cfg(windows)]
     let root = PathBuf::from(format!(
         "{}:\\",
@@ -203,7 +203,7 @@ fn parent_locks(path: &Path) -> Result<Vec<File>> {
     let rel = path.strip_prefix(&root)?;
     ensure!(
         parent != path && rel.components().count() > 0,
-        "不能修改磁盘根目录"
+        "不能修改磁碟根資料夾"
     );
     storage::parents(&root, rel, false)
 }
@@ -212,7 +212,7 @@ pub(super) fn receiving_root(destination: &Path, folder: &str, policy: i32) -> R
         return storage::canonical_dir(destination);
     }
     let rel = storage::safe_relative(folder)?;
-    ensure!(rel.components().count() == 1, "接收文件夹名称无效");
+    ensure!(rel.components().count() == 1, "接收資料夾名稱無效");
     let _locks = storage::parents(destination, &rel, false)?;
     let mut path = destination.join(&rel);
     if policy == 2 {
@@ -226,7 +226,7 @@ pub(super) fn receiving_root(destination: &Path, folder: &str, policy: i32) -> R
                 Err(e) => return Err(e.into()),
             }
         }
-        anyhow::bail!("无法分配接收文件夹")
+        anyhow::bail!("無法設定接收資料夾")
     }
     if !path.exists() {
         std::fs::create_dir(&path)?;
@@ -243,7 +243,7 @@ impl Reservation {
         let mut active = super::super::lock(&store.busy);
         ensure!(
             !active.iter().any(|p| within(&key, p) || within(p, &key)),
-            "另一个文件操作正在使用该位置"
+            "另一個檔案操作正在使用該位置"
         );
         active.insert(key.clone());
         drop(active);
@@ -266,7 +266,7 @@ pub(super) fn operation(
         return Ok(None);
     };
     let result = (|| -> Result<Option<Res>> {
-        ensure!(!stop.is_cancelled(), "文件操作已撤销");
+        ensure!(!stop.is_cancelled(), "檔案操作已撤銷");
         Ok(Some(match &req {
             Req::ReadDir(v) => {
                 let path = if v.path == ":/" {
@@ -300,12 +300,12 @@ pub(super) fn operation(
                 })
             }
             Req::FileExist(v) => {
-                ensure!(v.names.len() <= storage::MAX_FILES, "同名检查项目过多");
+                ensure!(v.names.len() <= storage::MAX_FILES, "同名檢查項目過多");
                 let root = directory(&v.path)?;
                 let mut results = Vec::new();
                 for name in &v.names {
                     let rel = storage::safe_relative(name)?;
-                    ensure!(rel.components().count() == 1, "同名检查名称无效");
+                    ensure!(rel.components().count() == 1, "同名檢查名稱無效");
                     let p = root.join(rel);
                     let key = busy_key(&p);
                     let busy = super::super::lock(&store.busy)
@@ -327,15 +327,15 @@ pub(super) fn operation(
                 let _lock = Reservation::acquire(store.clone(), &parent)?;
                 let mut made = None;
                 for n in 0..10000 {
-                    ensure!(!stop.is_cancelled(), "文件操作已撤销");
+                    ensure!(!stop.is_cancelled(), "檔案操作已撤銷");
                     let name = if n == 0 {
-                        "新建文件夹".to_owned()
+                        "新增資料夾".to_owned()
                     } else {
-                        format!("新建文件夹 ({n})")
+                        format!("新增資料夾 ({n})")
                     };
                     let p = parent.join(&name);
                     let _parents = parent_locks(&p)?;
-                    ensure!(!stop.is_cancelled(), "文件操作已撤销");
+                    ensure!(!stop.is_cancelled(), "檔案操作已撤銷");
                     match std::fs::create_dir(&p) {
                         Ok(()) => {
                             made = Some(p);
@@ -348,7 +348,7 @@ pub(super) fn operation(
                 Res::OperationResult(FileOperationResult {
                     file_error: 1,
                     path: storage::wire_path(
-                        &made.context("无法分配文件夹名称")?.to_string_lossy(),
+                        &made.context("無法設定資料夾名稱")?.to_string_lossy(),
                     ),
                     err_msg: String::new(),
                 })
@@ -356,14 +356,14 @@ pub(super) fn operation(
             Req::Rename(v) => {
                 let from = local_path(&v.path)?;
                 let to = local_path(&v.new_name)?;
-                ensure!(from.parent() == to.parent(), "重命名不能移动到其他目录");
+                ensure!(from.parent() == to.parent(), "重新命名不能移動到其他資料夾");
                 let _lock = Reservation::acquire(
                     store.clone(),
-                    from.parent().context("不能重命名根目录")?,
+                    from.parent().context("不能重新命名根資料夾")?,
                 )?;
                 let _parents = parent_locks(&from)?;
-                ensure!(!to.try_exists()?, "目标名称已经存在");
-                ensure!(!stop.is_cancelled(), "文件操作已撤销");
+                ensure!(!to.try_exists()?, "目標名稱已經存在");
+                ensure!(!stop.is_cancelled(), "檔案操作已撤銷");
                 std::fs::rename(&from, &to)?;
                 Res::OperationResult(FileOperationResult {
                     file_error: 1,
@@ -375,8 +375,8 @@ pub(super) fn operation(
                 let p = local_path(&v.path)?;
                 let _lock = Reservation::acquire(store.clone(), &p)?;
                 let _parents = parent_locks(&p)?;
-                ensure!(std::fs::symlink_metadata(&p)?.is_file(), "指定路径不是文件");
-                ensure!(!stop.is_cancelled(), "文件操作已撤销");
+                ensure!(std::fs::symlink_metadata(&p)?.is_file(), "指定路徑不是檔案");
+                ensure!(!stop.is_cancelled(), "檔案操作已撤銷");
                 std::fs::remove_file(&p)?;
                 Res::OperationResult(FileOperationResult {
                     file_error: 1,
@@ -391,7 +391,7 @@ pub(super) fn operation(
                 if v.recursive {
                     remove_tree(&p, stop, 0)?;
                 } else {
-                    ensure!(!stop.is_cancelled(), "文件操作已撤销");
+                    ensure!(!stop.is_cancelled(), "檔案操作已撤銷");
                     std::fs::remove_dir(&p)?;
                 }
                 Res::Result(FileTransferResult {
@@ -402,11 +402,11 @@ pub(super) fn operation(
             }
             Req::ClearSendTemp(v) => {
                 let _lock = Reservation::acquire(store.clone(), &store.directory)?;
-                ensure!(!stop.is_cancelled(), "文件操作已撤销");
+                ensure!(!stop.is_cancelled(), "檔案操作已撤銷");
                 store.clear(&v.task_unique_id)?;
                 return Ok(None);
             }
-            _ => anyhow::bail!("文件请求不属于管理操作"),
+            _ => anyhow::bail!("檔案請求不屬於管理操作"),
         }))
     })();
     match result {
@@ -443,24 +443,24 @@ fn reply_directory(requested: &str, resolved: &str) -> String {
 fn remove_tree(path: &Path, stop: &CancellationToken, depth: usize) -> Result<()> {
     ensure!(
         !stop.is_cancelled() && depth < 128,
-        "目录删除已取消或层级过深"
+        "資料夾刪除已取消或層級過深"
     );
     let m = std::fs::symlink_metadata(path)?;
-    ensure!(m.is_dir() && !storage::is_link(&m), "删除目标不是普通目录");
+    ensure!(m.is_dir() && !storage::is_link(&m), "刪除目標不是普通資料夾");
     let held = storage::parents(path, Path::new(".openuuyc-directory-lock"), false)?;
     for child in std::fs::read_dir(path)? {
         let p = child?.path();
         let m = std::fs::symlink_metadata(&p)?;
-        ensure!(!storage::is_link(&m), "不能递归删除重解析点或符号链接");
+        ensure!(!storage::is_link(&m), "不能遞歸刪除重解析點或符號連結");
         if m.is_dir() {
             remove_tree(&p, stop, depth + 1)?
         } else {
-            ensure!(!stop.is_cancelled(), "目录删除已取消");
+            ensure!(!stop.is_cancelled(), "資料夾刪除已取消");
             std::fs::remove_file(p)?;
         }
     }
     drop(held);
-    ensure!(!stop.is_cancelled(), "目录删除已取消");
+    ensure!(!stop.is_cancelled(), "資料夾刪除已取消");
     std::fs::remove_dir(path)?;
     Ok(())
 }
@@ -535,7 +535,7 @@ mod windows_tests {
             unchanged(&entry.full_path);
         }
         // DirCreate 与 Rename 回的路径来自 `directory` / `local_path`。
-        unchanged(&resolved.join("新建文件夹").to_string_lossy());
+        unchanged(&resolved.join("新增資料夾").to_string_lossy());
         unchanged(
             &local_path(&format!("{sent}/sub/renamed"))
                 .unwrap()

@@ -165,7 +165,7 @@ impl ControlGate {
     }
     pub fn binding_text(&self) -> String {
         if self.conditions.is_empty() {
-            return "未绑定快捷键".into();
+            return "未設定快速鍵".into();
         }
         self.conditions
             .iter()
@@ -177,12 +177,12 @@ impl ControlGate {
                             let key = label(b);
                             match g.spec.mode {
                                 Mode::Hold => format!("按住 {key}"),
-                                Mode::Trigger => format!("{key} 单次"),
+                                Mode::Trigger => format!("{key} 單次"),
                                 Mode::Toggle => key,
                             }
                         })
                     })
-                    .unwrap_or_else(|| format!("{}未绑定", c.name))
+                    .unwrap_or_else(|| format!("{}未設定", c.name))
             })
             .collect::<Vec<_>>()
             .join(" · ")
@@ -341,11 +341,11 @@ pub fn label(binding: &Binding) -> String {
         }
     }
     let key = match binding.key {
-        1 => "鼠标左键".into(),
-        2 => "鼠标右键".into(),
-        4 => "鼠标中键".into(),
-        5 => "鼠标侧键1".into(),
-        6 => "鼠标侧键2".into(),
+        1 => "滑鼠左鍵".into(),
+        2 => "滑鼠右鍵".into(),
+        4 => "滑鼠中鍵".into(),
+        5 => "滑鼠側鍵1".into(),
+        6 => "滑鼠側鍵2".into(),
         65..=90 | 48..=57 => char::from_u32(u32::from(binding.key))
             .unwrap_or('?')
             .to_string(),

@@ -20,7 +20,7 @@ impl DeviceCenterApp {
                     state.pending = None;
                 }
                 Err(std::sync::mpsc::TryRecvError::Disconnected) => {
-                    state.error = Some("重新上报已中断".into());
+                    state.error = Some("重新回報已中斷".into());
                     state.pending = None;
                 }
                 Err(std::sync::mpsc::TryRecvError::Empty) => {}
@@ -31,11 +31,11 @@ impl DeviceCenterApp {
             .get_or_insert_with(|| Settings::load().unwrap_or_default());
         let busy = state.pending.is_some();
         let mut changed = false;
-        section(ui, "设备名片");
+        section(ui, "裝置名片");
         form_row(
             ui,
-            "叠加程序图标",
-            "其他设备上这张壁纸卡片的右上角带 OpenUUYC 图标；关掉后只剩壁纸本身",
+            "疊加程式圖示",
+            "其他裝置上這張桌布卡片的右上角帶 OpenUUYC 圖示。關掉後只剩桌布本身",
             |ui| {
                 changed = ui
                     .add_enabled_ui(!busy, |ui| {
@@ -53,7 +53,7 @@ impl DeviceCenterApp {
         }
         // 先落盘再认这个值：写不进去时界面下一帧就退回开关原来的位置。
         if let Err(error) = settings.save() {
-            state.error = Some(format!("保存设备名片设置失败：{error:#}"));
+            state.error = Some(format!("儲存裝置名片設定失敗：{error:#}"));
             return;
         }
         state.settings = Some(settings);

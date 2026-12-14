@@ -386,10 +386,10 @@ impl RemoteInput {
     pub fn send_ctrl_alt_del(&self, owner: u64) -> Result<()> {
         let mut s = self.lock();
         if s.keyboard_platform != 1 {
-            bail!("仅支持向 Windows 设备发送 Ctrl+Alt+Del");
+            bail!("僅支援向 Windows 裝置傳送 Ctrl+Alt+Del");
         }
         if !s.ready || s.stopping || s.mode == MouseMode::View || s.waiting_for_neutral {
-            bail!("请先开启键鼠控制并松开按键");
+            bail!("請先開啟鍵盤與滑鼠控制並鬆開按鍵");
         }
         // Retire physical input before the command, keeping any release owed
         // to transport. The entire finite sequence enters the same queue/epoch.
@@ -729,7 +729,7 @@ impl RemoteInput {
         s.relative = relative;
         // 画面上「远端指针动不了」这类问题第一步就要看这条：相对位移开着的时候
         // 本机指针是被锁住的，发出去的是一条条位移，而不是坐标。
-        tracing::info!(relative, mode = ?s.mode, "鼠标注入方式已切换");
+        tracing::info!(relative, mode = ?s.mode, "滑鼠註入方式已切換");
         drop(s);
         self.repaint();
     }
@@ -786,10 +786,10 @@ impl RemoteInput {
     pub fn enable(&self, mode: MouseMode, relative: bool) -> Result<()> {
         let mut s = self.lock();
         if !s.ready || s.stopping {
-            bail!("控制连接尚未就绪");
+            bail!("控制連線尚未準備好");
         }
         if s.transport_recovery.as_ref().is_some_and(|r| !r.confirmed) {
-            bail!("键鼠通道正在恢复，请稍候");
+            bail!("鍵盤與滑鼠通道正在恢復，請稍候");
         }
         if s.mode == mode {
             s.relative = relative;
@@ -957,12 +957,12 @@ impl RemoteInput {
                 && s.held[0]
                 && s.remote_held[0]
                 && s.drag_hold.is_none(),
-            "原拖动按下已失效"
+            "原拖曳按下已失效"
         );
         s.drag_serial = s
             .drag_serial
             .checked_add(1)
-            .ok_or_else(|| anyhow::anyhow!("拖动代次已用尽"))?;
+            .ok_or_else(|| anyhow::anyhow!("拖曳代次已用盡"))?;
         let serial = s.drag_serial;
         s.drag_hold = Some((owner, serial));
         Ok(DragHold(Arc::new(DragHoldInner {
@@ -1269,7 +1269,7 @@ impl RemoteInput {
                             tracing::warn!(%error, "remote input stopped by polling timer failure");
                             Self::release_locked(&mut s);
                             s.mode = MouseMode::View;
-                            s.error = Some(format!("鼠标节流计时失败，控制已停止：{error:#}"));
+                            s.error = Some(format!("滑鼠節流計時失敗，控制已停止：{error:#}"));
                             drop(s);
                             self.wake.notify_one();
                             self.repaint();
@@ -1506,13 +1506,13 @@ impl RemoteInput {
     ) -> Result<()> {
         let mut s = self.lock();
         if !s.ready || s.stopping || s.mode == MouseMode::View || !s.relative {
-            bail!("请开启相对鼠标控制");
+            bail!("請開啟相對滑鼠控制");
         }
         if !guard() || !Self::claim(&mut s, owner) {
             bail!("控制不可用");
         }
         if s.assists.len() >= 4 && !s.assists.contains_key(&lease) {
-            bail!("控制来源数量超限");
+            bail!("控制來源數量超限");
         }
         s.assists.insert(lease, (owner, guard));
         Ok(())
@@ -1738,7 +1738,7 @@ impl RemoteInput {
                         );
                     }
                 }
-                s.error = Some(format!("键鼠发送失败，已停止控制：{error}"));
+                s.error = Some(format!("鍵盤與滑鼠傳送失敗，已停止控制：{error}"));
                 // One best-effort release pass. Never retry presses/clicks, or
                 // loop forever if the release itself cannot be sent.
             }

@@ -99,7 +99,7 @@ impl Target {
                 Some(if effect & DROPEFFECT_COPY.0 != 0 {
                     text.unwrap()
                 } else {
-                    "无法复制到此位置"
+                    "無法複製到此位置"
                 }),
             );
         }
@@ -282,17 +282,17 @@ fn paths(data: &IDataObject) -> Result<Vec<PathBuf>> {
     let medium = Medium(&mut medium);
     ensure!(
         medium.0.tymed == TYMED_HGLOBAL.0 as u32,
-        "文件路径格式不正确"
+        "檔案路徑格式不正確"
     );
     let memory = unsafe { medium.0.u.hGlobal };
     let bytes = unsafe { GlobalSize(memory) };
     ensure!(
         (20..=16 * 1024 * 1024).contains(&bytes),
-        "文件选择过大或无效"
+        "檔案選擇過大或無效"
     );
     let drop = HDROP(memory.0);
     let count = unsafe { DragQueryFileW(drop, u32::MAX, None) };
-    ensure!((1..=16384).contains(&count), "文件选择数量超限");
+    ensure!((1..=16384).contains(&count), "檔案選擇數量超限");
     let mut result = Vec::with_capacity(count as usize);
     let mut total = 0usize;
     for index in 0..count {
@@ -300,16 +300,16 @@ fn paths(data: &IDataObject) -> Result<Vec<PathBuf>> {
         total = total.saturating_add(length);
         ensure!(
             length > 0 && length <= 32767 && total <= 8 * 1024 * 1024,
-            "文件路径过长"
+            "檔案路徑過長"
         );
         let mut text = vec![0u16; length + 1];
         ensure!(
             unsafe { DragQueryFileW(drop, index, Some(&mut text)) } as usize == length,
-            "读取文件路径失败"
+            "讀取檔案路徑失敗"
         );
         use std::os::windows::ffi::OsStringExt;
         let path = PathBuf::from(std::ffi::OsString::from_wide(&text[..length]));
-        ensure!(path.is_absolute(), "拖放需要完整文件路径");
+        ensure!(path.is_absolute(), "拖放需要完整檔案路徑");
         result.push(path);
     }
     Ok(result)

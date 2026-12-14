@@ -41,9 +41,9 @@ impl Guest {
             if let Some(client) = &self.client {
                 client.host.remote_failed(
                     if self.blocked {
-                        "游客在线状态已被服务端结束，请退出并重新打开程序"
+                        "訪客上線狀態已被伺服器端結束，請結束並重新開啟程式"
                     } else {
-                        "协助连接已结束，正在重新连接"
+                        "協助連線已結束，正在重新連線"
                     }
                     .into(),
                 );
@@ -61,7 +61,7 @@ impl Guest {
                     self.client = Some(client);
                 }
                 Err(error) => {
-                    let _ = events.send(GuiEvent::Warning(format!("游客协助准备失败：{error:#}")));
+                    let _ = events.send(GuiEvent::Warning(format!("訪客協助準備失敗：{error:#}")));
                     self.retry_at = Instant::now() + std::time::Duration::from_secs(3);
                 }
             }

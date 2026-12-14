@@ -20,10 +20,10 @@ impl Driver {
         match *self {}
     }
     pub(crate) fn device_instance() -> Result<String> {
-        bail!("Linux 被控端没有虚拟显示驱动")
+        bail!("Linux 被控端沒有虛擬顯示驅動程式")
     }
     pub(crate) fn open() -> Result<Self> {
-        bail!("Linux 被控端没有虚拟显示驱动")
+        bail!("Linux 被控端沒有虛擬顯示驅動程式")
     }
     pub(crate) fn add(&self, _id: Uuid, _width: u32, _height: u32, _hz: u32) -> Result<Output> {
         match *self {}

@@ -75,9 +75,9 @@ fn open_native(endpoint: &Endpoint, samples: Samples) -> Result<NativeCapture> {
         let endpoint = &endpoint.device;
         let input: IAudioClient = endpoint
             .Activate(CLSCTX_ALL, None)
-            .context("激活桌面声音采集设备失败")?;
-        let mix = Mix(input.GetMixFormat().context("读取桌面声音采集格式失败")?);
-        ensure!(!mix.0.is_null(), "播放设备未提供音频格式");
+            .context("激活系統聲音擷取裝置失敗")?;
+        let mix = Mix(input.GetMixFormat().context("讀取系統聲音擷取格式失敗")?);
+        ensure!(!mix.0.is_null(), "播放裝置未提供音訊格式");
         let format = *mix.0;
         let channels = usize::from(format.nChannels);
         let rate = format.nSamplesPerSec;
@@ -87,13 +87,13 @@ fn open_native(endpoint: &Endpoint, samples: Samples) -> Result<NativeCapture> {
         let block_align = format.nBlockAlign;
         ensure!(
             (1..=8).contains(&channels) && (8000..=192000).contains(&rate),
-            "播放设备音频格式不受支持：{rate} Hz / {channels} 声道 / {bits} 位 / 格式标记 {tag:#06x}"
+            "播放裝置音訊格式不受支援：{rate} Hz / {channels} 聲道 / {bits} 位 / 格式標記 {tag:#06x}"
         );
         let mut mask = 0;
         let float = if format.wFormatTag == 0xfffe {
             ensure!(
                 format.cbSize >= 22,
-                "播放设备扩展格式不完整：{extension_bytes} 字节，至少需要 22 字节"
+                "播放裝置擴展格式不完整：{extension_bytes} 位元組，至少需要 22 位元組"
             );
             let ext = *(mix.0.cast::<WAVEFORMATEXTENSIBLE>());
             mask = ext.dwChannelMask;
@@ -101,13 +101,13 @@ fn open_native(endpoint: &Endpoint, samples: Samples) -> Result<NativeCapture> {
             ensure!(
                 subformat == GUID::from_u128(0x00000001_0000_0010_8000_00aa00389b71)
                     || subformat == GUID::from_u128(0x00000003_0000_0010_8000_00aa00389b71),
-                "播放设备子格式不受支持：{subformat:?}"
+                "播放裝置子格式不受支援：{subformat:?}"
             );
             subformat.data1 == 3
         } else {
             ensure!(
                 matches!(format.wFormatTag, 1 | 3),
-                "播放设备格式不受支持：格式标记 {tag:#06x}"
+                "播放裝置格式不受支援：格式標記 {tag:#06x}"
             );
             format.wFormatTag == 3
         };
@@ -118,11 +118,11 @@ fn open_native(endpoint: &Endpoint, samples: Samples) -> Result<NativeCapture> {
             } else {
                 matches!(bytes, 2 | 3 | 4)
             },
-            "播放设备位深不受支持：{bits} 位，浮点={float}"
+            "播放裝置位深不受支援：{bits} 位，浮點={float}"
         );
         ensure!(
             usize::from(format.nBlockAlign) == channels * bytes,
-            "播放设备帧大小无效：{block_align} 字节 / {channels} 声道 / {bits} 位"
+            "播放裝置影格大小無效：{block_align} 位元組 / {channels} 聲道 / {bits} 位"
         );
         input
             .Initialize(
@@ -133,13 +133,13 @@ fn open_native(endpoint: &Endpoint, samples: Samples) -> Result<NativeCapture> {
                 mix.0,
                 None,
             )
-            .context("初始化桌面声音采集失败")?;
+            .context("初始化系統聲音擷取失敗")?;
         let capture: IAudioCaptureClient = input.GetService()?;
         // Keep the engine running through silence, without changing volume or defaults.
         let silence: IAudioClient = endpoint.Activate(CLSCTX_ALL, None)?;
         silence
             .Initialize(AUDCLNT_SHAREMODE_SHARED, 0, 100_000, 0, mix.0, None)
-            .context("初始化桌面声音静音保活流失败")?;
+            .context("初始化系統聲音靜音保持連線流失敗")?;
         let render: IAudioRenderClient = silence.GetService()?;
         let render_frames = silence.GetBufferSize()?;
         render.GetBuffer(render_frames)?;
@@ -207,13 +207,13 @@ impl NativeCapture {
                     Some(&mut qpc),
                 )?;
                 let result = (|| -> Result<()> {
-                    ensure!(frames <= self.rate, "异常音频缓冲长度");
+                    ensure!(frames <= self.rate, "異常音訊緩衝長度");
                     let count = frames as usize * self.channels;
                     self.decoded.resize(count, 0.);
                     if flags & AUDCLNT_BUFFERFLAGS_SILENT.0 as u32 != 0 {
                         self.decoded.fill(0.);
                     } else {
-                        ensure!(!data.is_null() || count == 0, "音频缓冲为空");
+                        ensure!(!data.is_null() || count == 0, "音訊緩衝為空");
                         if count > 0 {
                             let bytes =
                                 std::slice::from_raw_parts(data, count * self.bytes_per_sample);
@@ -391,7 +391,7 @@ impl Convert {
                         .process(&stereo[consumed * 2..frames * 2], &mut normalized)?;
                     (u / 2, p / 2)
                 };
-                ensure!(used != 0 || produced != 0, "音频重采样未前进");
+                ensure!(used != 0 || produced != 0, "音訊重取樣未前進");
                 consumed += used;
                 for sample in &normalized[..produced * 2] {
                     self.frame[self.filled] = *sample;
@@ -486,11 +486,11 @@ impl Progress {
     fn check(&self, now: Instant) -> Result<()> {
         ensure!(
             now.saturating_duration_since(self.clock_at) < Duration::from_secs(1),
-            "音频设备时钟停止推进"
+            "音訊裝置時鐘停止推進"
         );
         ensure!(
             now.saturating_duration_since(self.packet_at) < Duration::from_secs(1),
-            "桌面音频缓冲停止交付"
+            "桌面音訊緩衝停止交付"
         );
         Ok(())
     }

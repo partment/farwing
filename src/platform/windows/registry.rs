@@ -81,6 +81,6 @@ pub(super) fn read(path: &str, name: &str) -> Result<Option<String>> {
     let end = value
         .iter()
         .position(|&v| v == 0)
-        .context("注册表字符串值无效")?;
+        .context("註冊表字串值無效")?;
     Ok(Some(String::from_utf16(&value[..end])?))
 }

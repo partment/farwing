@@ -14,9 +14,9 @@ pub(crate) struct Report {
     pub first: String,
 }
 pub(crate) fn destination(path: &str) -> Result<PathBuf> {
-    ensure!(path.len() <= 32768 && !path.contains('\0'), "接收目录无效");
+    ensure!(path.len() <= 32768 && !path.contains('\0'), "接收資料夾無效");
     if path.is_empty() {
-        storage::known_folder(storage::KnownFolder::Downloads).context("用户下载目录不可用")
+        storage::known_folder(storage::KnownFolder::Downloads).context("使用者下載資料夾不可用")
     } else {
         storage::canonical_dir(&storage::local_path(path)?)
     }
@@ -52,21 +52,21 @@ pub(crate) async fn receive(
                 storage::canonical_dir(&path)?;
             } else {
                 let mut receiving = storage::prepare(&root, &key, &item.info, 2, None)?
-                    .context("文件接收未创建")?;
+                    .context("檔案接收未建立")?;
                 let partial = receiving.partial.clone();
                 let transfer = async {
                     while receiving.position < item.info.size {
-                        ensure!(permitted(), "文件接收已取消");
+                        ensure!(permitted(), "檔案接收已取消");
                         let wanted = (item.info.size - receiving.position).min(512000) as usize;
                         let bytes = read(index, receiving.position, wanted)?;
                         ensure!(
                             !bytes.is_empty() && bytes.len() <= wanted,
-                            "文件内容提前结束或超出清单"
+                            "檔案內容提前結束或超出清單"
                         );
                         receiving.file.write_all(&bytes).await?;
                         receiving.position += bytes.len() as u64;
                     }
-                    ensure!(permitted(), "文件接收已取消");
+                    ensure!(permitted(), "檔案接收已取消");
                     storage::finish(receiving, &root, &key, 2).await?;
                     Ok::<_, anyhow::Error>(())
                 }

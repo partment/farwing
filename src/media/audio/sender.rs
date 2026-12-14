@@ -215,7 +215,7 @@ impl Transmitter {
                 encoder = match make_encoder(config) {
                     Ok(e) => Some(e),
                     Err(e) => {
-                        source.fault(format!("音频编码初始化失败：{e:?}"));
+                        source.fault(format!("音訊編碼初始化失敗：{e:?}"));
                         None
                     }
                 };
@@ -229,7 +229,7 @@ impl Transmitter {
                     if let Err(error) =
                         encoder.set_bitrate(opusic_c::Bitrate::Value(config.bitrate))
                     {
-                        source.fault(format!("音频码率调整失败：{error:?}"));
+                        source.fault(format!("音訊位元率調整失敗：{error:?}"));
                         continue;
                     }
                 }
@@ -272,7 +272,7 @@ impl Transmitter {
             let length = match encoded {
                 Ok(n) => n,
                 Err(e) => {
-                    source.fault(format!("音频编码失败：{e:?}"));
+                    source.fault(format!("音訊編碼失敗：{e:?}"));
                     continue;
                 }
             };
@@ -324,7 +324,7 @@ impl Transmitter {
                 }
                 Ok(_) => marker = true,
                 Err(e) => {
-                    source.send_error(format!("音频发送失败：{e}"));
+                    source.send_error(format!("音訊傳送失敗：{e}"));
                     marker = true;
                 }
             }

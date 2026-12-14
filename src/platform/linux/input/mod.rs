@@ -55,8 +55,8 @@ pub(crate) fn lock_session() -> Result<()> {
     let status = std::process::Command::new("loginctl")
         .arg("lock-session")
         .status()
-        .context("无法调用 loginctl 锁定会话")?;
-    ensure!(status.success(), "锁定会话失败：{status}");
+        .context("無法呼叫 loginctl 鎖定工作階段")?;
+    ensure!(status.success(), "鎖定工作階段失敗：{status}");
     Ok(())
 }
 
@@ -83,7 +83,7 @@ pub(crate) fn system_monitor() -> Result<()> {
             Err(error) => return Err(error.into()),
         }
     }
-    bail!("没有找到系统监视器程序")
+    bail!("沒有找到系統監視器程式")
 }
 
 /// The injector for this session, whichever backend it turned out to be.
@@ -118,7 +118,7 @@ impl Injector {
                 }
             }
             other => {
-                bail!("OPENUUYC_INPUT 中有未知的注入方式：{other}（可选 uinput、xtest、auto）")
+                bail!("OPENUUYC_INPUT 中有未知的注入方式：{other}（可選 uinput、xtest、auto）")
             }
         }
     }
@@ -172,7 +172,7 @@ impl Injector {
     /// 解算。只有 uinput 后端有这台设备；XTest 由 X 在它自己的矩形里解算。
     pub fn aim(&mut self, x: i32, y: i32, bounds: Desktop) -> Result<()> {
         match self {
-            Self::XTest(_) => bail!("XTest 后端不按合成器布局定位"),
+            Self::XTest(_) => bail!("XTest 後端不按合成器設定定位"),
             Self::UInput(injector) => injector.aim(x, y, bounds),
         }
     }
@@ -444,12 +444,12 @@ mod session_tests {
         };
         let rotation = crate::platform::Rotation::Normal;
         if !injector.touch(2, &[point], rotation).unwrap() {
-            println!("这个会话没有触摸屏设备（后端：{}）", injector.label());
+            println!("這個工作階段沒有觸控螢幕裝置（後端：{}）", injector.label());
             return;
         }
         injector.release_touch().unwrap();
         injector.flush().unwrap();
-        println!("触摸屏后端：{}", injector.label());
+        println!("觸控螢幕後端：{}", injector.label());
     }
     /// Types OPENUUYC_TYPE_TEXT into whatever has focus.
     #[test]

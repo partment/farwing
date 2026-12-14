@@ -1,6 +1,6 @@
 {
   "id": "openuuyc.effects",
-  "name": "画面滤镜",
+  "name": "畫面濾鏡",
   "version": "0.1.0",
   "abi": 1,
   "capability": "nodes",
@@ -10,21 +10,21 @@
     {
       "type_id": "openuuyc.effects.color",
       "schema_version": 1,
-      "name": "色彩调整",
-      "category": "画面滤镜",
-      "description": "调整亮度、对比度和饱和度；饱和度设为零可得到灰度画面。",
+      "name": "色彩調整",
+      "category": "畫面濾鏡",
+      "description": "調整亮度、對比和飽和度。飽和度設為零可得到灰階畫面。",
       "implementation": "video_shader",
       "inputs": [
         {
           "id": "frames",
-          "name": "画面",
+          "name": "畫面",
           "data_type": "frame"
         }
       ],
       "outputs": [
         {
           "id": "frames",
-          "name": "画面",
+          "name": "畫面",
           "data_type": "frame"
         }
       ],
@@ -36,8 +36,8 @@
       },
       "config_labels": {
         "brightness": "亮度",
-        "contrast": "对比度",
-        "saturation": "饱和度"
+        "contrast": "對比",
+        "saturation": "飽和度"
       },
       "config_schema": {
         "brightness": {
@@ -63,21 +63,21 @@
     {
       "type_id": "openuuyc.effects.sharpen",
       "schema_version": 1,
-      "name": "锐化",
-      "category": "画面滤镜",
-      "description": "增强画面边缘细节，强度设为零保持原画面。",
+      "name": "銳化",
+      "category": "畫面濾鏡",
+      "description": "增強畫面邊緣細節，強度設為零時會保留原始畫面。",
       "implementation": "video_shader",
       "inputs": [
         {
           "id": "frames",
-          "name": "画面",
+          "name": "畫面",
           "data_type": "frame"
         }
       ],
       "outputs": [
         {
           "id": "frames",
-          "name": "画面",
+          "name": "畫面",
           "data_type": "frame"
         }
       ],
@@ -86,7 +86,7 @@
         "amount": 0.3
       },
       "config_labels": {
-        "amount": "锐化强度"
+        "amount": "銳化強度"
       },
       "config_schema": {
         "amount": {
@@ -101,20 +101,20 @@
       "type_id": "openuuyc.effects.pixelate",
       "schema_version": 1,
       "name": "像素化",
-      "category": "画面滤镜",
-      "description": "按源画面像素大小生成方块像素效果。",
+      "category": "畫面濾鏡",
+      "description": "按原始畫面像素大小產生方塊像素效果。",
       "implementation": "video_shader",
       "inputs": [
         {
           "id": "frames",
-          "name": "画面",
+          "name": "畫面",
           "data_type": "frame"
         }
       ],
       "outputs": [
         {
           "id": "frames",
-          "name": "画面",
+          "name": "畫面",
           "data_type": "frame"
         }
       ],
@@ -123,7 +123,7 @@
         "block_size": 8
       },
       "config_labels": {
-        "block_size": "像素块大小"
+        "block_size": "像素塊大小"
       },
       "config_schema": {
         "block_size": {

@@ -15,18 +15,18 @@ impl Session {
     pub(crate) async fn prepare(&self, options: ConnectOptions) -> Result<capture::Screen> {
         ensure!(
             options.kind == 1 && matches!(options.connect_type, 1 | 2),
-            "不支持的被控连接类型"
+            "不支援的被控連線類型"
         );
         ensure!(
             !options.force_virtual || self.lease.display_expansion_allowed(),
-            "本次会话不允许强制创建虚拟屏"
+            "這次工作階段不允許強制建立虛擬螢幕"
         );
-        ensure!(options.virtual_modes.len() <= 64, "虚拟屏模式数量过多");
+        ensure!(options.virtual_modes.len() <= 64, "虛擬螢幕模式數量過多");
         if let Some(params) = &options.params {
-            ensure!((0..=4).contains(&params.resolution_type), "无效分辨率策略");
+            ensure!((0..=4).contains(&params.resolution_type), "無效解析度策略");
             if params.resolution_type == 4 {
                 validate_modes(&[
-                    size(params.chosen_resolution.as_ref()).context("缺少指定分辨率")?
+                    size(params.chosen_resolution.as_ref()).context("缺少指定解析度")?
                 ])?;
             }
         }
@@ -93,7 +93,7 @@ impl State {
         // 不满足条件（不是 niri、内核太旧、辅助程序没启用）时，原因本身说的是虚拟屏，
         // 先说清楚真正的问题是本机没有屏。
         fallback::ensure(&self.journal.token, width, height, true).map_err(|error| {
-            anyhow::anyhow!("本机没有可用的显示器，也无法自动添加兜底屏：{error:#}")
+            anyhow::anyhow!("本機沒有可用的顯示器，也無法自動新增備援螢幕：{error:#}")
         })
     }
 
@@ -113,7 +113,7 @@ impl State {
                     .downcast_ref::<display::topology::ModeTestRejected>()
                     .is_some() =>
             {
-                ensure!(lease.requested(), "显示操作已取消");
+                ensure!(lease.requested(), "顯示操作已取消");
                 // Preflight did not modify Windows. Do not leave a fictitious
                 // desired mode for cleanup, or persist it as successfully applied.
                 self.journal.desired = None;
@@ -236,7 +236,7 @@ impl State {
                 if cfg!(target_os = "macos") {
                     "Mac 不支援只用虛擬螢幕啟動，請使用一般連線"
                 } else {
-                    "Linux 被控端还不支持「只用虚拟屏启动」：物理显示器没法下线，请改用普通连接"
+                    "Linux 被控端還不支援「只用虛擬螢幕啟動」：實體顯示器沒法下線，請改用普通連線"
                 }
             );
             let result = validate_modes(&[virtual_size]).and_then(|()| {
@@ -267,7 +267,7 @@ impl State {
                 Err(error) => {
                     tracing::warn!(
                         error = %format!("{error:#}"),
-                        "按保存的偏好在连接时建虚拟屏失败，改用物理显示器"
+                        "按儲存的偏好在連線時建虛擬螢幕失敗，改用實體顯示器"
                     );
                     None
                 }
@@ -286,7 +286,7 @@ impl State {
         let saved = self.preferences.manual.clone();
         ensure!(
             saved.len() <= 3 && saved.len() + screens.len() <= 5,
-            "已保存布局超出屏幕数量上限"
+            "已儲存設定超出螢幕數量上限"
         );
         self.restoring = true;
         let restore = (|| -> Result<()> {
@@ -320,7 +320,7 @@ impl State {
             screens.iter().find(|s| s.id == options.screen_id)
         }
         .cloned()
-        .context("请求的显示器不可用")?;
+        .context("請求的顯示器不可用")?;
         // The saved controller layout owns initial physical/virtual modes.
         // Incoming resolution choices apply only when no layout was saved.
         if self.has_saved_preferences {
@@ -342,7 +342,7 @@ impl State {
                 // Preserve the explicit preference without starting a recovery
                 // guard or writing mutation intent for an unchanged mode.
                 self.remember_physical(
-                    selected.identity.as_deref().context("缺少初始显示目标")?,
+                    selected.identity.as_deref().context("缺少初始顯示目標")?,
                     Some(choice),
                 )?;
                 return Ok(selected);
@@ -351,7 +351,7 @@ impl State {
                 .targets()?
                 .into_iter()
                 .find(|t| selected.identity.as_deref() == Some(t.identity.as_str()))
-                .context("缺少初始显示目标")?;
+                .context("缺少初始顯示目標")?;
             if !target
                 .modes
                 .iter()

@@ -81,7 +81,7 @@ impl Reply {
         if self.ok {
             return Ok(self);
         }
-        let message = self.error.unwrap_or_else(|| "辅助程序拒绝了请求".into());
+        let message = self.error.unwrap_or_else(|| "輔助程式拒絕了請求".into());
         if self.unsupported {
             return Err(Unsupported(message).into());
         }

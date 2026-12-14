@@ -265,7 +265,7 @@ pub const ANNOTATION_COLOR_BAR_HEIGHT: f32 = 14.0;
 pub const ANNOTATION_BOARD_COLORS: [(&str, [u8; 3]); 3] = [
     ("白色", [255, 255, 255]),
     ("深色", [24, 28, 32]),
-    ("绿色", [20, 74, 58]),
+    ("綠色", [20, 74, 58]),
 ];
 pub const ANNOTATION_COLORS: [[u8; 3]; 6] = [
     [255, 68, 68],

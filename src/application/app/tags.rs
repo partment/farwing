@@ -54,9 +54,9 @@ impl Settings {
     fn load_or_create(root: &Path) -> Result<Self> {
         let path = Self::path(root);
         let mut settings = match std::fs::read(&path) {
-            Ok(bytes) => serde_json::from_slice::<Self>(&bytes).context("标签设置文件损坏")?,
+            Ok(bytes) => serde_json::from_slice::<Self>(&bytes).context("標籤設定檔案損壞")?,
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => Self::default(),
-            Err(error) => return Err(error).context("读取标签设置失败"),
+            Err(error) => return Err(error).context("讀取標籤設定失敗"),
         };
         if settings.writer.is_empty() {
             settings.writer = uuid::Uuid::new_v4().simple().to_string();
@@ -133,7 +133,7 @@ impl Store {
         let dir = dir.filter(|path| !path.as_os_str().is_empty());
         if let Some(dir) = &dir {
             // 必须是已经存在的目录：否则打错一个字就会在别处悄悄建出一个空目录。
-            ensure!(dir.is_dir(), "同步目录不存在：{}", dir.display());
+            ensure!(dir.is_dir(), "同步資料夾不存在：{}", dir.display());
         }
         Settings {
             writer: self.writer.clone(),
@@ -183,11 +183,11 @@ impl Store {
                 self.devices = devices;
                 // 写不进去（只读目录、网盘正在同步）不影响这次读到的结果。
                 if let Err(error) = self.flush() {
-                    report.error = Some(format!("写入标签文件失败：{error:#}"));
+                    report.error = Some(format!("寫入標籤檔案失敗：{error:#}"));
                 }
             }
             // 读失败就整个不动，界面继续用上一次的内存状态。
-            Err(error) => report.error = Some(format!("读取标签文件失败：{error:#}")),
+            Err(error) => report.error = Some(format!("讀取標籤檔案失敗：{error:#}")),
         }
         self.report = report;
     }
@@ -216,7 +216,7 @@ impl Store {
         let bytes = serde_json::to_vec_pretty(&file)?;
         write_atomic(&self.own_path(), &bytes)?;
         if let Some(dir) = &self.sync_dir {
-            std::fs::create_dir_all(dir).with_context(|| format!("无法创建同步目录 {dir:?}"))?;
+            std::fs::create_dir_all(dir).with_context(|| format!("無法建立同步資料夾 {dir:?}"))?;
             write_atomic(&dir.join(format!("{}.json", self.writer)), &bytes)?;
         }
         Ok(())
@@ -229,7 +229,7 @@ fn mirror_files(dir: &Path) -> Result<Vec<PathBuf>> {
     let entries = match std::fs::read_dir(dir) {
         Ok(entries) => entries,
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(paths),
-        Err(error) => return Err(error).with_context(|| format!("无法读取同步目录 {dir:?}")),
+        Err(error) => return Err(error).with_context(|| format!("無法讀取同步資料夾 {dir:?}")),
     };
     for entry in entries {
         if paths.len() >= MAX_FILES {
@@ -310,7 +310,7 @@ pub(super) fn parse(input: &str) -> Vec<String> {
 }
 
 fn write_atomic(path: &Path, bytes: &[u8]) -> Result<()> {
-    let parent = path.parent().context("标签文件路径无效")?;
+    let parent = path.parent().context("標籤檔案路徑無效")?;
     std::fs::create_dir_all(parent)?;
     let temp = parent.join(format!(".tags-{}.tmp", uuid::Uuid::new_v4().simple()));
     let result = (|| -> Result<()> {
@@ -327,7 +327,7 @@ fn write_atomic(path: &Path, bytes: &[u8]) -> Result<()> {
     if result.is_err() {
         let _ = std::fs::remove_file(&temp);
     }
-    result.with_context(|| format!("无法写入标签文件 {path:?}"))
+    result.with_context(|| format!("無法寫入標籤檔案 {path:?}"))
 }
 
 #[cfg(test)]
@@ -348,23 +348,23 @@ mod tests {
     #[test]
     fn later_write_wins_per_device() {
         let mut into = BTreeMap::new();
-        merge(&mut into, BTreeMap::from([(device_id(1), entry(9, &["旧"]))]));
-        merge(&mut into, BTreeMap::from([(device_id(1), entry(4, &["更旧"]))]));
+        merge(&mut into, BTreeMap::from([(device_id(1), entry(9, &["舊"]))]));
+        merge(&mut into, BTreeMap::from([(device_id(1), entry(4, &["更舊"]))]));
         merge(&mut into, BTreeMap::from([(device_id(1), entry(12, &[]))]));
         let stored = &into[&device_id(1)];
-        assert!(stored.tags.is_empty(), "清空的写入必须留下记录");
+        assert!(stored.tags.is_empty(), "清空的寫入必須留下記錄");
         assert_eq!(stored.ts, 12);
     }
 
     #[test]
     fn merge_is_order_independent() {
         let one = BTreeMap::from([
-            (device_id(1), entry(5, &["家里"])),
+            (device_id(1), entry(5, &["家裡"])),
             (device_id(2), entry(7, &["公司"])),
         ]);
         let two = BTreeMap::from([
-            (device_id(1), entry(6, &["主力机"])),
-            (device_id(2), entry(3, &["备用"])),
+            (device_id(1), entry(6, &["主力機"])),
+            (device_id(2), entry(3, &["備用"])),
         ]);
         let mut forward = BTreeMap::new();
         merge(&mut forward, one.clone());
@@ -373,26 +373,26 @@ mod tests {
         merge(&mut backward, two);
         merge(&mut backward, one);
         assert_eq!(forward, backward);
-        assert_eq!(forward[&device_id(1)].tags, vec!["主力机".to_owned()]);
+        assert_eq!(forward[&device_id(1)].tags, vec!["主力機".to_owned()]);
         assert_eq!(forward[&device_id(2)].tags, vec!["公司".to_owned()]);
     }
 
     #[test]
     fn equal_timestamp_unions_tags() {
         let mut into = BTreeMap::new();
-        merge(&mut into, BTreeMap::from([(device_id(1), entry(5, &["家里"]))]));
+        merge(&mut into, BTreeMap::from([(device_id(1), entry(5, &["家裡"]))]));
         merge(&mut into, BTreeMap::from([(device_id(1), entry(5, &["公司"]))]));
         assert_eq!(
             into[&device_id(1)].tags,
-            vec!["家里".to_owned(), "公司".to_owned()]
+            vec!["家裡".to_owned(), "公司".to_owned()]
         );
     }
 
     #[test]
     fn parse_splits_and_dedupes() {
         assert_eq!(
-            parse(" 家里,公司 #主力机，家里"),
-            vec!["家里".to_owned(), "公司".to_owned(), "主力机".to_owned()]
+            parse(" 家裡,公司 #主力機，家裡"),
+            vec!["家裡".to_owned(), "公司".to_owned(), "主力機".to_owned()]
         );
         assert_eq!(parse("   "), Vec::<String>::new());
     }
@@ -439,24 +439,24 @@ mod tests {
         let second = device_id(2);
 
         let mut left = machine("left");
-        left.set(&first, vec!["家里".to_owned()]).unwrap();
+        left.set(&first, vec!["家裡".to_owned()]).unwrap();
         left.set(&second, vec!["公司".to_owned()]).unwrap();
 
         let mut right = machine("right");
-        assert_eq!(right.tags(&first), ["家里".to_owned()]);
-        right.set(&first, vec!["主力机".to_owned()]).unwrap();
+        assert_eq!(right.tags(&first), ["家裡".to_owned()]);
+        right.set(&first, vec!["主力機".to_owned()]).unwrap();
         assert_eq!(right.tags(&second), ["公司".to_owned()]);
 
         left.reload();
-        assert_eq!(left.tags(&first), ["主力机".to_owned()], "后写的赢");
+        assert_eq!(left.tags(&first), ["主力機".to_owned()], "後寫的贏");
 
         // 清空也是一次写入，不能被另一台的旧文件复活。
         right.set(&first, Vec::new()).unwrap();
         left.reload();
-        assert!(left.tags(&first).is_empty(), "删除必须保留记录");
+        assert!(left.tags(&first).is_empty(), "刪除必須保留記錄");
 
         // 各写各的文件，同步目录里不会有第二份自己。
-        left.set(&second, vec!["备用".to_owned()]).unwrap();
+        left.set(&second, vec!["備用".to_owned()]).unwrap();
         assert!(shared.join("left.json").is_file());
         assert!(shared.join("right.json").is_file());
         assert_eq!(std::fs::read_dir(&shared).unwrap().count(), 2);
@@ -479,10 +479,10 @@ mod tests {
             },
         )
         .unwrap();
-        store.set(&device_id(1), vec!["家里".to_owned()]).unwrap();
+        store.set(&device_id(1), vec!["家裡".to_owned()]).unwrap();
         assert_eq!(store.report().skipped, 1);
         assert!(store.report().error.is_none());
-        assert_eq!(store.tags(&device_id(1)), ["家里".to_owned()]);
+        assert_eq!(store.tags(&device_id(1)), ["家裡".to_owned()]);
         std::fs::remove_dir_all(&base).unwrap();
     }
 }

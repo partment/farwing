@@ -33,13 +33,13 @@ const PACKAGE: Package = Package {
 };
 #[derive(Debug, thiserror::Error)]
 #[error(
-    "虚拟显示驱动仍有显示器。请先接通其他显示器、结束远程连接并等待兜底屏回收，再更换或卸载驱动"
+    "虛擬顯示驅動程式仍有顯示器。請先接通其他顯示器、結束遠端連線並等待備援螢幕回收，再更換或解除安裝驅動程式"
 )]
 pub(crate) struct DriverInUse;
 pub(crate) fn status() -> Result<Status> {
     let mut status = PACKAGE.status()?;
     if status.ready && Driver::device_instance().is_err() {
-        status.label = "已安装，显示接口未就绪".into();
+        status.label = "已安裝，顯示介面尚未準備好".into();
         status.ready = false;
     }
     Ok(status)
@@ -82,7 +82,7 @@ fn removal_plan() -> Result<Removal> {
             }
         }
         if Driver::device_instance().is_ok() {
-            drop(Driver::open().context("虚拟显示驱动正在使用中，无法卸载")?);
+            drop(Driver::open().context("虛擬顯示驅動程式正在使用中，無法解除安裝")?);
         }
     }
     Ok(plan)
@@ -91,7 +91,7 @@ pub(crate) fn uninstall() -> Result<bool> {
     let _serial = super::recovery::Serial::acquire()?;
     let reboot = removal_plan()?.execute()?;
     if !reboot {
-        ensure!(!status()?.removable, "卸载尚未完成，请重新检查驱动状态");
+        ensure!(!status()?.removable, "解除安裝尚未完成，請重新檢查驅動程式狀態");
     }
     Ok(reboot)
 }

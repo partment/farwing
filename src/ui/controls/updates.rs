@@ -112,9 +112,9 @@ pub(crate) fn update_prepared_notice(ctx: &egui::Context) -> bool {
                     ui.horizontal(|ui| {
                         dialog_icon(ui, DialogIcon::Ready, 32.0);
                         ui.add_space(2.0);
-                        ui.label(RichText::new("被控端更新已准备就绪").size(theme::COMPACT_TEXT));
+                        ui.label(RichText::new("被控端更新已準備準備完成").size(theme::COMPACT_TEXT));
                         ui.with_layout(egui::Layout::right_to_left(Align::Center), |ui| {
-                            postpone = ui.add(secondary("暂不安装")).clicked();
+                            postpone = ui.add(secondary("暫時不安裝")).clicked();
                         });
                     });
                 });

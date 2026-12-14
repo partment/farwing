@@ -17,7 +17,7 @@ pub(crate) struct Screen {
     pub identity: Option<String>,
 }
 #[derive(Debug, thiserror::Error)]
-#[error("当前连接的显示器已断开")]
+#[error("目前連線的顯示器已中斷連線")]
 pub(crate) struct SourceGone;
 
 /// Ignore device paths returned as display names by some remote implementations.
@@ -40,7 +40,7 @@ impl Screen {
     pub(crate) fn label(&self) -> String {
         monitor_name(&self.display_name)
             .map(str::to_owned)
-            .unwrap_or_else(|| format!("显示器 {}", i64::from(self.id) + 1))
+            .unwrap_or_else(|| format!("顯示器 {}", i64::from(self.id) + 1))
     }
 }
 
@@ -58,7 +58,7 @@ pub(crate) fn source_id(identity: &str) -> anyhow::Result<i32> {
     if let Some(id) = ids.get(identity) {
         return Ok(*id);
     }
-    let id = i32::try_from(ids.len()).context("显示器标识已耗尽")?;
+    let id = i32::try_from(ids.len()).context("顯示器識別碼已耗盡")?;
     ids.insert(identity.to_owned(), id);
     Ok(id)
 }

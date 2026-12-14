@@ -46,9 +46,9 @@ impl PowerProgress {
         if observed {
             self.waiting = false;
             self.message = match self.action {
-                PowerAction::Wake => "设备已上线",
-                PowerAction::Shutdown => "设备已离线",
-                PowerAction::Reboot => "已观察到设备离线后重新上线",
+                PowerAction::Wake => "裝置已上線",
+                PowerAction::Shutdown => "裝置已離線",
+                PowerAction::Reboot => "已觀察到裝置離線後重新上線",
             }
             .into();
             let auto_connect = self.auto_connect && self.action == PowerAction::Reboot;
@@ -66,16 +66,16 @@ impl PowerProgress {
 impl DeviceCenterApp {
     pub(super) fn power_available(&self, device: &DeviceInfo, action: PowerAction) -> Result<()> {
         if self.mutation_pending || self.logout_pending || self.login_running {
-            anyhow::bail!("正在处理账号或设备操作");
+            anyhow::bail!("正在處理帳號或裝置操作");
         }
         if self
             .power_progress
             .get(&device.device_id)
             .is_some_and(|p| p.waiting)
         {
-            anyhow::bail!("正在等待该设备的电源操作结果");
+            anyhow::bail!("正在等待該裝置的電源操作結果");
         }
-        let catalog = self.catalog.as_ref().context("等待完整设备清单")?;
+        let catalog = self.catalog.as_ref().context("等待完整裝置清單")?;
         if device.device_id == catalog.groups.current_device_id
             || !catalog
                 .groups
@@ -83,7 +83,7 @@ impl DeviceCenterApp {
                 .iter()
                 .any(|d| d.device_id == device.device_id)
         {
-            anyhow::bail!("仅支持本账号绑定的远端电脑");
+            anyhow::bail!("僅支援本帳號綁定的遠端電腦");
         }
         action.check(device, &catalog.features)
     }
@@ -155,9 +155,9 @@ impl DeviceCenterApp {
                 // 等待都超时了，别再惦记着替他连。
                 progress.auto_connect = false;
                 progress.message = match progress.action {
-                    PowerAction::Wake => "等待超时，尚未确认上线；请检查远端电源及唤醒条件",
-                    PowerAction::Shutdown => "等待超时，尚未确认设备离线；请检查远端状态",
-                    PowerAction::Reboot => "尚未确认离线再上线，不能据此判定重启成功或失败",
+                    PowerAction::Wake => "等待逾時，尚未確認上線。請檢查遠端電源及喚醒條件",
+                    PowerAction::Shutdown => "等待逾時，尚未確認裝置離線。請檢查遠端狀態",
+                    PowerAction::Reboot => "尚未確認離線再上線，不能據此判定重新啟動成功或失敗",
                 }
                 .into();
             }

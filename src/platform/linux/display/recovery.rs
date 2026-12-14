@@ -23,7 +23,7 @@ impl Serial {
             .truncate(false)
             .write(true)
             .open(&path)
-            .with_context(|| format!("无法打开显示操作锁 {}", path.display()))?;
+            .with_context(|| format!("無法開啟顯示操作鎖 {}", path.display()))?;
         loop {
             // SAFETY: flock on a descriptor this function owns.
             if unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_EX) } == 0 {
@@ -32,7 +32,7 @@ impl Serial {
             let error = std::io::Error::last_os_error();
             ensure!(
                 error.kind() == std::io::ErrorKind::Interrupted,
-                "无法取得显示操作锁：{error}"
+                "無法取得顯示操作鎖：{error}"
             );
         }
     }
@@ -73,24 +73,24 @@ fn birth(pid: u32) -> Result<Option<u64>> {
     // The command name is parenthesised and may itself contain spaces or
     // parentheses; fields resume after the last ')'. starttime is field 22,
     // the 20th after the name.
-    let rest = stat.rsplit_once(')').context("无法解析进程状态")?.1;
+    let rest = stat.rsplit_once(')').context("無法解析處理程序狀態")?.1;
     let mut fields = rest.split_ascii_whitespace();
-    let state = fields.next().context("无法解析进程状态")?;
+    let state = fields.next().context("無法解析處理程序狀態")?;
     if state == "Z" || state == "X" {
         return Ok(None);
     }
-    let start = fields.nth(18).context("无法解析进程启动时间")?;
+    let start = fields.nth(18).context("無法解析處理程序啟動時間")?;
     Ok(Some(start.parse()?))
 }
 
 pub(crate) fn current_birth() -> Result<u64> {
-    birth(std::process::id())?.context("无法读取本进程启动时间")
+    birth(std::process::id())?.context("無法讀取本處理程序啟動時間")
 }
 pub(crate) fn owner_alive(pid: u32, created: u64) -> Result<bool> {
     Ok(birth(pid)? == Some(created))
 }
 pub(crate) fn parent(pid: u32, created: u64) -> Result<Handle> {
-    ensure!(owner_alive(pid, created)?, "显示拥有者进程已更换");
+    ensure!(owner_alive(pid, created)?, "顯示擁有者處理程序已更換");
     Ok(Handle {
         pid,
         birth: created,
@@ -137,13 +137,13 @@ pub(crate) fn start_guard(token: &str) -> Result<()> {
             return Ok(());
         }
         if let Some(status) = child.try_wait()? {
-            bail!("显示恢复守护未就绪：{status}");
+            bail!("顯示恢復守護尚未準備好：{status}");
         }
         std::thread::sleep(Duration::from_millis(20));
     }
     let _ = child.kill();
     let _ = child.wait();
-    bail!("显示恢复守护未就绪：超时")
+    bail!("顯示恢復守護尚未準備好：逾時")
 }
 pub(crate) fn ready(token: &str) -> Result<()> {
     std::fs::write(ready_marker(token)?, [])?;

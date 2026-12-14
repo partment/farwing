@@ -29,11 +29,11 @@ impl Segment {
         // the segment is marked for removal as soon as the server holds it, so
         // it cannot outlive this process.
         let shmid = unsafe { libc::shmget(libc::IPC_PRIVATE, size, libc::IPC_CREAT | 0o600) };
-        ensure!(shmid >= 0, "分配共享内存失败");
+        ensure!(shmid >= 0, "設定共用記憶體失敗");
         let address = unsafe { libc::shmat(shmid, std::ptr::null(), 0) };
         if address as isize == -1 {
             unsafe { libc::shmctl(shmid, libc::IPC_RMID, std::ptr::null_mut()) };
-            bail!("映射共享内存失败");
+            bail!("對應共用記憶體失敗");
         }
         let id = connection.generate_id()?;
         let attached = connection
@@ -43,7 +43,7 @@ impl Segment {
         unsafe { libc::shmctl(shmid, libc::IPC_RMID, std::ptr::null_mut()) };
         if let Err(error) = attached {
             unsafe { libc::shmdt(address) };
-            return Err(error.context("X 服务器无法附加共享内存"));
+            return Err(error.context("X 伺服器無法附加共用記憶體"));
         }
         Ok(Self {
             id,
@@ -93,9 +93,9 @@ impl Grab {
         // the X clients' pixels: a capture would stream a black desktop.
         ensure!(
             !super::wayland_session(),
-            "Wayland 会话中 X11 只能看到 X 客户端的窗口"
+            "Wayland 工作階段中 X11 只能看到 X 用戶端的視窗"
         );
-        let (connection, screen_index) = x11rb::connect(None).context("连接 X11 显示失败")?;
+        let (connection, screen_index) = x11rb::connect(None).context("連線 X11 顯示失敗")?;
         let setup = connection.setup();
         let root_screen = &setup.roots[screen_index];
         let root = root_screen.root;
@@ -105,12 +105,12 @@ impl Grab {
             .pixmap_formats
             .iter()
             .find(|format| format.depth == root_screen.root_depth)
-            .context("X 服务器没有根窗口深度对应的像素格式")?;
+            .context("X 伺服器沒有根視窗深度對應的像素格式")?;
         ensure!(
             format.bits_per_pixel == 32
                 && matches!(root_screen.root_depth, 24 | 32)
                 && setup.image_byte_order == x11rb::protocol::xproto::ImageOrder::LSB_FIRST,
-            "只支持 32 位小端 TrueColor 桌面"
+            "只支援 32 位小端 TrueColor 桌面"
         );
         let size = screen.width as usize * screen.height as usize * 4;
         let grabber = match connection
@@ -155,18 +155,18 @@ impl Grab {
     /// leaves undefined is the reader's to ignore: the scaler writes alpha.
     pub fn grab(&mut self, screen: &Screen, cursor: bool) -> Result<()> {
         let (x, y) = (
-            i16::try_from(screen.left).context("显示器坐标超出 X11 范围")?,
-            i16::try_from(screen.top).context("显示器坐标超出 X11 范围")?,
+            i16::try_from(screen.left).context("顯示器座標超出 X11 範圍")?,
+            i16::try_from(screen.top).context("顯示器座標超出 X11 範圍")?,
         );
         let (width, height) = (
-            u16::try_from(screen.width).context("显示器宽度超出 X11 范围")?,
-            u16::try_from(screen.height).context("显示器高度超出 X11 范围")?,
+            u16::try_from(screen.width).context("顯示器寬度超出 X11 範圍")?,
+            u16::try_from(screen.height).context("顯示器高度超出 X11 範圍")?,
         );
         let length = usize::from(width) * usize::from(height) * 4;
         self.length = 0;
         match &self.grabber {
             Grabber::Shm(segment) => {
-                ensure!(segment.size >= length, "共享内存小于所选显示器");
+                ensure!(segment.size >= length, "共用記憶體小於所選顯示器");
                 self.connection
                     .shm_get_image(
                         self.root,
@@ -180,15 +180,15 @@ impl Grab {
                         0,
                     )?
                     .reply()
-                    .context("读取屏幕画面失败")?;
+                    .context("讀取螢幕畫面失敗")?;
             }
             Grabber::Plain => {
                 let reply = self
                     .connection
                     .get_image(ImageFormat::Z_PIXMAP, self.root, x, y, width, height, !0)?
                     .reply()
-                    .context("读取屏幕画面失败")?;
-                ensure!(reply.data.len() >= length, "屏幕画面数据不完整");
+                    .context("讀取螢幕畫面失敗")?;
+                ensure!(reply.data.len() >= length, "螢幕畫面資料不完整");
                 self.plain = reply.data;
             }
         }
@@ -221,7 +221,7 @@ impl Grab {
         let (width, height) = (i32::from(image.width), i32::from(image.height));
         ensure!(
             image.cursor_image.len() >= (width * height) as usize,
-            "光标图像不完整"
+            "游標影像不完整"
         );
         let origin_x = i32::from(image.x) - i32::from(image.xhot) - screen.left;
         let origin_y = i32::from(image.y) - i32::from(image.yhot) - screen.top;

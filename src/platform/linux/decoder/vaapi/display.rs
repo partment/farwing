@@ -67,7 +67,7 @@ fn open_render_node(path: &str) -> Option<Rc<Display>> {
         Ok(display) => Some(display),
         Err(cros_libva::OpenDrmDisplayError::VaInitialize(_)) if nvidia_node(path) => {
             let display = Display::open_drm_display_with_driver(path, Some(c"nvidia")).ok()?;
-            tracing::debug!(path, "VA-API 按 NVIDIA 驱动名重试成功");
+            tracing::debug!(path, "VA-API 按 NVIDIA 驅動程式名再試一次成功");
             Some(display)
         }
         Err(_) => None,
@@ -322,17 +322,17 @@ mod dmabuf_probe {
     ///
     /// `cargo test --release --lib -- --ignored --nocapture vaapi_surface_exports_into_wgpu`
     #[test]
-    #[ignore = "需要 render node 上与 wgpu 同一张卡，且驱动支持 VK_EXT_image_drm_format_modifier"]
+    #[ignore = "需要 render node 上與 wgpu 同一張卡，且驅動程式支援 VK_EXT_image_drm_format_modifier"]
     fn vaapi_surface_exports_into_wgpu() {
         const WIDTH: u32 = 256;
         const HEIGHT: u32 = 128;
-        let display = display().expect("VA-API 打不开");
+        let display = display().expect("VA-API 打不開");
         let format = display
             .query_image_formats()
-            .expect("查不到图像格式")
+            .expect("查不到影像格式")
             .into_iter()
             .find(|format| format.fourcc == VA_FOURCC_NV12)
-            .expect("驱动不提供 NV12");
+            .expect("驅動程式不提供 NV12");
         let surfaces = display
             .create_surfaces(
                 RT_FORMAT_YUV420,
@@ -344,7 +344,7 @@ mod dmabuf_probe {
                 Some(UsageHint::USAGE_HINT_DECODER | UsageHint::USAGE_HINT_EXPORT),
                 vec![(); 1],
             )
-            .expect("分配 surface 失败");
+            .expect("設定 surface 失敗");
         let surface = &surfaces[0];
 
         // 图案同时依赖 x 与 y：行距猜错、原点偏移都会读出来不对。
@@ -353,7 +353,7 @@ mod dmabuf_probe {
             .collect();
         {
             let mut image = Image::create_from(surface, format, (WIDTH, HEIGHT), (WIDTH, HEIGHT))
-                .expect("vaCreateImage 失败");
+                .expect("vaCreateImage 失敗");
             let info = *image.image();
             let (offset, pitch) = (info.offsets[0] as usize, info.pitches[0] as usize);
             let (chroma_offset, chroma_pitch) = (info.offsets[1] as usize, info.pitches[1] as usize);
@@ -369,9 +369,9 @@ mod dmabuf_probe {
             }
         }
 
-        let prime = surface.export_prime().expect("导出 dma-buf 失败");
+        let prime = surface.export_prime().expect("匯出 dma-buf 失敗");
         eprintln!(
-            "导出：fourcc=0x{:08x} {}x{} 对象={} 层={}",
+            "匯出：fourcc=0x{:08x} {}x{} 物件={} 層={}",
             prime.fourcc,
             prime.width,
             prime.height,
@@ -380,13 +380,13 @@ mod dmabuf_probe {
         );
         for (index, object) in prime.objects.iter().enumerate() {
             eprintln!(
-                "  对象 {index}：修饰符 0x{:x}，{} 字节",
+                "  物件 {index}：修飾符 0x{:x}，{} 位元組",
                 object.drm_format_modifier, object.size
             );
         }
         let layer = &prime.layers[0];
         eprintln!(
-            "  层：drm_format=0x{:08x} 平面数={}",
+            "  層：drm_format=0x{:08x} 平面數={}",
             layer.drm_format, layer.num_planes
         );
         for plane in 0..layer.num_planes as usize {
@@ -402,10 +402,10 @@ mod dmabuf_probe {
         });
         let adapter =
             pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions::default()))
-                .expect("没有 Vulkan 适配器");
-        eprintln!("适配器：{:?}", adapter.get_info());
+                .expect("沒有 Vulkan 介面卡");
+        eprintln!("介面卡：{:?}", adapter.get_info());
         let features = adapter.features() & wgpu::Features::VULKAN_EXTERNAL_MEMORY_DMA_BUF;
-        eprintln!("导入特性：{features:?}");
+        eprintln!("匯入特性：{features:?}");
         let (device, queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
             label: Some("dmabuf-probe"),
             required_features: features,
@@ -414,7 +414,7 @@ mod dmabuf_probe {
             trace: wgpu::Trace::Off,
             experimental_features: wgpu::ExperimentalFeatures::disabled(),
         }))
-        .expect("创建 Vulkan 设备失败");
+        .expect("建立 Vulkan 裝置失敗");
 
         // 一块 dma-buf 可以导出多次，每次导入都会接管 fd，所以要一份一份 dup。
         let import = |plane: usize,
@@ -438,7 +438,7 @@ mod dmabuf_probe {
                 view_formats: Vec::new(),
             };
             let handle = unsafe { device.as_hal::<wgpu::hal::api::Vulkan>() }
-                .ok_or("设备不是 Vulkan")?;
+                .ok_or("裝置不是 Vulkan")?;
             let hal = unsafe {
                 handle.texture_from_dmabuf_fd(
                     object.fd.try_clone().map_err(|e| e.to_string())?,
@@ -470,15 +470,15 @@ mod dmabuf_probe {
         };
 
         let luma = import(0, (WIDTH, HEIGHT), wgpu::TextureFormat::R8Unorm)
-            .unwrap_or_else(|error| panic!("Y 平面导入失败：{error}"));
-        eprintln!("Y 平面导入成功：R8");
+            .unwrap_or_else(|error| panic!("Y 平面匯入失敗：{error}"));
+        eprintln!("Y 平面匯入成功：R8");
         match import(
             1,
             (WIDTH / 2, HEIGHT / 2),
             wgpu::TextureFormat::Rg8Unorm,
         ) {
-            Ok(_) => eprintln!("色度平面导入成功：R8G8"),
-            Err(error) => eprintln!("色度平面导入失败（Y 能导就还能走单平面的路）：{error}"),
+            Ok(_) => eprintln!("色度平面匯入成功：R8G8"),
+            Err(error) => eprintln!("色度平面匯入失敗（Y 能導就還能走單平面的路）：{error}"),
         }
 
         let bytes_per_row = WIDTH.div_ceil(256) * 256;
@@ -515,15 +515,15 @@ mod dmabuf_probe {
         slice.map_async(wgpu::MapMode::Read, |_| {});
         device
             .poll(wgpu::PollType::wait_indefinitely())
-            .expect("等待 GPU 失败");
-        let mapped = slice.get_mapped_range().expect("映射回读缓冲失败");
+            .expect("等待 GPU 失敗");
+        let mapped = slice.get_mapped_range().expect("對應回讀緩衝失敗");
         let wrong = (0..HEIGHT as usize)
             .filter(|y| {
                 mapped[y * bytes_per_row as usize..][..WIDTH as usize]
                     != expected[y * WIDTH as usize..][..WIDTH as usize]
             })
             .count();
-        eprintln!("读回 Y 平面：{} 行与图案不符（共 {HEIGHT} 行）", wrong);
-        assert_eq!(wrong, 0, "导入的纹理内容不对，说明平面布局或修饰符没对上");
+        eprintln!("讀回 Y 平面：{} 行與圖案不符（共 {HEIGHT} 行）", wrong);
+        assert_eq!(wrong, 0, "匯入的紋理內容不對，說明平面設定或修飾符沒對上");
     }
 }

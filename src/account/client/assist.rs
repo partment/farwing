@@ -79,14 +79,14 @@ impl AuthenticatedClient {
                     Ok(Some(saved)) => device.saved_code = saved.code,
                     Ok(None) => {}
                     Err(_) => {
-                        lists.code_error = Some("无法读取本机保存的验证码，可手动输入后连接".into())
+                        lists.code_error = Some("無法讀取本機儲存的驗證碼，可手動輸入後連線".into())
                     }
                 }
             }
             lists
         })
         .await
-        .context("读取本机验证码任务中断")
+        .context("讀取本機驗證碼工作中斷")
     }
 
     pub(crate) async fn resolve_assist_code(
@@ -105,7 +105,7 @@ impl AuthenticatedClient {
             None => Ok((String::new(), publisher_id)),
         })
         .await
-        .context("读取本机验证码任务中断")?
+        .context("讀取本機驗證碼工作中斷")?
     }
 
     pub(crate) async fn remember_assist_code(
@@ -115,18 +115,18 @@ impl AuthenticatedClient {
         code: String,
     ) -> Result<()> {
         if !self.is_active() {
-            bail!("账号会话已结束");
+            bail!("帳號工作階段已結束");
         }
         let store = crate::account::auth::AssistCodeStore::new(self.session.user_id())?;
         let ended = self.ended();
         tokio::task::spawn_blocking(move || {
             if ended.is_cancelled() {
-                bail!("账号会话已结束");
+                bail!("帳號工作階段已結束");
             }
             store.save(&id, &publisher_id, code)
         })
         .await
-        .context("保存本机验证码任务中断")?
+        .context("儲存本機驗證碼工作中斷")?
     }
 
     pub(crate) async fn save_assist_favorite(
@@ -142,7 +142,7 @@ impl AuthenticatedClient {
         if let Some(code) = code {
             self.remember_assist_code(saved.connect_id, saved.publisher_device_id, code)
                 .await
-                .context("收藏已更新，但本机验证码未保存")?;
+                .context("已更新常用裝置，但本機驗證碼未儲存")?;
         }
         Ok(())
     }
@@ -151,7 +151,7 @@ impl AuthenticatedClient {
         let id = normalize_connect_id(id)?;
         let remark = remark.trim();
         if remark.chars().any(char::is_control) {
-            bail!("备注不能包含控制字符");
+            bail!("備註不能包含控制字元");
         }
         let current = self.assist_saved(SavedKind::Favorites).await?;
         let time = current
@@ -186,7 +186,7 @@ impl AuthenticatedClient {
         {
             return Ok(saved);
         }
-        bail!("收藏未确认保存，请刷新后检查设备 ID")
+        bail!("無法確認常用裝置是否已儲存，請重新整理後檢查裝置 ID")
     }
     pub(crate) async fn delete_assist_saved(
         &self,
@@ -218,7 +218,7 @@ impl AuthenticatedClient {
                 .iter()
                 .any(|d| d.publisher_device_id == publisher_id)
             {
-                bail!("删除结果未确认，请刷新检查；未自动重复提交");
+                bail!("刪除結果未確認，請重新整理檢查。未自動重複提交");
             }
         }
         self.remove_unused_assist_codes(removed).await
@@ -233,7 +233,7 @@ impl AuthenticatedClient {
                 return Err(error);
             }
             if !self.assist_saved(SavedKind::Recent).await?.is_empty() {
-                bail!("清空结果未确认，请刷新检查；未自动重复提交");
+                bail!("清空結果未確認，請重新整理檢查。未自動重複提交");
             }
         }
         self.remove_unused_assist_codes(previous).await
@@ -247,7 +247,7 @@ impl AuthenticatedClient {
             self.assist_saved(SavedKind::Recent),
             self.assist_saved(SavedKind::Favorites),
         )
-        .context("记录已移除，但验证码清理尚未确认")?;
+        .context("記錄已移除，但驗證碼清理尚未確認")?;
         let store = crate::account::auth::AssistCodeStore::new(self.session.user_id())?;
         tokio::task::spawn_blocking(move || {
             for device in candidates {
@@ -262,6 +262,6 @@ impl AuthenticatedClient {
             Ok(())
         })
         .await
-        .context("验证码清理任务中断")?
+        .context("驗證碼清理工作中斷")?
     }
 }

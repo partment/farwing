@@ -10,8 +10,8 @@ pub(crate) struct Store(PathBuf);
 impl Store {
     pub(crate) fn new(account: &str, device: &str) -> Result<Self> {
         crate::account::api::validate_device_id(device)?;
-        ensure!(!account.is_empty(), "无法确定规则所属账号");
-        let base = crate::platform::paths::local_app_data().context("本地设置目录不可用")?;
+        ensure!(!account.is_empty(), "無法確定規則所屬帳號");
+        let base = crate::platform::paths::local_app_data().context("本機設定資料夾不可用")?;
         Ok(Self(
             base.join("OpenUUYC")
                 .join("port-mapping")
@@ -27,14 +27,14 @@ impl Store {
         };
         let mut bytes = Vec::new();
         file.take(1_048_577).read_to_end(&mut bytes)?;
-        ensure!(bytes.len() <= 1_048_576, "规则文件过大");
-        let rules: Vec<Rule> = serde_json::from_slice(&bytes).context("端口转发规则文件无效")?;
+        ensure!(bytes.len() <= 1_048_576, "規則檔案過大");
+        let rules: Vec<Rule> = serde_json::from_slice(&bytes).context("連接埠轉送規則檔案無效")?;
         validate(&rules)?;
         Ok(rules)
     }
     pub(crate) fn save(&self, rules: &[Rule]) -> Result<()> {
         validate(rules)?;
-        std::fs::create_dir_all(self.0.parent().context("规则路径无效")?)?;
+        std::fs::create_dir_all(self.0.parent().context("規則路徑無效")?)?;
         let tmp = self
             .0
             .with_extension(format!("{}.tmp", uuid::Uuid::new_v4()));
@@ -56,11 +56,11 @@ impl Store {
     }
 }
 fn validate(rules: &[Rule]) -> Result<()> {
-    ensure!(rules.len() <= 256, "规则过多");
+    ensure!(rules.len() <= 256, "規則過多");
     let mut ids = std::collections::HashSet::new();
     for rule in rules {
         rule.validate()?;
-        ensure!(ids.insert(rule.id), "规则编号重复");
+        ensure!(ids.insert(rule.id), "規則編號重複");
     }
     Ok(())
 }

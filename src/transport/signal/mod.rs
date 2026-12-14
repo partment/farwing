@@ -893,11 +893,11 @@ impl SignalSession {
                     let (Some(peer), Some(info)) = (primary_peer.as_ref(), primary_control.as_ref()) else { continue; };
                     let Some((_, network)) = network.as_ref() else { continue; };
                     if !peer.can_switch_ice_network() || !self.transport.is_connected() {
-                        network.fail("当前连接尚未就绪，无法切换线路");
+                        network.fail("目前連線尚未準備好，無法切換連線路徑");
                         continue;
                     }
                     if info.force_relay && !relay {
-                        network.fail("本次连接要求使用中转");
+                        network.fail("這次連線要求使用轉送");
                         continue;
                     }
                     let (transport_type, attempt) = if relay { (1, 2) } else { (3, 3) };
@@ -914,7 +914,7 @@ impl SignalSession {
                         }
                         Err(error) => {
                             tracing::warn!(%error, relay, "manual network switch failed; retaining current path");
-                            network.fail("线路切换未完成，可稍后重试");
+                            network.fail("連線路徑切換未完成，可稍後再試一次");
                         }
                     }
                 }
@@ -1211,11 +1211,11 @@ impl SignalSession {
                     let info = control.as_ref().expect("manual switch session");
                     let network = network_control.as_ref().expect("manual switch state");
                     if !peer.can_switch_ice_network() || !self.transport.is_connected() {
-                        network.fail("当前连接尚未就绪，无法切换线路");
+                        network.fail("目前連線尚未準備好，無法切換連線路徑");
                         continue;
                     }
                     if info.force_relay && !relay {
-                        network.fail("本次连接要求使用中转");
+                        network.fail("這次連線要求使用轉送");
                         continue;
                     }
                     // Official manual ABI: enabled -> kRelay/attempt 2 (TURNS),
@@ -1231,7 +1231,7 @@ impl SignalSession {
                         }
                         Err(error) => {
                             tracing::warn!(%error, relay, "manual network switch failed; retaining current path");
-                            network.fail("线路切换未完成，可稍后重试");
+                            network.fail("連線路徑切換未完成，可稍後再試一次");
                         }
                     }
                 }

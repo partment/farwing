@@ -130,13 +130,13 @@ impl UpdateCheck {
                                 biased;
                                 _ = cancel_rx => None,
                                 result = tokio::time::timeout(Duration::from_secs(25), latest(allow_prerelease)) =>
-                                    Some(result.context("更新检查超时").and_then(|r|r)),
+                                    Some(result.context("更新檢查逾時").and_then(|r|r)),
                             }
                         });
                         runtime.shutdown_background();
                         result
                     }
-                    Err(error) => Some(Err(error).context("无法启动更新检查")),
+                    Err(error) => Some(Err(error).context("無法啟動更新檢查")),
                 };
                 if let Some(result) = result {
                     let _ = tx.send(result);
@@ -149,7 +149,7 @@ impl UpdateCheck {
                 self.cancel = Some(cancel_tx);
                 self.state = State::Checking;
             }
-            Err(error) => self.state = State::Failed(format!("无法启动更新检查：{error}")),
+            Err(error) => self.state = State::Failed(format!("無法啟動更新檢查：{error}")),
         }
     }
 
@@ -160,7 +160,7 @@ impl UpdateCheck {
         let result = match rx.try_recv() {
             Ok(result) => result,
             Err(TryRecvError::Empty) => return,
-            Err(TryRecvError::Disconnected) => Err(anyhow::anyhow!("更新检查未完成")),
+            Err(TryRecvError::Disconnected) => Err(anyhow::anyhow!("更新檢查未完成")),
         };
         self.pending = None;
         self.cancel = None;
@@ -209,7 +209,7 @@ async fn latest(allow_prerelease: bool) -> Result<State> {
         .timeout(Duration::from_secs(12))
         .user_agent(concat!("OpenUUYC/", env!("CARGO_PKG_VERSION")))
         .build()
-        .context("无法创建更新检查连接")?;
+        .context("無法建立更新檢查連線")?;
     if !allow_prerelease {
         return match fetch(&client, LATEST_RELEASE, 512 * 1024).await? {
             Some(body) => release_state(&body, env!("CARGO_PKG_VERSION")),
@@ -224,19 +224,19 @@ async fn latest(allow_prerelease: bool) -> Result<State> {
             if page == 1 {
                 return Ok(State::NoRelease);
             }
-            bail!("GitHub 版本列表读取不完整，请重试");
+            bail!("GitHub 版本清單讀取不完整，請再試一次");
         };
         total_bytes += body.len();
-        ensure!(total_bytes <= 8 * 1024 * 1024, "GitHub 版本列表过大");
+        ensure!(total_bytes <= 8 * 1024 * 1024, "GitHub 版本清單過大");
         let batch: Vec<Release> =
-            serde_json::from_slice(&body).context("无法解析 GitHub 版本列表")?;
+            serde_json::from_slice(&body).context("無法解析 GitHub 版本清單")?;
         let complete = batch.len() < 100;
         releases.extend(batch);
         if complete {
             return select_release(releases, env!("CARGO_PKG_VERSION"), true);
         }
     }
-    bail!("GitHub 版本列表过长，未完成检查")
+    bail!("GitHub 版本清單過長，未完成檢查")
 }
 
 async fn fetch(
@@ -252,28 +252,28 @@ async fn fetch(
             .header("X-GitHub-Api-Version", "2026-03-10"),
     )
     .await
-    .context("无法连接 GitHub，请检查网络后重试")?;
+    .context("無法連線 GitHub，請檢查網路後再試一次")?;
     match response.status() {
         reqwest::StatusCode::NOT_FOUND => return Ok(None),
         reqwest::StatusCode::FORBIDDEN | reqwest::StatusCode::TOO_MANY_REQUESTS => {
-            bail!("GitHub 暂时限制请求，请稍后重试")
+            bail!("GitHub 暫時限制請求，請稍後再試一次")
         }
         _ => {
             response
                 .error_for_status_ref()
-                .context("GitHub 更新检查失败")?;
+                .context("GitHub 更新檢查失敗")?;
             ensure!(
                 response.status().is_success(),
-                "GitHub 更新接口返回意外 HTTP 状态：{}",
+                "GitHub 更新介面返回意外 HTTP 狀態：{}",
                 response.status()
             );
         }
     }
     let mut body = Vec::new();
-    while let Some(chunk) = response.chunk().await.context("读取版本信息失败")? {
+    while let Some(chunk) = response.chunk().await.context("讀取版本資訊失敗")? {
         ensure!(
             body.len() + chunk.len() <= maximum_bytes,
-            "GitHub 版本信息过大"
+            "GitHub 版本資訊過大"
         );
         body.extend_from_slice(&chunk);
     }
@@ -310,7 +310,7 @@ fn select_release(releases: Vec<Release>, current: &str, allow_prerelease: bool)
 }
 
 fn release_state(body: &[u8], current: &str) -> Result<State> {
-    let release: Release = serde_json::from_slice(body).context("无法解析 GitHub 版本信息")?;
+    let release: Release = serde_json::from_slice(body).context("無法解析 GitHub 版本資訊")?;
     ensure!(
         !release.draft && !release.prerelease,
         "GitHub 未返回正式版本"
@@ -321,13 +321,13 @@ fn release_state(body: &[u8], current: &str) -> Result<State> {
             .strip_prefix('v')
             .unwrap_or(&release.tag_name),
     )
-    .context("GitHub 正式版本号格式不正确")?;
+    .context("GitHub 正式版本編號格式不正確")?;
     ensure!(version.pre.is_empty(), "GitHub 最新版本不是正式版本");
     state_for_release(release, version, current)
 }
 
 fn state_for_release(release: Release, version: semver::Version, current: &str) -> Result<State> {
-    let current = semver::Version::parse(current).context("当前程序版本号格式不正确")?;
+    let current = semver::Version::parse(current).context("目前程式版本編號格式不正確")?;
     match version.cmp_precedence(&current) {
         std::cmp::Ordering::Equal => Ok(State::Current),
         std::cmp::Ordering::Less => Ok(State::Ahead),

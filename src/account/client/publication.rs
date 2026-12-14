@@ -95,12 +95,12 @@ impl AuthenticatedClient {
                             readback_needed = true;
                             if let Err(error) = device.ensure(true).await {
                                 reporting::update(|s| {
-                                    s.registration = format!("上报失败：{error:#}")
+                                    s.registration = format!("回報失敗：{error:#}")
                                 });
                             }
                         }
                         Err(error) => reporting::update(|s| {
-                            s.registration = format!("信息读取失败：{error:#}")
+                            s.registration = format!("資訊讀取失敗：{error:#}")
                         }),
                         _ => {}
                     }
@@ -115,11 +115,11 @@ impl AuthenticatedClient {
                         {
                             Ok(detail) => reporting::update(|s| {
                                 s.server_details = detail.details;
-                                s.readback = "已读取服务端资料".into();
+                                s.readback = "已讀取伺服器端資料".into();
                                 s.readback_at = Some(chrono::Utc::now().timestamp());
                             }),
                             Err(error) => {
-                                reporting::update(|s| s.readback = format!("回读失败：{error:#}"))
+                                reporting::update(|s| s.readback = format!("回讀失敗：{error:#}"))
                             }
                         }
                     }
@@ -161,12 +161,12 @@ impl AuthenticatedClient {
                                 attempted_digest = hash.clone();
                                 reporting::update(|s| {
                                     s.wallpaper_digest = hash;
-                                    s.wallpaper = "正在核对壁纸上报".into();
+                                    s.wallpaper = "正在核對桌布回報".into();
                                 });
                                 let current = api.list_devices().await?.into_data()?;
                                 anyhow::ensure!(
                                     current.current_device.device_id == identity.device_id,
-                                    "当前注册设备与上报目标不一致"
+                                    "目前註冊裝置與回報目標不一致"
                                 );
                                 synchronize(
                                     api.clone(),
@@ -184,7 +184,7 @@ impl AuthenticatedClient {
                             source_seen = Some((source, card.logo));
                             if let Err(error) = result {
                                 reporting::update(|s| {
-                                    s.wallpaper = format!("上报未确认：{error:#}")
+                                    s.wallpaper = format!("回報未確認：{error:#}")
                                 });
                                 tracing::warn!(%error,"device wallpaper publication not confirmed");
                             }
@@ -211,7 +211,7 @@ impl AuthenticatedClient {
             tokio::select! {
                 biased;
                 _=ended.cancelled()=>{},
-                result=job=>if let Err(error)=result {reporting::update(|s|s.wallpaper=format!("上报任务已停止：{error:#}"));},
+                result=job=>if let Err(error)=result {reporting::update(|s|s.wallpaper=format!("回報工作已停止：{error:#}"));},
             }
         }));
     }
@@ -297,7 +297,7 @@ async fn synchronize(
         .await
         .map_err(|_| anyhow::anyhow!("wallpaper upload grant request failed"))?;
     verify_owner(&device, &identity, &session).await?;
-    reporting::update(|s| s.wallpaper = "正在上传并校验图片".into());
+    reporting::update(|s| s.wallpaper = "正在上傳並驗證圖片".into());
     let uploaded = crate::account::api::wallpaper::upload_wallpaper(grant, image).await?;
     verify_owner(&device, &identity, &session).await?;
 
@@ -327,7 +327,7 @@ async fn synchronize(
         && list.current_device.wallpaper_url == uploaded.url
     {
         reporting::update(|s| {
-            s.wallpaper = "已上传并确认".into();
+            s.wallpaper = "已上傳並確認".into();
             s.wallpaper_url = uploaded.url;
             s.wallpaper_at = Some(chrono::Utc::now().timestamp());
         });

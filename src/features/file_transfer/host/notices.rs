@@ -61,7 +61,7 @@ impl Journal {
         let notice = Notice {
             id: uuid::Uuid::new_v4().simple().to_string(),
             receiving,
-            name: "文件".into(),
+            name: "檔案".into(),
             updated: chrono::Utc::now().timestamp(),
             ..Default::default()
         };
@@ -90,9 +90,9 @@ impl Progress {
                     .to_string_lossy()
                     .into_owned()
             })
-            .unwrap_or_else(|| "空文件夹".into());
+            .unwrap_or_else(|| "空資料夾".into());
         if files.len() > 1 {
-            self.notice.name = format!("{} 等 {} 个文件", self.notice.name, files.len());
+            self.notice.name = format!("{} 等 {} 個檔案", self.notice.name, files.len());
         }
         self.notice.folder = folder.to_string_lossy().into_owned();
         self.emit();

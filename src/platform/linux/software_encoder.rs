@@ -20,7 +20,7 @@ impl Encoder {
     }
 
     pub fn new(size: (u32, u32), format: Format, rate: Rate) -> Result<Self> {
-        ensure!(Self::accepts(format), "软件编码不支持该格式");
+        ensure!(Self::accepts(format), "軟體編碼不支援該格式");
         let core = Core::new(Config {
             width: size.0,
             height: size.1,
@@ -65,7 +65,7 @@ impl Encoder {
         key: bool,
         cancel: &Arc<AtomicBool>,
     ) -> Result<Vec<Encoded>> {
-        ensure!(image.size() == self.size, "采集画面尺寸与编码器不一致");
+        ensure!(image.size() == self.size, "擷取畫面尺寸與編碼器不一致");
         self.frame_rate.input(timestamp);
         if key {
             self.core.request_keyframe();

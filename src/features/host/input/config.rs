@@ -38,10 +38,10 @@ impl Configuration {
                 Value::String(s) => s.into_bytes(),
                 other => serde_json::to_vec(&other)?,
             };
-            ensure!(bytes.len() <= 256 * 1024, "输入策略配置过大");
+            ensure!(bytes.len() <= 256 * 1024, "輸入策略設定過大");
             serde_json::from_slice(&bytes)
                 .map(Some)
-                .map_err(|_| anyhow::anyhow!("输入策略配置无效"))
+                .map_err(|_| anyhow::anyhow!("輸入策略設定無效"))
         };
         if let Some(config) = take("win_keylock_optimize")?
             && let Some(enabled) = config.get("enable").and_then(Value::as_bool)
@@ -80,16 +80,16 @@ impl Configuration {
         Ok(value)
     }
     pub fn validate(&self) -> Result<()> {
-        ensure!(self.games.len() <= 8192, "输入策略条目过多");
+        ensure!(self.games.len() <= 8192, "輸入策略項目過多");
         for (name, rule) in &self.games {
             ensure!(
                 !name.is_empty() && name.len() <= 512 && rule.mode <= 2,
-                "输入策略条目无效"
+                "輸入策略項目無效"
             );
         }
         ensure!(
             serde_json::to_vec(self)?.len() <= 384 * 1024,
-            "输入策略过大"
+            "輸入策略過大"
         );
         Ok(())
     }

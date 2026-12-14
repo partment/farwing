@@ -124,13 +124,13 @@ fn create_graphics(event_loop: &ActiveEventLoop, window: &Window) -> Result<Grap
     let instance = wgpu::Instance::new(desc);
     let probe = instance
         .create_surface(window)
-        .context("创建窗口绘制表面失败")?;
+        .context("建立視窗繪製表面失敗")?;
     let adapter = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
         power_preference: wgpu::PowerPreference::HighPerformance,
         compatible_surface: Some(&probe),
         ..Default::default()
     }))
-    .context("没有能在这个窗口上绘制的 GPU 适配器")?;
+    .context("沒有能在這個視窗上繪製的 GPU 介面卡")?;
     drop(probe);
     let info = adapter.get_info();
     tracing::info!(
@@ -158,7 +158,7 @@ fn create_graphics(event_loop: &ActiveEventLoop, window: &Window) -> Result<Grap
             experimental_features: wgpu::ExperimentalFeatures::disabled(),
         }),
     )
-    .context("创建 GPU 设备失败")?;
+    .context("建立 GPU 裝置失敗")?;
     let label = format!("{} · {:?}", info.name, info.backend);
     Ok(Graphics {
         instance,
@@ -229,7 +229,7 @@ impl UiPresenter {
         let (surface, config) = create_surface(&window, graphics)?;
         anyhow::ensure!(
             config.format == self.config.format,
-            "新窗口的绘制表面格式与保留的绘制资源不一致"
+            "新視窗的繪製表面格式與保留的繪製資源不一致"
         );
         self.config = config;
         self.size = nonzero_size(window.inner_size());
@@ -333,7 +333,7 @@ impl UiPresenter {
             }
             other => {
                 // Timeout or occluded: keep the frame and try again later.
-                tracing::debug!(?other, "窗口绘制表面暂时不可用");
+                tracing::debug!(?other, "視窗繪製表面暫時不可用");
                 self.pending_output = Some(output);
                 self.flush_writes();
                 context.request_repaint();
@@ -418,7 +418,7 @@ impl UiPresenter {
         // does. Without this the buffers pile up at the video bitrate, a few
         // hundred megabytes a second, until an upload fails with out of memory.
         if let Err(error) = self.device.poll(wgpu::PollType::Poll) {
-            tracing::debug!(?error, "维护 GPU 设备失败");
+            tracing::debug!(?error, "維護 GPU 裝置失敗");
         }
         Ok(UiFrame::Presented)
     }
@@ -431,7 +431,7 @@ impl UiPresenter {
     fn flush_writes(&self) {
         self.queue.submit(std::iter::empty());
         if let Err(error) = self.device.poll(wgpu::PollType::Poll) {
-            tracing::debug!(?error, "维护 GPU 设备失败");
+            tracing::debug!(?error, "維護 GPU 裝置失敗");
         }
     }
 
@@ -486,12 +486,12 @@ fn create_surface(
     let surface = graphics
         .instance
         .create_surface(Arc::clone(window))
-        .context("创建窗口绘制表面失败")?;
+        .context("建立視窗繪製表面失敗")?;
     // 设备是按第一个窗口挑的；这个窗口所在的屏它到不了的话，configure() 会直接
     // abort，先给出能看懂的错误。
     anyhow::ensure!(
         graphics.adapter.is_surface_supported(&surface),
-        "所选 GPU（{}）无法在这个窗口上绘制",
+        "所選 GPU（{}）無法在這個視窗上繪製",
         graphics.label
     );
     let capabilities = surface.get_capabilities(&graphics.adapter);

@@ -27,12 +27,12 @@ struct Draft {
 impl Draft {
     fn add(&mut self, paths: Vec<PathBuf>) -> Result<(), String> {
         if paths.len() > 256 {
-            return Err("队列过大，请先发送一批".into());
+            return Err("佇列過大，請先傳送一批".into());
         }
         let mut incoming = Vec::new();
         for path in paths {
             if !path.is_absolute() || path.file_name().is_none() {
-                return Err("不能加入此路径".into());
+                return Err("不能加入此路徑".into());
             }
             if !self.items.iter().any(|i| i.path == path) && !incoming.contains(&path) {
                 incoming.push(path);
@@ -47,7 +47,7 @@ impl Draft {
                 + incoming.iter().map(|p| p.as_os_str().len()).sum::<usize>()
                 > 1024 * 1024
         {
-            return Err("队列过大，请先发送一批".into());
+            return Err("佇列過大，請先傳送一批".into());
         }
         if !incoming.is_empty() {
             for path in incoming {
@@ -80,11 +80,11 @@ impl Draft {
             let name = item
                 .path
                 .file_name()
-                .ok_or("路径无效")?
+                .ok_or("路徑無效")?
                 .to_string_lossy()
                 .to_lowercase();
             if !names.insert(name) {
-                return Err("队列里有同名项目，请分批发送".into());
+                return Err("佇列裡有同名項目，請分批傳送".into());
             }
         }
         Ok(self.items.iter().map(|i| i.path.clone()).collect())
@@ -127,16 +127,16 @@ impl Sender {
             .active
             .as_mut()
             .map(|active| match active.ticket.state() {
-                SubmissionState::Preparing => "正在准备发送…".to_owned(),
+                SubmissionState::Preparing => "正在準備傳送…".to_owned(),
                 SubmissionState::Waiting => "等待主控接收…".to_owned(),
-                SubmissionState::HandedOff => "正在发送 · 可继续添加下一批".to_owned(),
+                SubmissionState::HandedOff => "正在傳送 · 可繼續新增下一批".to_owned(),
                 SubmissionState::Complete { total, saved } => {
                     self.result_at.get_or_insert_with(Instant::now);
                     active.settled = true;
                     if total == saved && total > 0 {
-                        format!("已发送 · {saved} 项")
+                        format!("已傳送 · {saved} 項")
                     } else {
-                        format!("已保存 {saved}/{total} 项，请检查主控")
+                        format!("已儲存 {saved}/{total} 項，請檢查主控")
                     }
                 }
                 SubmissionState::Failed(error) => {
@@ -186,7 +186,7 @@ impl Sender {
                     if self.draft.items.is_empty() {
                         Ok(())
                     } else if !clipboard.drop_available() {
-                        Err("正在等待上一批发送结果".into())
+                        Err("正在等待上一批傳送結果".into())
                     } else {
                         match self.draft.selection() {
                             Err(error) => Err(error),
@@ -206,7 +206,7 @@ impl Sender {
                         }
                     }
                 }
-                _ => Err("队列已变化，请重新点击".into()),
+                _ => Err("佇列已變化，請重新按一下".into()),
             };
             match result {
                 Ok(()) => self.error = None,

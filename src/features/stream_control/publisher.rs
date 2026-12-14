@@ -40,8 +40,8 @@ pub(crate) fn draw_request(bytes: &[u8]) -> Result<Option<DrawRequest>> {
     let Some(PbRpcRequestPayload::Draw(draw)) = request.payload else {
         return Ok(None);
     };
-    let command = draw.payload.context("批注请求缺少操作")?;
-    let header = request.request_header.context("批注请求缺少标识")?;
+    let command = draw.payload.context("標註請求缺少操作")?;
+    let header = request.request_header.context("標註請求缺少識別碼")?;
     Ok(Some(DrawRequest {
         command,
         sequence: message.seq,
@@ -124,7 +124,7 @@ pub(crate) fn microphone_policy(bytes: &[u8]) -> Result<Option<MicrophonePolicy>
     let Some(PbRpcRequestPayload::VirtualAudioDriverPolicy(policy)) = request.payload else {
         return Ok(None);
     };
-    let header = request.request_header.context("麦克风请求缺少标识")?;
+    let header = request.request_header.context("麥克風請求缺少識別碼")?;
     Ok(Some(MicrophonePolicy {
         enabled: policy.policy & 1 != 0,
         sequence: message.seq,
@@ -385,7 +385,7 @@ pub(crate) fn stamp_report(bytes: &[u8], sequence: i64) -> Result<Vec<u8>> {
     // RPC request_id and ECHO correlation are separate from this sender counter.
     let payload = PbControlMessage::decode(bytes)?
         .payload
-        .context("缺少上报内容")?;
+        .context("缺少回報內容")?;
     Ok(super::wire::encode_envelope(sequence, payload))
 }
 
@@ -621,14 +621,14 @@ pub(crate) fn input_action(
                 state: i32,
             }
             let Some(PbSimpleActionParams::KeyToggle(bytes)) = action.params else {
-                anyhow::bail!("缺少锁定键参数")
+                anyhow::bail!("缺少鎖定鍵參數")
             };
             let toggle = Toggle::decode(bytes.as_slice())?;
             let key = match toggle.key {
                 1 => 20,
                 2 => 144,
                 3 => 145,
-                _ => anyhow::bail!("无效锁定键类型"),
+                _ => anyhow::bail!("無效鎖定鍵類型"),
             };
             Event::Key {
                 key,
@@ -711,7 +711,7 @@ pub(crate) fn receive(
             })
         }
         Some(PbPayload::SimpleAction(action)) if !control && matches!(action.action, 7 | 8) => {
-            let screen = screen.context("尚未启动画面")?;
+            let screen = screen.context("尚未啟動畫面")?;
             let args: serde_json::Value = if action.args.is_empty() {
                 serde_json::Value::Null
             } else {
@@ -721,14 +721,14 @@ pub(crate) fn receive(
             // Only the explicitly selected existing screen is in our scope.
             anyhow::ensure!(
                 action.action == 7 || args.get("scene").is_none_or(|v| v.as_str() == Some("")),
-                "不支持的采集重启场景"
+                "不支援的擷取重新啟動場景"
             );
             anyhow::ensure!(
                 args.get("screen_id")
                     .and_then(serde_json::Value::as_i64)
                     .or_else(|| args.get("screen_id").is_none().then_some(-1))
                     .is_some_and(|id| id == -1 || id == i64::from(screen.id)),
-                "只能启停已选择的屏幕"
+                "只能啟停已選擇的螢幕"
             );
             config.capturing = action.action == 8;
             tracing::info!(
@@ -747,7 +747,7 @@ pub(crate) fn receive(
                 request.payload
             {
                 let mut errors = Vec::new();
-                let screen = screen.context("尚未启动画面")?;
+                let screen = screen.context("尚未啟動畫面")?;
                 if (setting.resolution_width > 0 && setting.resolution_width as u32 != screen.width)
                     || (setting.resolution_height > 0
                         && setting.resolution_height as u32 != screen.height)
@@ -760,7 +760,7 @@ pub(crate) fn receive(
                 {
                     errors.push(PbError {
                         error_code: -1,
-                        error_message: "不支持所请求的显示设置".into(),
+                        error_message: "不支援所請求的顯示設定".into(),
                         ..Default::default()
                     });
                 } else if setting.screen_id != EXISTING_SESSION_TRACKS
@@ -768,7 +768,7 @@ pub(crate) fn receive(
                 {
                     errors.push(PbError {
                         error_code: -1,
-                        error_message: "只能操作当前连接的显示器".into(),
+                        error_message: "只能操作目前連線的顯示器".into(),
                         ..Default::default()
                     });
                 } else if setting.max_scale_width != 0
@@ -777,7 +777,7 @@ pub(crate) fn receive(
                 {
                     errors.push(PbError {
                         error_code: -1,
-                        error_message: "无效的画面缩放约束".into(),
+                        error_message: "無效的畫面縮放約束".into(),
                         ..Default::default()
                     });
                 } else {
@@ -815,7 +815,7 @@ pub(crate) fn receive(
                             (screen.width, screen.height),
                         )
                     } else {
-                        Err(anyhow!("不支持的编码类型"))
+                        Err(anyhow!("不支援的編碼類型"))
                     };
                     match selected {
                         Ok(()) => {

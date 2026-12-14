@@ -122,7 +122,7 @@ impl Local {
     fn exchange(&mut self, request: Request) -> Result<Reply> {
         ensure!(
             request.scope == self.scope && request.packets.len() <= 4,
-            "文件代理请求无效"
+            "檔案代理請求無效"
         );
         if (!request.enabled || request.close || request.revision != self.revision)
             && self.engine.is_some()
@@ -149,7 +149,7 @@ impl Local {
         }
         let mut packets = Vec::new();
         for packet in request.packets {
-            ensure!(packet.len() < WIRE, "文件代理消息过大");
+            ensure!(packet.len() < WIRE, "檔案代理訊息過大");
             let rejected = if let Some(engine) = &mut self.engine {
                 match self
                     .runtime
@@ -219,7 +219,7 @@ impl Remote {
         pipe.accept(|| !stop.is_cancelled() && agent.alive() && Instant::now() < until)?;
         ensure!(
             pipe.peer_pid(true)? == agent.pid && pipe.peer_session(true)? == session,
-            "文件用户进程身份不符"
+            "檔案使用者處理程序身分不符"
         );
         Ok(Self {
             pipe,
@@ -246,7 +246,7 @@ enum Remote {}
 #[cfg(not(windows))]
 impl Remote {
     fn new(_stop: &CancellationToken) -> Result<Self> {
-        anyhow::bail!("Linux 没有系统服务进程")
+        anyhow::bail!("Linux 沒有系統服務處理程序")
     }
     fn exchange(&self, _request: &Request, _stop: &CancellationToken) -> Result<Reply> {
         match *self {}
@@ -299,7 +299,7 @@ fn worker(
                 .as_ref()
                 .is_some_and(|r| r.session != process::active_session())
             {
-                anyhow::bail!("文件用户会话已切换");
+                anyhow::bail!("檔案使用者工作階段已切換");
             }
             if system && remote.is_none() && requested && Instant::now() >= retry {
                 match Remote::new(&stop) {
@@ -398,17 +398,17 @@ fn worker(
 pub(crate) fn run(name: &str, parent: u32) -> Result<()> {
     ensure!(
         name.starts_with(PREFIX) && name.len() < 150,
-        "文件代理管道无效"
+        "檔案代理管道無效"
     );
     ensure!(
         vault::sid(std::process::id())? != "S-1-5-18",
-        "文件执行不能使用SYSTEM身份"
+        "檔案執行不能使用SYSTEM身分"
     );
-    let pipe = Pipe::client(name)?.context("文件代理连接已结束")?;
+    let pipe = Pipe::client(name)?.context("檔案代理連線已結束")?;
     let session = process::session(std::process::id())?;
     ensure!(
         pipe.peer_pid(false)? == parent && pipe.peer_session(false)? == session,
-        "文件代理父进程不符"
+        "檔案代理父處理程序不符"
     );
     let permitted = || {
         crate::platform::windows::host_service::user_backend::permitted()

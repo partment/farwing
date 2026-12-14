@@ -46,11 +46,11 @@ impl RemovalOptions {
             !(self.remove_display_driver || self.remove_audio_driver || self.remove_data)
                 || (operation == Operation::Uninstall
                     && matches!(kind, Kind::Suite | Kind::Application)),
-            "附加卸载选项只适用于整套卸载"
+            "附加解除安裝選項只適用於整套解除安裝"
         );
         ensure!(
             !self.remove_data || kind == Kind::Application,
-            "清除数据仅适用于卸载程序"
+            "清除資料僅適用於解除安裝程式"
         );
         Ok(())
     }
@@ -127,12 +127,12 @@ impl Kind {
     ];
     pub(crate) fn label(self) -> &'static str {
         match self {
-            Self::Application => "程序",
-            Self::Suite => "服务",
-            Self::HostService => "被控服务",
-            Self::InputDriver => "输入驱动",
-            Self::DisplayDriver => "虚拟显示驱动",
-            Self::AudioDriver => "虚拟音频驱动",
+            Self::Application => "程式",
+            Self::Suite => "服務",
+            Self::HostService => "被控服務",
+            Self::InputDriver => "輸入驅動程式",
+            Self::DisplayDriver => "虛擬顯示驅動程式",
+            Self::AudioDriver => "虛擬音訊驅動程式",
         }
     }
     pub(crate) fn certificate(self) -> Option<(&'static str, &'static str, &'static [u8])> {
@@ -150,10 +150,10 @@ impl Kind {
 /// embedded public certificate directly; do not reopen a user-writable temp file.
 pub(crate) fn trust_certificate(kind: Kind) -> Result<()> {
     use windows::Win32::Security::Cryptography::*;
-    let (_, expected, bytes) = kind.certificate().context("被控服务不需要驱动证书")?;
+    let (_, expected, bytes) = kind.certificate().context("被控服務不需要驅動程式憑證")?;
     unsafe {
         let context = CertCreateCertificateContext(X509_ASN_ENCODING, bytes);
-        ensure!(!context.is_null(), "组件签名证书无效");
+        ensure!(!context.is_null(), "元件簽章憑證無效");
         let mut hash = [0u8; 20];
         let mut length = hash.len() as u32;
         let result = CertGetCertificateContextProperty(
@@ -167,7 +167,7 @@ pub(crate) fn trust_certificate(kind: Kind) -> Result<()> {
         let actual = hash.iter().map(|b| format!("{b:02X}")).collect::<String>();
         ensure!(
             length == 20 && actual == expected,
-            "组件签名证书与内置指纹不匹配"
+            "元件簽章憑證與內建指紋不相符"
         );
         for name in [w!("ROOT"), w!("TrustedPublisher")] {
             let store = CertOpenStore(
@@ -213,22 +213,22 @@ pub(crate) fn execute(
     let result = (|| {
         ensure!(
             matches!(kind, Kind::Application | Kind::Suite | Kind::AudioDriver),
-            "请使用统一安装或卸载入口"
+            "請使用統一安裝或解除安裝入口"
         );
         ensure!(
             owner.is_none() || (kind == Kind::Suite && operation == Operation::Install),
-            "安装用户只适用于安装服务"
+            "安裝使用者只適用於安裝服務"
         );
         removal.validate(kind, operation)?;
         ensure!(
             (kind == Kind::Suite && operation == Operation::Install) || !allow_sas,
-            "SAS策略只属于被控服务"
+            "SAS策略只屬於被控服務"
         );
         let _serial = Serial::acquire()?;
         super::host_service::install::preflight()?;
         match (kind, operation) {
             (Kind::Application, Operation::Uninstall) => application::uninstall(removal),
-            (Kind::Application, Operation::Install) => anyhow::bail!("请使用程序安装入口"),
+            (Kind::Application, Operation::Install) => anyhow::bail!("請使用程式安裝入口"),
             (Kind::Suite, operation) => suite::execute(operation, owner, allow_sas, removal),
             (Kind::AudioDriver, operation) => super::virtual_audio::install::execute(operation),
             _ => unreachable!("component target checked above"),
@@ -251,7 +251,7 @@ impl Serial {
         let result = unsafe { WaitForSingleObject(handle.0, 0) };
         ensure!(
             result == WAIT_OBJECT_0 || result == WAIT_ABANDONED,
-            "已有组件操作正在进行，请稍后重试"
+            "已有元件操作正在進行，請稍後再試一次"
         );
         Ok(Self(handle))
     }
@@ -291,11 +291,11 @@ fn request_with_resume(
         MAINTENANCE
             .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
             .is_ok(),
-        "已有组件操作正在进行"
+        "已有元件操作正在進行"
     );
     let _maintenance = Maintenance;
     if kind == Kind::Application {
-        ensure!(operation == Operation::Uninstall, "无效程序操作");
+        ensure!(operation == Operation::Uninstall, "無效程式操作");
         return application::request_uninstall(removal);
     }
     if kind == Kind::Suite {
@@ -314,7 +314,7 @@ fn request_with_resume(
             kind,
         );
     }
-    anyhow::bail!("请使用统一安装或卸载入口")
+    anyhow::bail!("請使用統一安裝或解除安裝入口")
 }
 pub(super) fn elevate(args: &str, kind: Kind) -> Result<bool> {
     let exe = dunce::canonicalize(std::env::current_exe()?)?;
@@ -334,26 +334,26 @@ pub(super) fn elevate(args: &str, kind: Kind) -> Result<bool> {
         nShow: SW_HIDE.0,
         ..Default::default()
     };
-    unsafe { ShellExecuteExW(&mut info) }.context("组件操作未启动（可能已取消管理员授权）")?;
+    unsafe { ShellExecuteExW(&mut info) }.context("元件操作未啟動（可能已取消管理員授權）")?;
     let process = super::host_service::pipe::Handle(info.hProcess);
-    ensure!(!process.0.is_invalid(), "组件操作进程不可用");
+    ensure!(!process.0.is_invalid(), "元件操作處理程序不可用");
     ensure!(
         unsafe { WaitForSingleObject(process.0, INFINITE) } == WAIT_OBJECT_0,
-        "无法等待组件操作完成"
+        "無法等待元件操作完成"
     );
     let mut code = 0;
     unsafe {
         GetExitCodeProcess(process.0, &mut code)?;
     }
     if code == 170 {
-        anyhow::bail!("被控服务仍有活动的输入或画面会话，请断开连接后重试");
+        anyhow::bail!("被控服務仍有活動的輸入或畫面工作階段，請中斷連線後再試一次");
     }
     if code == 2404 {
         return Err(super::display::install::DriverInUse.into());
     }
     ensure!(
         code == 0 || code == 3010,
-        "{}操作失败，请查看日志（退出码 {code}）",
+        "{}操作失敗，請查看記錄（結束碼 {code}）",
         kind.label()
     );
     Ok(code == 3010)

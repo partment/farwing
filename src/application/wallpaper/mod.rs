@@ -267,7 +267,7 @@ impl Wallpapers {
             tasks = self.tasks.len(),
             id = id,
             url = url,
-            "壁纸缓存未命中，起加载线程"
+            "桌布快取未命中，起載入執行緒"
         );
         let cancel = CancellationToken::new();
         self.entries.insert(

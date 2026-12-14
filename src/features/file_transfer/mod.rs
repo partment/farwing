@@ -90,7 +90,7 @@ impl Transport {
                 .store(setting.control_allowed, Ordering::Release);
             if setting.control_allowed == 1 {
                 for r in lock(&self.routes).values() {
-                    *lock(&r.fault) = Some("被控端已关闭连接权限".into());
+                    *lock(&r.fault) = Some("被控端已關閉連線權限".into());
                     r.stop.cancel();
                 }
             }
@@ -120,7 +120,7 @@ impl Transport {
         self.permission.store(0, Ordering::Release);
         *lock(&self.capabilities) = (0, 0);
         for (_, r) in lock(&self.routes).drain() {
-            *lock(&r.fault) = Some("设备连接已断开，任务已暂停".into());
+            *lock(&r.fault) = Some("裝置連線已中斷，工作已暫停".into());
             r.stop.cancel();
         }
         self.wake();
@@ -131,14 +131,14 @@ impl Transport {
         fault: Arc<Mutex<Option<String>>>,
         owner: Owner,
     ) -> Result<(i32, mpsc::Receiver<Incoming>, RouteGuard)> {
-        ensure!(self.supported(), "被控端尚未就绪或不支持当前文件传输协议");
-        ensure!(self.allowed(), "被控端已关闭连接权限");
+        ensure!(self.supported(), "被控端尚未準備好或不支援目前檔案傳輸通訊協定");
+        ensure!(self.allowed(), "被控端已關閉連線權限");
         let mut routes = lock(&self.routes);
-        ensure!(routes.len() < 64, "文件操作过多，请等待当前任务完成");
+        ensure!(routes.len() < 64, "檔案操作過多，請等待目前工作完成");
         let n = self.serial.fetch_add(1, Ordering::Relaxed);
         ensure!(
             (0..0x0fff_ffff).contains(&n),
-            "文件任务编号已用尽，请重新连接"
+            "檔案工作編號已用盡，請重新連線"
         );
         let id = 0x2000_0000 + n;
         let (sender, rx) = mpsc::channel(128);
@@ -226,13 +226,13 @@ impl Transport {
     }
     async fn send(&self, message: Envelope, file: bool) -> Result<()> {
         let bytes = Bytes::from(message.encode_to_vec());
-        ensure!(bytes.len() < WIRE, "文件清单过大，无法发送");
+        ensure!(bytes.len() < WIRE, "檔案清單過大，無法傳送");
         let channel = lock(if file { &self.file } else { &self.text })
             .upgrade()
-            .context("文件通道未连接")?;
+            .context("檔案通道未連線")?;
         let _gate = tokio::time::timeout(Duration::from_secs(30), self.send_lock.lock())
             .await
-            .context("文件发送队列等待超时")?;
+            .context("檔案傳送佇列等待逾時")?;
         tokio::time::timeout(Duration::from_secs(30), async {
             loop {
                 let wake = self.changed.notified();
@@ -240,7 +240,7 @@ impl Transport {
                 wake.as_mut().enable();
                 ensure!(
                     self.supported() && channel.ready_state() == RTCDataChannelState::Open,
-                    "文件通道已断开"
+                    "檔案通道已中斷連線"
                 );
                 if channel.buffered_amount().await + bytes.len() <= 4 * 1024 * 1024 {
                     break;
@@ -251,7 +251,7 @@ impl Transport {
             Ok::<_, anyhow::Error>(())
         })
         .await
-        .context("文件发送超时，未自动重发")??;
+        .context("檔案傳送逾時，未自動重發")??;
         // Capacity is reserved before SCTP assigns SSN; a timed-out admission
         // is cancellable, while an admitted message is always complete.
         tokio::time::timeout(Duration::from_secs(30), async {
@@ -262,25 +262,25 @@ impl Transport {
             }
         })
         .await
-        .context("文件发送超时，未自动重发")??;
+        .context("檔案傳送逾時，未自動重發")??;
         Ok(())
     }
 }
 pub(crate) fn error(code: i32) -> String {
     match code {
         1 => "成功",
-        2 => "远端处理失败",
-        3 => "文件协议错误",
-        4 => "没有文件访问权限",
-        5 => "磁盘空间不足",
-        6 => "文件读写失败",
+        2 => "遠端處理失敗",
+        3 => "檔案通訊協定錯誤",
+        4 => "沒有檔案存取權限",
+        5 => "磁碟空間不足",
+        6 => "檔案讀寫失敗",
         7 => "已取消",
-        8 => "被控端未登录",
-        9 => "文件或目录不存在",
-        10 => "已暂停",
-        11 => "文件已变化或无法续传",
-        12 => "等待被控端授权",
-        _ => return format!("文件操作失败（{code}）"),
+        8 => "被控端未登入",
+        9 => "檔案或資料夾不存在",
+        10 => "已暫停",
+        11 => "檔案已變化或無法續傳",
+        12 => "等待被控端授權",
+        _ => return format!("檔案操作失敗（{code}）"),
     }
     .into()
 }

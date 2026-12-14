@@ -72,13 +72,13 @@ impl Receiver {
     }
     pub fn receive_file(&self, channel: &Arc<RTCDataChannel>, bytes: &[u8]) -> Result<()> {
         let packet = crate::protocol::drag_drop::decode(bytes)?
-            .ok_or_else(|| anyhow::anyhow!("拖放文件帧无效"))?;
+            .ok_or_else(|| anyhow::anyhow!("拖放檔案影格無效"))?;
         ensure!(
             matches!(
                 packet.payload,
                 Some(crate::protocol::drag_drop::Payload::Data(_))
             ),
-            "FILE只接收拖放数据"
+            "FILE只接收拖放資料"
         );
         let s = super::lock(&self.0);
         if s.file.ptr_eq(&Arc::downgrade(channel))
@@ -86,7 +86,7 @@ impl Receiver {
         {
             sender
                 .try_send(bytes.to_vec())
-                .map_err(|_| anyhow::anyhow!("拖放接收队列已满"))?;
+                .map_err(|_| anyhow::anyhow!("拖放接收佇列已滿"))?;
         }
         Ok(())
     }
@@ -101,7 +101,7 @@ impl Receiver {
         state.generation
     }
     pub fn receive(&self, generation: u64, bytes: &[u8]) -> Result<bool> {
-        ensure!(bytes.len() < 524288, "剪贴板消息过大");
+        ensure!(bytes.len() < 524288, "剪貼簿訊息過大");
         if !crate::protocol::drag_drop::is_packet(bytes)
             && !crate::features::clipboard::is_message(bytes)?
         {
@@ -114,7 +114,7 @@ impl Receiver {
         if let Some(sender) = state.sender.as_ref() {
             sender
                 .try_send(bytes.to_vec())
-                .map_err(|_| anyhow::anyhow!("剪贴板接收队列已满或关闭"))?;
+                .map_err(|_| anyhow::anyhow!("剪貼簿接收佇列已滿或關閉"))?;
         }
         Ok(true)
     }
@@ -193,13 +193,13 @@ async fn binding(
 ) -> Result<()> {
     let (generation, mut rx) = {
         let mut state = super::lock(&receiver.0);
-        ensure!(state.channel == Some(channel.id()), "剪贴板通道已被替换");
+        ensure!(state.channel == Some(channel.id()), "剪貼簿通道已被替換");
         (
             state.generation,
             state
                 .receiver
                 .take()
-                .ok_or_else(|| anyhow::anyhow!("剪贴板通道已关闭"))?,
+                .ok_or_else(|| anyhow::anyhow!("剪貼簿通道已關閉"))?,
         )
     };
     let stop = cancel.child_token();
@@ -286,7 +286,7 @@ async fn binding(
                     tokio::time::timeout(Duration::from_secs(30), channel.send_text_bytes(&data))).await else { continue; };
                 sent??;
                 permission = Some((files, ready, settings.enabled));
-                tracing::debug!(ready, files, "被控端剪贴板同步状态");
+                tracing::debug!(ready, files, "被控端剪貼簿同步狀態");
             }
             let status = backend.status();
             input.drag_pointer(status.dragging);
@@ -304,7 +304,7 @@ async fn binding(
                     backend.receive(message)?;
                 },
                 packet=backend.next()=>{
-                    let Some(packet)=packet else { anyhow::bail!(backend.status().error.unwrap_or_else(|| "剪贴板用户会话已结束".into())); };
+                    let Some(packet)=packet else { anyhow::bail!(backend.status().error.unwrap_or_else(|| "剪貼簿使用者工作階段已結束".into())); };
                     // The user agent publishes pointer ownership before its
                     // handoff reply. Apply it before the peer can resume input.
                     input.drag_pointer(backend.status().dragging);
@@ -362,7 +362,7 @@ async fn bulk(
         }
         let channel = super::lock(&receiver.0).file.upgrade();
         let result = tokio::time::timeout(Duration::from_secs(30), async {
-            let channel = channel.ok_or_else(|| anyhow::anyhow!("拖放文件通道已关闭"))?;
+            let channel = channel.ok_or_else(|| anyhow::anyhow!("拖放檔案通道已關閉"))?;
             while channel.buffered_amount().await + packet.data.len() > 2 * 1024 * 1024 {
                 if !current() { return Ok(()); }
                 tokio::select! { _=stop.cancelled()=>return Ok(()), _=tokio::time::sleep(Duration::from_millis(5))=>{} }
@@ -372,7 +372,7 @@ async fn bulk(
             Ok::<_,anyhow::Error>(())
         }).await;
         if !matches!(result, Ok(Ok(()))) {
-            let _ = errors.try_send("拖放文件发送失败".into());
+            let _ = errors.try_send("拖放檔案傳送失敗".into());
             break;
         }
     }

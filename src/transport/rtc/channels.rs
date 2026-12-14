@@ -556,11 +556,11 @@ pub(super) async fn send_remote_input(
         };
         let result = tokio::select! {
             biased;
-            _ = mouse.epoch_cancelled(epoch) => Err(anyhow::anyhow!("鼠标连接代次已变更")),
+            _ = mouse.epoch_cancelled(epoch) => Err(anyhow::anyhow!("滑鼠連線代次已變更")),
             result = tokio::time::timeout(timeout,send) => result
                 .map_err(|_| { timed_out = true; match kcp.send_failure_reason() {
-                    Some(reason) => anyhow::anyhow!("键鼠输入发送超时：{reason}"),
-                    None => anyhow::anyhow!("键鼠输入发送超时"),
+                    Some(reason) => anyhow::anyhow!("鍵盤與滑鼠輸入傳送逾時：{reason}"),
+                    None => anyhow::anyhow!("鍵盤與滑鼠輸入傳送逾時"),
                 } })
                 .and_then(|result| result.map(|_| ())),
         };

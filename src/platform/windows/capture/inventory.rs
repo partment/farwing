@@ -24,7 +24,7 @@ impl Refresh {
                     }
                 }
             })
-            .context("启动显示器状态读取线程")?;
+            .context("啟動顯示器狀態讀取執行緒")?;
         Ok(Self {
             requests: Some(requests),
             results,
@@ -36,9 +36,9 @@ impl Refresh {
         if !self.pending {
             self.requests
                 .as_ref()
-                .context("显示器状态读取已停止")?
+                .context("顯示器狀態讀取已停止")?
                 .try_send(screen.clone())
-                .context("提交显示器状态读取")?;
+                .context("提交顯示器狀態讀取")?;
             self.pending = true;
         }
         Ok(())
@@ -50,7 +50,7 @@ impl Refresh {
                 Ok(Some(result))
             }
             Err(TryRecvError::Empty) => Ok(None),
-            Err(TryRecvError::Disconnected) => anyhow::bail!("显示器状态读取线程已结束"),
+            Err(TryRecvError::Disconnected) => anyhow::bail!("顯示器狀態讀取執行緒已結束"),
         }
     }
 }

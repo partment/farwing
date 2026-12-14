@@ -124,7 +124,7 @@ impl AnnotationUi {
         crate::ui::controls::observe_notice(
             ui.ctx(),
             "annotation-error",
-            "批注操作失败",
+            "標註操作失敗",
             crate::ui::controls::DialogIcon::Error,
             self.error
                 .as_deref()
@@ -133,11 +133,11 @@ impl AnnotationUi {
         crate::ui::controls::progress_notice(
             &ctx,
             "annotation-progress",
-            "批注操作",
+            "標註操作",
             if snapshot.board_busy {
                 Some("正在更新白板…")
             } else if snapshot.toggling {
-                Some("正在切换批注…")
+                Some("正在切換標註…")
             } else {
                 None
             },
@@ -249,14 +249,14 @@ impl AnnotationUi {
                             ui.spacing_mut().item_spacing.x = theme::ANNOTATION_TOOL_GAP;
                             ui.horizontal(|ui| {
                                 for (tool, name) in [
-                                    (Tool::Pen, "画笔 · 右键整笔擦除"),
-                                    (Tool::Laser, "激光笔 · 移动指示，停下自动消退"),
-                                    (Tool::Pointer, "鼠标指示 · 左键蓝色、右键橙色点击反馈"),
-                                    (Tool::Line, "直线 · Shift 水平/垂直/45°对齐"),
-                                    (Tool::Arrow, "箭头 · Shift 水平/垂直/45°对齐"),
-                                    (Tool::Rectangle, "矩形 · Shift 绘制正方形"),
-                                    (Tool::Ellipse, "椭圆 · Shift 绘制正圆"),
-                                    (Tool::Eraser, "整笔擦除"),
+                                    (Tool::Pen, "畫筆 · 右鍵整筆擦除"),
+                                    (Tool::Laser, "激光筆 · 移動指示，停下自動消退"),
+                                    (Tool::Pointer, "滑鼠指示 · 按下左鍵時顯示藍色，右鍵顯示橘色"),
+                                    (Tool::Line, "直線 · Shift 水平/垂直/45°對齊"),
+                                    (Tool::Arrow, "箭頭 · Shift 水平/垂直/45°對齊"),
+                                    (Tool::Rectangle, "矩形 · Shift 繪製正方形"),
+                                    (Tool::Ellipse, "橢圓 · Shift 繪製正圓"),
+                                    (Tool::Eraser, "整筆擦除"),
                                 ] {
                                     if controls::annotation_tool_button(
                                         ui,
@@ -296,7 +296,7 @@ impl AnnotationUi {
                                                 ui,
                                                 Tool::Clear,
                                                 false,
-                                                "清空全部屏幕批注",
+                                                "清空全部螢幕標註",
                                             )
                                         })
                                         .inner

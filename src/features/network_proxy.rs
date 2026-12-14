@@ -49,9 +49,9 @@ impl Settings {
 
     pub fn load() -> Result<Self> {
         match std::fs::read(Self::path()?) {
-            Ok(bytes) => serde_json::from_slice(&bytes).context("读取 network.json 失败"),
+            Ok(bytes) => serde_json::from_slice(&bytes).context("讀取 network.json 失敗"),
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(Self::default()),
-            Err(error) => Err(error).context("读取 network.json 失败"),
+            Err(error) => Err(error).context("讀取 network.json 失敗"),
         }
     }
 
@@ -99,7 +99,7 @@ pub fn configure(cli_url: Option<&str>, direct: bool) -> Result<()> {
         "both" => set_roles(true, true),
         "host" => set_roles(true, false),
         "viewer" => set_roles(false, true),
-        other => bail!("未知的代理范围 {other:?}（可用：both、host、viewer）"),
+        other => bail!("未知的代理範圍 {other:?}（可用：both、host、viewer）"),
     }
     if direct {
         set_proxy(None);
@@ -134,13 +134,13 @@ pub async fn speed_test(url: &str, proxy: Option<&str>, megabytes: usize, rounds
         None => Settings::load()?
             .socks5
             .or_else(|| std::env::var("OPENUUYC_SOCKS5").ok())
-            .context("没有配置 SOCKS5：使用 --socks5 或写入 network.json")?,
+            .context("沒有設定 SOCKS5：使用 --socks5 或寫入 network.json")?,
     };
     ProxyConfig::parse(&proxy_url).map_err(anyhow::Error::msg)?;
     let _ = rustls::crypto::ring::default_provider().install_default();
     let body = vec![0x5au8; megabytes.max(1) * 1024 * 1024];
-    println!("目标 {url}，每轮上传 {} MiB，共 {rounds} 轮", megabytes.max(1));
-    for (label, proxied) in [("直连", false), ("SOCKS5", true)] {
+    println!("目標 {url}，每輪上傳 {} MiB，共 {rounds} 輪", megabytes.max(1));
+    for (label, proxied) in [("直連", false), ("SOCKS5", true)] {
         let mut builder = reqwest::Client::builder()
             .timeout(Duration::from_secs(120))
             .no_proxy();
@@ -157,10 +157,10 @@ pub async fn speed_test(url: &str, proxy: Option<&str>, megabytes: usize, rounds
                 Ok(response) if response.status().is_success() => {
                     let mbps = body.len() as f64 * 8.0 / 1e6 / elapsed;
                     best = best.max(mbps);
-                    println!("[{label}] 第 {round} 轮：{mbps:.1} Mbps（{elapsed:.1}s）");
+                    println!("[{label}] 第 {round} 輪：{mbps:.1} Mbps（{elapsed:.1}s）");
                 }
-                Ok(response) => println!("[{label}] 第 {round} 轮：HTTP {}", response.status()),
-                Err(error) => println!("[{label}] 第 {round} 轮失败：{error}"),
+                Ok(response) => println!("[{label}] 第 {round} 輪：HTTP {}", response.status()),
+                Err(error) => println!("[{label}] 第 {round} 輪失敗：{error}"),
             }
         }
         println!("[{label}] 最佳 {best:.1} Mbps");

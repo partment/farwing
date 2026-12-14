@@ -11,11 +11,11 @@ use windows::Win32::Graphics::Direct3D11::*;
 pub(crate) fn run(name: &str, parent: u32) -> Result<()> {
     ensure!(
         name.starts_with(AGENT_PREFIX) && name.len() < 200,
-        "采集会话管道无效"
+        "擷取工作階段管道無效"
     );
     install::verify_running(parent)?;
-    let pipe = Pipe::client(name)?.ok_or_else(|| anyhow::anyhow!("采集会话已结束"))?;
-    ensure!(pipe.peer_pid(false)? == parent, "采集服务身份无效");
+    let pipe = Pipe::client(name)?.ok_or_else(|| anyhow::anyhow!("擷取工作階段已結束"))?;
+    ensure!(pipe.peer_pid(false)? == parent, "擷取服務身分無效");
     let session = process::session(std::process::id())?;
     let active = || process::active_session() == session && pipe.queued_bytes().is_ok();
     let Request::Open {
@@ -23,11 +23,11 @@ pub(crate) fn run(name: &str, parent: u32) -> Result<()> {
         client,
     } = pipe.receive(&active)?
     else {
-        anyhow::bail!("缺少采集握手")
+        anyhow::bail!("缺少擷取握手")
     };
     ensure!(
         process::session(client)? == session,
-        "采集目标不属于本Windows会话"
+        "擷取目標不屬於本Windows工作階段"
     );
     install::verify_client(client)?;
     let _runtime = encoder::Runtime::new()?;
@@ -74,14 +74,14 @@ pub(crate) fn run(name: &str, parent: u32) -> Result<()> {
             surface: offered,
         } = request
         else {
-            anyhow::bail!("重复采集握手")
+            anyhow::bail!("重複擷取握手")
         };
         ensure!(
             timeout <= 100
                 && (1..=6).contains(&quality)
                 && maximum.0 <= 16384
                 && maximum.1 <= 16384,
-            "采集参数无效"
+            "擷取參數無效"
         );
         let mut reply = Reply {
             screen: selected.clone(),
@@ -153,7 +153,7 @@ pub(crate) fn run(name: &str, parent: u32) -> Result<()> {
                 reply.needs_surface = true;
                 return Ok(());
             }
-            ensure!(active(), "采集已撤销");
+            ensure!(active(), "擷取已撤銷");
             let surface = surface.as_ref().unwrap();
             let Some(guard) = surface.acquire(0)? else {
                 // Preserve the capture source and request a fresh shared

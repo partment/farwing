@@ -35,7 +35,7 @@ impl DeviceCenterApp {
             self.assist.connect_id.clone_from(&link.connect_id);
             self.assist.direct_code.clone_from(&link.code);
             self.assist.code.clear();
-            self.assist.message = "协助链接已填入，登录后点「连接」开始".into();
+            self.assist.message = "協助連結已填入，登入後點「連線」開始".into();
             self.assist.message_until = None;
             return;
         }
@@ -56,9 +56,9 @@ impl DeviceCenterApp {
             ui.set_min_height(theme::CONTROL_HEIGHT);
             ui.label(
                 RichText::new(if favorites {
-                    "收藏设备"
+                    "常用裝置"
                 } else {
-                    "远程协助"
+                    "遠端協助"
                 })
                 .size(theme::TITLE)
                 .strong(),
@@ -69,13 +69,13 @@ impl DeviceCenterApp {
                         [theme::CONTROL_HEIGHT, theme::CONTROL_HEIGHT],
                         egui::Spinner::new().size(18.0),
                     );
-                } else if assist_components::glyph(ui, Icon::Refresh, "刷新记录", MUTED).clicked()
+                } else if assist_components::glyph(ui, Icon::Refresh, "重新整理記錄", MUTED).clicked()
                 {
                     self.request_assist_refresh();
                 }
                 if favorites
                     && ui
-                        .add_enabled(!self.assist.busy, login_button("添加收藏"))
+                        .add_enabled(!self.assist.busy, login_button("新增常用裝置"))
                         .clicked()
                 {
                     self.assist.favorite_editor = Some(FavoriteEditor {
@@ -103,8 +103,8 @@ impl DeviceCenterApp {
                     ui.set_width(ui.available_width());
                     assist_components::header(
                         ui,
-                        "远控伙伴设备",
-                        Some("通过伙伴的设备 ID 发起远程连接"),
+                        "協助對象的裝置",
+                        Some("透過夥伴的裝置 ID 發起遠端連線"),
                         |_| {},
                     );
                     ui.separator();
@@ -160,12 +160,12 @@ impl DeviceCenterApp {
         });
         ui.horizontal(|ui| {
             ui.set_min_height(theme::CONTROL_HEIGHT);
-            ui.label(RichText::new("最近连接").strong());
+            ui.label(RichText::new("最近連線").strong());
             ui.with_layout(egui::Layout::right_to_left(Align::Center), |ui| {
                 if ui
                     .add_enabled(
                         available && !items.is_empty(),
-                        login_button("清空记录").frame(false),
+                        login_button("清空記錄").frame(false),
                     )
                     .clicked()
                 {
@@ -208,13 +208,13 @@ impl DeviceCenterApp {
     fn assist_records_empty(&self, ui: &mut egui::Ui, favorites: bool) {
         ui.label(
             RichText::new(if self.assist.loading && self.assist.lists.is_none() {
-                "正在读取记录…"
+                "正在讀取記錄…"
             } else if self.assist.lists.is_none() && self.assist.last_list_error.is_some() {
-                "记录读取失败，请刷新重试"
+                "記錄讀取失敗，請重新整理再試一次"
             } else if favorites {
-                "暂无收藏"
+                "尚未加入常用裝置"
             } else {
-                "暂无最近连接"
+                "目前沒有最近連線"
             })
             .color(MUTED),
         );
@@ -274,7 +274,7 @@ impl DeviceCenterApp {
                                     if ui
                                         .add_enabled(
                                             available && valid,
-                                            login_button("连接")
+                                            login_button("連線")
                                                 .min_size(vec2(78.0, theme::CONTROL_HEIGHT)),
                                         )
                                         .clicked()
@@ -285,7 +285,7 @@ impl DeviceCenterApp {
                                         if assist_components::glyph(
                                             ui,
                                             Icon::Close,
-                                            "取消收藏",
+                                            "從常用裝置移除",
                                             MUTED,
                                         )
                                         .clicked()
@@ -298,7 +298,7 @@ impl DeviceCenterApp {
                                         if assist_components::glyph(
                                             ui,
                                             Icon::Edit,
-                                            "编辑收藏",
+                                            "編輯常用裝置",
                                             MUTED,
                                         )
                                         .clicked()
@@ -333,7 +333,7 @@ impl DeviceCenterApp {
         crate::ui::controls::observe_notice(
             ui.ctx(),
             "assist-connect-error",
-            "远程协助",
+            "遠端協助",
             crate::ui::controls::DialogIcon::Warning,
             self.assist
                 .connect_error
@@ -345,10 +345,10 @@ impl DeviceCenterApp {
             if crate::ui::controls::observe_notice_action(
                 ui.ctx(),
                 "assist-query",
-                "检查对端设备",
+                "檢查遠端裝置",
                 crate::ui::controls::DialogIcon::Waiting,
                 Some(&self.assist.message),
-                "取消连接",
+                "取消連線",
             )
             .is_some()
             {
@@ -360,7 +360,7 @@ impl DeviceCenterApp {
                 crate::ui::controls::notice(
                     ui.ctx(),
                     "assist-result",
-                    "远程协助",
+                    "遠端協助",
                     crate::ui::controls::DialogIcon::Info,
                     std::mem::take(&mut self.assist.message),
                 );
@@ -404,7 +404,7 @@ impl DeviceCenterApp {
                     ui.set_width(360.0);
                     cancel = crate::ui::controls::dialog_header(
                         ui,
-                        "设备验证码",
+                        "裝置驗證碼",
                         crate::ui::controls::DialogIcon::Info,
                         true,
                     );
@@ -413,7 +413,7 @@ impl DeviceCenterApp {
                     let input = ui.add_sized(
                         [360.0, theme::CONTROL_HEIGHT],
                         singleline_input(&mut self.assist.code)
-                            .hint_text("输入对端设备验证码")
+                            .hint_text("輸入遠端裝置驗證碼")
                             .char_limit(256),
                     );
                     if pending.focus {
@@ -429,7 +429,7 @@ impl DeviceCenterApp {
                     let (accept, dismiss) = crate::ui::controls::dialog_actions(
                         ui,
                         Some(
-                            crate::ui::controls::DialogAction::new("连接")
+                            crate::ui::controls::DialogAction::new("連線")
                                 .enabled(!self.assist.code.is_empty()),
                         ),
                         Some("取消"),
@@ -456,14 +456,14 @@ impl DeviceCenterApp {
                     cancel = crate::ui::controls::dialog_header(
                         ui,
                         if edit.editing {
-                            "编辑收藏"
+                            "編輯常用裝置"
                         } else {
-                            "添加收藏"
+                            "新增常用裝置"
                         },
                         crate::ui::controls::DialogIcon::Edit,
                         true,
                     );
-                    ui.label(RichText::new("设备 ID").color(MUTED));
+                    ui.label(RichText::new("裝置 ID").color(MUTED));
                     ui.add_enabled_ui(!edit.editing, |ui| {
                         if ui
                             .add_sized(
@@ -477,27 +477,27 @@ impl DeviceCenterApp {
                         }
                     });
                     ui.add_space(10.0);
-                    ui.label(RichText::new("备注").color(MUTED));
+                    ui.label(RichText::new("備註").color(MUTED));
                     ui.add_sized(
                         [380.0, theme::CONTROL_HEIGHT],
                         singleline_input(&mut edit.remark)
-                            .hint_text("可选")
+                            .hint_text("可選")
                             .char_limit(128),
                     );
                     ui.add_space(10.0);
-                    ui.label(RichText::new("设备验证码").color(MUTED));
+                    ui.label(RichText::new("裝置驗證碼").color(MUTED));
                     edit.code_changed |= ui
                         .add_sized(
                             [380.0, theme::CONTROL_HEIGHT],
                             singleline_input(&mut edit.code)
-                                .hint_text("可选，仅保存在本机")
+                                .hint_text("可選，僅儲存在本機")
                                 .char_limit(256),
                         )
                         .changed();
                     let (accept, dismiss) =
                         crate::ui::controls::dialog_actions(
                             ui,
-                            Some(crate::ui::controls::DialogAction::new("保存").enabled(
+                            Some(crate::ui::controls::DialogAction::new("儲存").enabled(
                                 normalize_connect_id(&edit.id).is_ok() && !self.assist.busy,
                             )),
                             Some("取消"),
@@ -523,9 +523,9 @@ impl DeviceCenterApp {
                 .show(ctx, |ui| {
                     ui.set_width(380.0);
                     let title = match &prompt {
-                        DeletePrompt::Recent => "清空最近连接？",
-                        DeletePrompt::Device(SavedKind::Recent, _) => "移除这条记录？",
-                        DeletePrompt::Device(SavedKind::Favorites, _) => "取消收藏？",
+                        DeletePrompt::Recent => "清空最近連線？",
+                        DeletePrompt::Device(SavedKind::Recent, _) => "移除這條記錄？",
+                        DeletePrompt::Device(SavedKind::Favorites, _) => "從常用裝置移除？",
                     };
                     cancel = crate::ui::controls::dialog_header(
                         ui,
@@ -540,7 +540,7 @@ impl DeviceCenterApp {
                     let (accept, dismiss) = crate::ui::controls::dialog_actions(
                         ui,
                         Some(
-                            crate::ui::controls::DialogAction::new("确认")
+                            crate::ui::controls::DialogAction::new("確認")
                                 .enabled(!self.assist.busy)
                                 .danger(true),
                         ),

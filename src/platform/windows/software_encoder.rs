@@ -50,7 +50,7 @@ impl Encoder {
         }
         Ok(Self {
             core,
-            staging: staging.context("软件编码读回纹理")?,
+            staging: staging.context("軟體編碼讀回紋理")?,
             context: unsafe { device.GetImmediateContext()? },
             size,
             format,
@@ -100,13 +100,13 @@ impl Encoder {
         let prepared = (|| {
             let (row, rows) = openuuyc_codec::PixelFormat::Bgra
                 .layout(self.size.0 as usize, self.size.1 as usize)
-                .context("软件读回大小溢出")?;
+                .context("軟體讀回大小溢出")?;
             let pitch = mapped.RowPitch as usize;
             ensure!(
                 !mapped.pData.is_null() && pitch >= row,
-                "软件编码读回行跨度无效"
+                "軟體編碼讀回行跨度無效"
             );
-            let len = pitch.checked_mul(rows).context("软件读回大小溢出")?;
+            let len = pitch.checked_mul(rows).context("軟體讀回大小溢出")?;
             // SAFETY: Map owns the staging allocation until Unmap below. Pitch
             // and row count are checked against its configured pixel layout.
             let bytes = unsafe { std::slice::from_raw_parts(mapped.pData.cast::<u8>(), len) };

@@ -54,7 +54,7 @@ impl FrameRateChoice {
     pub fn label(self, display: LocalDisplayInfo) -> String {
         let value = self.value(display);
         if self == Self::Auto {
-            format!("自动 {value} FPS")
+            format!("自動 {value} FPS")
         } else {
             format!("{value} FPS")
         }
@@ -105,13 +105,13 @@ impl CodecPreference {
     }
     pub fn label(self) -> &'static str {
         match self {
-            Self::Auto => "自动",
-            Self::PreferH264 => "优先 H.264",
-            Self::PreferH265 => "优先 HEVC",
-            Self::PreferAv1 => "优先 AV1",
-            Self::H264 => "仅 H.264",
-            Self::H265 => "仅 HEVC",
-            Self::Av1 => "仅 AV1",
+            Self::Auto => "自動",
+            Self::PreferH264 => "優先 H.264",
+            Self::PreferH265 => "優先 HEVC",
+            Self::PreferAv1 => "優先 AV1",
+            Self::H264 => "僅 H.264",
+            Self::H265 => "僅 HEVC",
+            Self::Av1 => "僅 AV1",
         }
     }
 
@@ -170,9 +170,9 @@ pub enum TransportChoice {
 impl TransportChoice {
     pub const fn label(self) -> &'static str {
         match self {
-            Self::Auto => "自动（LAN/P2P/relay）",
-            Self::P2p => "仅 LAN/P2P",
-            Self::Relay => "仅 relay",
+            Self::Auto => "自動（LAN/P2P/relay）",
+            Self::P2p => "僅 LAN/P2P",
+            Self::Relay => "僅 relay",
         }
     }
 }
@@ -254,7 +254,7 @@ impl ConnectionMediaOptions {
         anyhow::ensure!(
             self.decoder.mode != super::selection::ProcessingMode::Software
                 || self.codec != CodecPreference::H265,
-            "软件解码不支持 HEVC，请取消仅 HEVC 限制或启用硬解"
+            "軟體解碼不支援 HEVC，請取消僅 HEVC 限制或啟用硬體解碼"
         );
         Ok(())
     }

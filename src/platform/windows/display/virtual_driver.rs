@@ -89,20 +89,20 @@ impl Driver {
                     DIGCF_PRESENT | DIGCF_DEVICEINTERFACE,
                 )
             }
-            .context("未找到虚拟显示驱动")?,
+            .context("找不到虛擬顯示驅動程式")?,
         );
         let mut interface = SP_DEVICE_INTERFACE_DATA {
             cbSize: size_of::<SP_DEVICE_INTERFACE_DATA>() as u32,
             ..Default::default()
         };
         unsafe { SetupDiEnumDeviceInterfaces(devices.0, None, &INTERFACE, 0, &mut interface) }
-            .context("OpenUUYC虚拟显示驱动尚未安装或未启动")?;
+            .context("OpenUUYC虛擬顯示驅動程式尚未安裝或未啟動")?;
         let mut other = SP_DEVICE_INTERFACE_DATA {
             cbSize: size_of::<SP_DEVICE_INTERFACE_DATA>() as u32,
             ..Default::default()
         };
         match unsafe { SetupDiEnumDeviceInterfaces(devices.0, None, &INTERFACE, 1, &mut other) } {
-            Ok(()) => anyhow::bail!("存在多个OpenUUYC虚拟显示设备，无法确定驱动拥有者"),
+            Ok(()) => anyhow::bail!("存在多個OpenUUYC虛擬顯示裝置，無法確定驅動程式擁有者"),
             Err(error)
                 if error.code()
                     == windows::core::HRESULT::from_win32(
@@ -124,7 +124,7 @@ impl Driver {
                 None,
             )
         };
-        ensure!((8..=65536).contains(&length), "无效驱动接口长度");
+        ensure!((8..=65536).contains(&length), "無效驅動程式介面長度");
         // u64 storage provides the alignment required by the platform detail structure.
         let mut storage = vec![0u64; (length as usize).div_ceil(8)];
         let detail = storage
@@ -151,14 +151,14 @@ impl Driver {
         let end = path
             .iter()
             .position(|c| *c == 0)
-            .context("驱动接口路径无效")?;
+            .context("驅動程式介面路徑無效")?;
         let path = path[..=end].to_vec();
         let mut instance = [0u16; 512];
         unsafe { SetupDiGetDeviceInstanceIdW(devices.0, &info, Some(&mut instance), None) }?;
         let end = instance
             .iter()
             .position(|c| *c == 0)
-            .context("驱动设备标识无效")?;
+            .context("驅動程式裝置識別碼無效")?;
         Ok((
             path,
             String::from_utf16_lossy(&instance[..end]).to_ascii_lowercase(),
@@ -184,13 +184,13 @@ impl Driver {
                 None,
             )
         }
-        .context("打开虚拟显示驱动失败；可能正被其他程序占用")?;
+        .context("開啟虛擬顯示驅動程式失敗。可能正被其他程式占用")?;
         let mut driver = Self(handle, [0; 4], std::cell::Cell::new(false));
         let mut version = [0u8; 4];
         let returned = driver.control(0x8ff, &[], &mut version)?;
         ensure!(
             returned == version.len() && matches!(version, [1, 0, 0, 0] | [1, 1, 0, 0]),
-            "不支持的虚拟显示驱动协议：{:?}",
+            "不支援的虛擬顯示驅動程式通訊協定：{:?}",
             version
         );
         driver.1 = version;
@@ -210,8 +210,8 @@ impl Driver {
                 None,
             )
         }
-        .context("虚拟显示驱动请求失败")?;
-        ensure!(returned as usize <= output.len(), "驱动返回长度超出缓冲区");
+        .context("虛擬顯示驅動程式請求失敗")?;
+        ensure!(returned as usize <= output.len(), "驅動程式返回長度超出緩衝區");
         Ok(returned as usize)
     }
     pub(crate) fn add(&self, id: Uuid, width: u32, height: u32, hz: u32) -> Result<Output> {
@@ -223,7 +223,7 @@ impl Driver {
     pub(crate) fn add_fallback(&self, width: u32, height: u32, hz: u32) -> Result<Output> {
         ensure!(
             self.persistent_supported(),
-            "请更新虚拟显示驱动以启用常驻无屏显示器"
+            "請更新虛擬顯示驅動程式以啟用常駐無螢幕顯示器"
         );
         self.add_command(0x805, FALLBACK_ID, width, height, hz)
     }
@@ -233,7 +233,7 @@ impl Driver {
     pub(crate) fn pin_fallback(&self) -> Result<()> {
         ensure!(
             self.persistent_supported(),
-            "请更新虚拟显示驱动以启用常驻无屏显示器"
+            "請更新虛擬顯示驅動程式以啟用常駐無螢幕顯示器"
         );
         self.control(0x806, &1u32.to_le_bytes(), &mut [])?;
         self.2.set(true);
@@ -255,9 +255,9 @@ impl Driver {
         };
         ensure!(
             self.control(0x804, &[], buffer)? == size_of::<Fallback>(),
-            "缺少常驻显示器状态"
+            "缺少常駐顯示器狀態"
         );
-        ensure!(result.present <= 1, "常驻显示器状态无效");
+        ensure!(result.present <= 1, "常駐顯示器狀態無效");
         Ok((
             (result.present == 1).then_some(Output {
                 adapter: luid(result.adapter),
@@ -278,7 +278,7 @@ impl Driver {
             (2..=16384).contains(&width)
                 && (2..=16384).contains(&height)
                 && (1..=1000).contains(&hz),
-            "无效虚拟显示模式"
+            "無效虛擬顯示模式"
         );
         let mut request = Add {
             width,
@@ -303,7 +303,7 @@ impl Driver {
         };
         ensure!(
             self.control(command, input, buffer)? == size_of::<Added>(),
-            "缺少虚拟显示目标身份"
+            "缺少虛擬顯示目標身分"
         );
         Ok(Output {
             adapter: luid(output.adapter),
@@ -336,7 +336,7 @@ impl Driver {
         };
         ensure!(
             self.control(0x803, &[], buffer)? == size_of::<Watchdog>(),
-            "缺少虚拟显示看门狗状态"
+            "缺少虛擬顯示看門狗狀態"
         );
         Ok(output)
     }

@@ -13,7 +13,7 @@ pub(super) fn map(
     // poll without repeatedly flushing or overwriting the pending copy.
     unsafe { context.Flush() };
     loop {
-        anyhow::ensure!(active(), "GPU读回已取消");
+        anyhow::ensure!(active(), "GPU讀回已取消");
         let mut mapped = D3D11_MAPPED_SUBRESOURCE::default();
         match unsafe {
             context.Map(
@@ -28,11 +28,11 @@ pub(super) fn map(
             Err(error) if error.code() == DXGI_ERROR_WAS_STILL_DRAWING => {
                 anyhow::ensure!(
                     started.elapsed() < Duration::from_secs(8),
-                    "GPU读回等待超时"
+                    "GPU讀回等待逾時"
                 );
                 std::thread::sleep(Duration::from_millis(1));
             }
-            Err(error) => return Err(error).context("GPU读回失败"),
+            Err(error) => return Err(error).context("GPU讀回失敗"),
         }
     }
 }

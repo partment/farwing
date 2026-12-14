@@ -200,7 +200,7 @@ impl Initializer {
                             let _ = self.reload(); let _ = reply.send(result); continue;
                         }
                         let result = self.reload().and_then(|()| {
-                            if self.identity.client_identity()?.device_id != expected_id { bail!("本机设备身份已改变，未覆盖新身份"); }
+                            if self.identity.client_identity()?.device_id != expected_id { bail!("本機裝置身分已改變，未覆蓋新身分"); }
                             let mut next = self.identity.clone(); next.set_device_name(value); self.commit(next)
                         });
                         let _ = reply.send(result);
@@ -210,7 +210,7 @@ impl Initializer {
                             use crate::platform::host_service::resident::{self, Request, Reply};
                             let value = match resident::request(Request::Initialize { force }).await {
                                 Ok(Reply::Identity(value)) => { self.identity = *value.clone(); self.published.send_replace(*value.clone()); Ok(*value) }
-                                Ok(_) => Err(anyhow::anyhow!("后台设备响应无效")),
+                                Ok(_) => Err(anyhow::anyhow!("背景裝置回應無效")),
                                 Err(e) => Err(e),
                             };
                             self.finish(result, value); continue;
@@ -279,7 +279,7 @@ impl Initializer {
                     async move {
                         let result = async {
                             crate::account::reporting::update(|s| {
-                                s.registration = "正在读取本机信息".into()
+                                s.registration = "正在讀取本機資訊".into()
                             });
                             let hardware = tokio::task::spawn_blocking(
                                 crate::platform::device_profile::Hardware::read,
@@ -291,7 +291,7 @@ impl Initializer {
                                 s.reported_name = body.name.clone();
                                 s.client_id = body.client_id.clone();
                                 s.reported_controllable = body.controllable;
-                                s.registration = "正在上报设备信息".into();
+                                s.registration = "正在回報裝置資訊".into();
                             });
                             let response = api
                                 .init_windows_device(&body)
@@ -320,19 +320,19 @@ impl Initializer {
                     let mut next = self.identity.clone();
                     anyhow::ensure!(
                         next.client_identity()?.client_id == sent.client_identity()?.client_id,
-                        "注册请求所属身份已改变，未应用旧响应"
+                        "註冊請求所屬身分已改變，未套用舊回應"
                     );
                     let previous = next.client_identity()?.device_id;
                     anyhow::ensure!(
                         previous.is_empty() || previous == response.device_id,
-                        "设备资料上报返回了不同的注册身份，未覆盖现有设备"
+                        "裝置資料回報返回了不同的註冊身分，未覆蓋現有裝置"
                     );
                     next.complete_registration(response.validated_device_id()?)?;
                     self.commit(next)?;
                     self.initialized = true;
                     crate::account::reporting::update(|s| {
                         s.device_id = response.device_id.clone();
-                        s.registration = "上报成功".into();
+                        s.registration = "回報成功".into();
                         s.registered_at = Some(chrono::Utc::now().timestamp());
                     });
                     self.errors = 0; // 3CA3D0/3CA3C0.
@@ -340,7 +340,7 @@ impl Initializer {
                 })();
                 if let Err(error) = &result {
                     crate::account::reporting::update(|s| {
-                        s.registration = format!("上报失败：{error:#}")
+                        s.registration = format!("回報失敗：{error:#}")
                     });
                 }
                 if result.is_ok() && !self.identity.same_registration_settings(&sent) {
@@ -351,7 +351,7 @@ impl Initializer {
             }
             Err(error) => {
                 crate::account::reporting::update(|s| {
-                    s.registration = format!("上报失败：{error:#}")
+                    s.registration = format!("回報失敗：{error:#}")
                 });
                 let error = match error.downcast::<ApiFailure>() {
                     Ok(error) => error,

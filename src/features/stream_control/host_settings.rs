@@ -43,7 +43,7 @@ impl HostSettings {
             return false;
         }
         self.pending = None;
-        self.error = Some("隐私设置发送失败，请重试".into());
+        self.error = Some("隱私權設定傳送失敗，請再試一次".into());
         true
     }
 }
@@ -75,7 +75,7 @@ pub(super) fn metrics(state: &mut StreamControlState, bytes: &[u8]) -> Result<()
             settings.error = None;
         }
         if setting.privacy_failed {
-            settings.error = Some("被控端未能套用或恢复隐私设置，请检查黑屏、静音和锁屏状态".into());
+            settings.error = Some("被控端未能套用或恢復隱私權設定，請檢查黑畫面、靜音和鎖定螢幕狀態".into());
         } else if settings.failed && settings.pending.is_none() {
             settings.error = None;
         }
@@ -98,7 +98,7 @@ impl StreamControlHandle {
         let settings = &mut state.host_settings;
         if settings.pending.as_ref().is_some_and(|p| p.started.elapsed() >= Duration::from_secs(8)) {
             settings.pending = None;
-            settings.error = Some("未能确认隐私设置生效，请检查被控端后重试".into());
+            settings.error = Some("未能確認隱私權設定生效，請檢查被控端後再試一次".into());
         }
         let interval = if settings.pending.is_some() {
             Duration::from_millis(750)
@@ -133,7 +133,7 @@ impl StreamControlHandle {
 
     pub(crate) fn set_host_mute(&self, enable: bool) -> Result<()> {
         let mut state = lock(&self.shared);
-        anyhow::ensure!(supports(&state, MUTING), "对端不支持被控端静音");
+        anyhow::ensure!(supports(&state, MUTING), "遠端電腦不支援靜音");
         let action = PbSimpleAction {
             action: if enable {
                 ACTION_MUTE_SYSTEM
@@ -150,7 +150,7 @@ impl StreamControlHandle {
 
     pub(crate) fn set_host_auto_lock(&self, enable: bool) -> Result<()> {
         let mut state = lock(&self.shared);
-        anyhow::ensure!(supports(&state, AUTO_LOCK), "对端不支持远程结束后锁屏");
+        anyhow::ensure!(supports(&state, AUTO_LOCK), "遠端裝置不支援在連線結束後鎖定螢幕");
         let action = PbSimpleAction {
             action: ACTION_SET_AUTO_LOCK,
             args: String::new(),
@@ -162,7 +162,7 @@ impl StreamControlHandle {
     }
 
     fn change_host_setting(&self, state: &mut StreamControlState, action: PbSimpleAction, enable: bool) -> Result<()> {
-        anyhow::ensure!(!state.host_settings.pending(), "正在等待被控端确认隐私设置");
+        anyhow::ensure!(!state.host_settings.pending(), "正在等待被控端確認隱私權設定");
         let pending = Change { sequence: state.next_sequence, action: action.action, enable, started: Instant::now() };
         self.send_unanswered(state, PbPayload::SimpleAction(action))?;
         state.host_settings.pending = Some(pending);
@@ -181,7 +181,7 @@ impl StreamControlHandle {
                 protocol: StreamControlProtocol::CaptureSetting,
                 completion: None,
             })
-            .map_err(|_| anyhow!("会话已结束"))
+            .map_err(|_| anyhow!("工作階段已結束"))
     }
 }
 
@@ -268,7 +268,7 @@ mod tests {
         else {
             bail!("expected a metrics request");
         };
-        assert!(outgoing.try_recv().is_err(), "每条连接只问一次");
+        assert!(outgoing.try_recv().is_err(), "每條連線只問一次");
         // 本项目的被控端认得这个请求。
         assert!(crate::features::file_transfer::host::settings_requested(
             &encode_envelope(1, PbPayload::SystemMetrics(request))

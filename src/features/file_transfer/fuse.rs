@@ -335,8 +335,8 @@ impl RemoteFs {
     fn children(&self, ino: u64) -> Result<Vec<(String, u64)>> {
         {
             let state = lock(&self.state);
-            let node = state.nodes.get(&ino).context("未知目录")?;
-            ensure!(node.dir, "不是目录");
+            let node = state.nodes.get(&ino).context("未知資料夾")?;
+            ensure!(node.dir, "不是資料夾");
             if let Some(children) = &node.children {
                 return Ok(children.clone());
             }
@@ -413,7 +413,7 @@ impl RemoteFs {
         }
         if name == ".." {
             let state = lock(&self.state);
-            return Ok(Some(state.nodes.get(&parent).context("未知目录")?.parent));
+            return Ok(Some(state.nodes.get(&parent).context("未知資料夾")?.parent));
         }
         let children = self.children(parent)?;
         Ok(children
@@ -425,8 +425,8 @@ impl RemoteFs {
     /// 取某个文件节点的 (远端路径, 声明大小)。
     fn node_file(&self, ino: u64) -> Result<(String, u64)> {
         let state = lock(&self.state);
-        let node = state.nodes.get(&ino).context("未知文件")?;
-        ensure!(!node.dir, "这是目录");
+        let node = state.nodes.get(&ino).context("未知檔案")?;
+        ensure!(!node.dir, "這是資料夾");
         Ok((node.path.clone(), node.size))
     }
 
@@ -444,7 +444,7 @@ impl RemoteFs {
         state.used = self.cache.clock.fetch_add(1, Ordering::Relaxed);
         loop {
             if let Some(error) = &state.error {
-                bail!("远端读取失败：{error}");
+                bail!("遠端讀取失敗：{error}");
             }
             if state.dirty.is_some() || state.known.covers(offset, offset + length) {
                 return Ok(());
@@ -465,7 +465,7 @@ impl RemoteFs {
             // 用带超时的等待：拉取可能因为连接结束被中断，那时不会再有人 notify，
             // 无限等待会让卸载卡在 join 上。
             if self.stop.is_cancelled() {
-                bail!("远端连接已结束");
+                bail!("遠端連線已結束");
             }
             state = entry
                 .ready
@@ -498,7 +498,7 @@ impl RemoteFs {
         let state = lock(&entry.state);
         if state.dirty.is_none() && !state.known.covers(0, remote_size) {
             let have = state.known.end();
-            bail!("本地副本不完整（{have}/{remote_size}），不能改写远端文件");
+            bail!("本機副本不完整（{have}/{remote_size}），不能改寫遠端檔案");
         }
         Ok(())
     }
@@ -510,7 +510,7 @@ impl RemoteFs {
             .write(true)
             .create(true)
             .open(&entry.path)
-            .with_context(|| format!("打开本地副本 {} 失败", entry.path.display()))
+            .with_context(|| format!("開啟本機副本 {} 失敗", entry.path.display()))
     }
 
     /// 截到 0 并标脏（`O_TRUNC`）：新的内容全部由后面的写决定，不必先去拿旧内容。
@@ -561,8 +561,8 @@ impl RemoteFs {
         Self::valid_name(name)?;
         let parent_path = {
             let state = lock(&self.state);
-            let node = state.nodes.get(&parent).context("未知目录")?;
-            ensure!(node.dir, "父项不是目录");
+            let node = state.nodes.get(&parent).context("未知資料夾")?;
+            ensure!(node.dir, "父項不是資料夾");
             node.path.clone()
         };
         if let Some(ino) = self.lookup_child(parent, name)? {
@@ -584,7 +584,7 @@ impl RemoteFs {
             if let Ok(entry) = self.cache_entry(ino) {
                 lock(&entry.state).readers += 1;
             }
-            return Ok((self.attr(ino).context("未知文件")?, 0));
+            return Ok((self.attr(ino).context("未知檔案")?, 0));
         }
         // 远端可能有我们还没列到的同名文件；上传的同名策略是「覆盖」，不会撞名。
         let path = super::service::join_remote(&parent_path, name);
@@ -612,7 +612,7 @@ impl RemoteFs {
         };
         let entry = self.cache_entry(ino)?;
         lock(&entry.state).readers += 1;
-        Ok((self.attr(ino).context("刚建好的节点不见了")?, 0))
+        Ok((self.attr(ino).context("剛建好的節點不見了")?, 0))
     }
 
     /// 把内核写下来的数据落到本地副本，并标成待传。
@@ -621,7 +621,7 @@ impl RemoteFs {
         Self::local_write(&entry)?.write_all_at(data, offset)?;
         let end = offset
             .checked_add(data.len() as u64)
-            .context("文件偏移溢出")?;
+            .context("檔案偏移溢出")?;
         let length = {
             let mut state = lock(&entry.state);
             // 写过的文件整份都是本地的真源（写出来的洞里是零，那本来就是对的内容），
@@ -672,7 +672,7 @@ impl RemoteFs {
         match self.remove_child(parent, name, dir) {
             Ok(()) => reply.ok(),
             Err(error) => {
-                tracing::debug!(%error, name, "删除远端文件失败");
+                tracing::debug!(%error, name, "刪除遠端檔案失敗");
                 reply.error(errno(&error));
             }
         }
@@ -684,12 +684,12 @@ impl RemoteFs {
         };
         let (path, pending, is_dir) = {
             let state = lock(&self.state);
-            let node = state.nodes.get(&ino).context("未知文件")?;
+            let node = state.nodes.get(&ino).context("未知檔案")?;
             (node.path.clone(), node.pending, node.dir)
         };
         ensure!(
             is_dir == dir,
-            if dir { "不是目录" } else { "是目录" }
+            if dir { "不是資料夾" } else { "是資料夾" }
         );
         if dir {
             // 官方被控端的 `RemoveDir` 不看 `recursive`，非空目录也整个删掉（实测：
@@ -742,7 +742,7 @@ impl RemoteFs {
         };
         let (old_path, pending, is_dir) = {
             let state = lock(&self.state);
-            let node = state.nodes.get(&ino).context("未知文件")?;
+            let node = state.nodes.get(&ino).context("未知檔案")?;
             (node.path.clone(), node.pending, node.dir)
         };
         if let Some(target) = self.lookup_child(newparent, newname)? {
@@ -758,8 +758,8 @@ impl RemoteFs {
         }
         let new_path = {
             let state = lock(&self.state);
-            let dest = state.nodes.get(&newparent).context("未知目录")?;
-            ensure!(dest.dir, "目标父项不是目录");
+            let dest = state.nodes.get(&newparent).context("未知資料夾")?;
+            ensure!(dest.dir, "目標父項不是資料夾");
             super::service::join_remote(&dest.path, newname)
         };
         if !pending {
@@ -793,8 +793,8 @@ impl RemoteFs {
         Self::valid_name(name)?;
         let parent_path = {
             let state = lock(&self.state);
-            let node = state.nodes.get(&parent).context("未知目录")?;
-            ensure!(node.dir, "父项不是目录");
+            let node = state.nodes.get(&parent).context("未知資料夾")?;
+            ensure!(node.dir, "父項不是資料夾");
             node.path.clone()
         };
         if self.lookup_child(parent, name)?.is_some() {
@@ -828,17 +828,17 @@ impl RemoteFs {
             Self::attach_child(&mut state, parent, name, ino);
             ino
         };
-        self.attr(ino).context("刚建好的目录不见了")
+        self.attr(ino).context("剛建好的資料夾不見了")
     }
 
     /// 名字合法性：内核给的名字必须是单段。
     fn valid_name(name: &str) -> Result<()> {
         ensure!(
             !name.is_empty() && name.len() <= NAME_MAX as usize,
-            "文件名为空或过长"
+            "檔名為空或過長"
         );
-        ensure!(name != "." && name != "..", "非法文件名");
-        ensure!(!name.contains(['/', '\\', '\0']), "文件名含路径分隔符");
+        ensure!(name != "." && name != "..", "非法檔名");
+        ensure!(!name.contains(['/', '\\', '\0']), "檔名含路徑分隔符");
         Ok(())
     }
 
@@ -848,10 +848,10 @@ impl RemoteFs {
             Some(data) => Ok(data),
             // 本地副本文件被外面删了：清掉内存里记的有效长度，重新拉一遍（拉取会重建）。
             None => {
-                tracing::debug!(ino, "本地副本不见了，重新拉");
+                tracing::debug!(ino, "本機副本不見了，重新拉");
                 self.cache_entry_repair(ino);
                 self.read_file_inner(ino, offset, size)?
-                    .context("本地副本反复丢失")
+                    .context("本機副本反覆遺失")
             }
         }
     }
@@ -865,7 +865,7 @@ impl RemoteFs {
         let entry = self.cache_entry(ino)?;
         self.wait_until(&entry, path, offset, wanted)?;
         if self.stop.is_cancelled() {
-            bail!("远端连接已结束");
+            bail!("遠端連線已結束");
         }
         // 已知区间可能比要的短（读到文件末尾、或对端说发到头了）：给短的那个，内核
         // 会把它当 EOF。远端声明的大小与实际内容也可能不一致，用 saturating 兜底。
@@ -906,7 +906,7 @@ impl RemoteFs {
         }
         let cache_path = self.cache.dir.join(ino.to_string());
         std::fs::File::create(&cache_path)
-            .with_context(|| format!("创建缓存文件 {} 失败", cache_path.display()))?;
+            .with_context(|| format!("建立快取檔 {} 失敗", cache_path.display()))?;
         let entry = std::sync::Arc::new(CacheEntry {
             path: cache_path,
             state: Mutex::new(CacheState {
@@ -1014,7 +1014,7 @@ impl Cache {
             };
             lock(&self.entries).remove(&ino);
             let _ = std::fs::remove_file(&path);
-            tracing::debug!(ino, "本地副本超出上限，淘汰最久没用的一份");
+            tracing::debug!(ino, "本機副本超出上限，淘汰最久沒用的一份");
         }
     }
 }
@@ -1059,7 +1059,7 @@ async fn stream_to_cache(
             Payload::Request(Req::DirSizeRead(value)) => {
                 rpc.check(&value.id, None)?;
             }
-            _ => bail!("远端文件下载响应类型不匹配"),
+            _ => bail!("遠端檔案下載回應類型不相符"),
         }
     };
     rpc.check(&response.id, None)?;
@@ -1075,7 +1075,7 @@ async fn stream_to_cache(
         .read(true)
         .write(true)
         .open(&cache_path)
-        .with_context(|| format!("打开缓存文件 {} 失败", cache_path.display()))?;
+        .with_context(|| format!("開啟快取檔 {} 失敗", cache_path.display()))?;
     // 流从文件里的哪个偏移开始：第一块到手才能定（拿本地已有的那段比对）。
     let mut stream_start: Option<u64> = None;
     let mut received = 0u64;
@@ -1102,8 +1102,8 @@ async fn stream_to_cache(
         match incoming.payload {
             Payload::Request(Req::FileAsk(value)) => {
                 let index = rpc.check(&value.id, None)?;
-                ensure!(index == 1, "远端文件序号不符");
-                let info = files.first().context("远端未返回文件清单")?;
+                ensure!(index == 1, "遠端檔案序號不符");
+                let info = files.first().context("遠端未返回檔案清單")?;
                 contract::metadata(info, &value)?;
                 size = Some(info.size);
                 rpc.res(Res::FileConfirm(FileTransferConfirm {
@@ -1116,7 +1116,7 @@ async fn stream_to_cache(
             }
             Payload::Request(Req::FileBlock(value)) => {
                 rpc.check(&value.id, Some(1))?;
-                let size = size.context("远端未声明文件大小")?;
+                let size = size.context("遠端未聲明檔案大小")?;
                 let start = match stream_start {
                     Some(start) => start,
                     None => {
@@ -1141,7 +1141,7 @@ async fn stream_to_cache(
                                 tracing::warn!(
                                     remote_size = size,
                                     resume_point = request,
-                                    "被控端未按续传位置发送，改按流首对齐"
+                                    "被控端未按續傳位置傳送，改按流首對齊"
                                 );
                                 0
                             }
@@ -1181,7 +1181,7 @@ async fn stream_to_cache(
                     .await?;
                     return Ok((stream_start.unwrap_or(request) + received, true));
                 }
-                ensure!(index == 1, "远端完成了未预期的文件");
+                ensure!(index == 1, "遠端完成了未預期的檔案");
                 rpc.res(Res::Result(FileTransferResult {
                     id: rpc.task(1),
                     file_error: 1,
@@ -1192,7 +1192,7 @@ async fn stream_to_cache(
             Payload::Request(Req::DirSizeRead(value)) => {
                 rpc.check(&value.id, None)?;
             }
-            _ => bail!("下载过程收到意外消息"),
+            _ => bail!("下載過程收到意外訊息"),
         }
     }
 }
@@ -1358,7 +1358,7 @@ async fn upload_worker(
                     }
                     Err(error) => {
                         progress_finish(&job.remote, Some(format!("{error:#}")));
-                        tracing::warn!(%error, path=%job.remote, attempt, "上传到被控端失败");
+                        tracing::warn!(%error, path=%job.remote, attempt, "上傳到被控端失敗");
                         failure = Some(error);
                         if stop.is_cancelled() {
                             break;
@@ -1380,7 +1380,7 @@ async fn upload_worker(
                 entry.upload_error = Some(message);
             } else {
                 // 传上去了：本地这份与远端一致，不再算脏。
-                tracing::info!(path=%job.remote, "远端文件上传完成");
+                tracing::info!(path=%job.remote, "遠端檔案上傳完成");
                 {
                     let mut entry = lock(&job.entry.state);
                     entry.dirty = None;
@@ -1407,7 +1407,7 @@ async fn upload_worker(
                         stop.clone(),
                     )
                     .await;
-                    tracing::info!(path=%job.remote, ok=removed.is_ok(), "文件在上传期间被删，已撤回远端那份");
+                    tracing::info!(path=%job.remote, ok=removed.is_ok(), "檔案在上傳期間被刪，已撤回遠端那份");
                 }
             }
             // 失败就别再排了（等下一条指令），成功则看等的时候有没有又写脏。
@@ -1433,7 +1433,7 @@ async fn push_file(
     use tokio::io::{AsyncReadExt as _, AsyncSeekExt as _};
     let mut file = tokio::fs::File::open(&job.local)
         .await
-        .with_context(|| format!("打开本地副本 {} 失败", job.local.display()))?;
+        .with_context(|| format!("開啟本機副本 {} 失敗", job.local.display()))?;
     let size = file.metadata().await?.len();
     progress_start(&job.remote, size, attempt);
     // 清单里的时间是 FILETIME ticks：被控端直接拿它当目标文件的时间戳，给 Unix 秒会
@@ -1464,7 +1464,7 @@ async fn push_file(
         false,
     )
     .await?;
-    match rpc.next().await.context("等待上传初始化响应")?.payload {
+    match rpc.next().await.context("等待上傳初始化回應")?.payload {
         Payload::Response(Res::ReceiveResponse(value)) => {
             rpc.check(&value.id, None)?;
             // 这个错误码意思是「远端还没真的接上」，那下次重试还得按新建来。
@@ -1473,7 +1473,7 @@ async fn push_file(
             }
             success(value.err)?;
         }
-        _ => bail!("上传初始化响应类型不匹配"),
+        _ => bail!("上傳初始化回應類型不相符"),
     }
     rpc.req(
         Req::FileAsk(FileTransferAsk {
@@ -1484,9 +1484,9 @@ async fn push_file(
         false,
     )
     .await?;
-    let confirm = match rpc.next().await.context("等待文件准备响应")?.payload {
+    let confirm = match rpc.next().await.context("等待檔案準備回應")?.payload {
         Payload::Response(Res::FileConfirm(value)) => value,
-        _ => bail!("文件准备响应类型不匹配"),
+        _ => bail!("檔案準備回應類型不相符"),
     };
     rpc.check(&confirm.id, Some(1))?;
     if confirm.skip {
@@ -1494,7 +1494,7 @@ async fn push_file(
         return Ok(());
     }
     success(confirm.err)?;
-    ensure!(confirm.resume_point <= size, "远端续传位置超过源文件");
+    ensure!(confirm.resume_point <= size, "遠端續傳位置超過源檔案");
     let mut accepted = confirm.resume_point;
     file.seek(std::io::SeekFrom::Start(confirm.resume_point)).await?;
     let mut position = confirm.resume_point;
@@ -1507,12 +1507,12 @@ async fn push_file(
             let reading = file.read_exact(&mut data);
             tokio::select! {
                 biased;
-                _ = stop.cancelled() => bail!("连接已结束，上传中断"),
+                _ = stop.cancelled() => bail!("連線已結束，上傳中斷"),
                 result = reading => {
-                    result.context("读取本地副本失败")?;
+                    result.context("讀取本機副本失敗")?;
                 }
             }
-            block = block.checked_add(1).context("文件块编号溢出")?;
+            block = block.checked_add(1).context("檔案塊編號溢出")?;
             rpc.req(
                 Req::FileBlock(FileTransferBlock {
                     id: rpc.task(1),
@@ -1528,13 +1528,13 @@ async fn push_file(
                 continue;
             }
         }
-        match rpc.next().await.context("等待文件块确认")?.payload {
+        match rpc.next().await.context("等待檔案塊確認")?.payload {
             Payload::Response(Res::BlockConfirm(value)) => {
                 rpc.check(&value.id, Some(1))?;
                 accepted += pending.confirm(&value)? as u64;
                 progress_advance(&job.remote, accepted, size);
             }
-            _ => bail!("上传文件块响应类型不匹配"),
+            _ => bail!("上傳檔案塊回應類型不相符"),
         }
     }
     rpc.req(
@@ -1545,12 +1545,12 @@ async fn push_file(
         false,
     )
     .await?;
-    match rpc.next().await.context("等待单文件完成确认")?.payload {
+    match rpc.next().await.context("等待單檔案完成確認")?.payload {
         Payload::Response(Res::Result(value)) => {
             rpc.check(&value.id, Some(1))?;
             success(value.file_error)?;
         }
-        _ => bail!("单文件完成响应类型不匹配"),
+        _ => bail!("單檔案完成回應類型不相符"),
     }
     // 整个任务的收尾：被控端收到就不再回（见 tasks::upload 的同一处）。
     rpc.req(
@@ -1584,7 +1584,7 @@ impl fuser::Filesystem for RemoteFs {
             },
             Ok(None) => reply.error(libc::ENOENT),
             Err(error) => {
-                tracing::debug!(%error, "lookup 失败，按 I/O 错误上报");
+                tracing::debug!(%error, "lookup 失敗，按 I/O 錯誤回報");
                 reply.error(libc::EIO);
             }
         }
@@ -1628,7 +1628,7 @@ impl fuser::Filesystem for RemoteFs {
         let children = match self.children(ino) {
             Ok(children) => children,
             Err(error) => {
-                tracing::debug!(%error, ino, "列出远端目录失败");
+                tracing::debug!(%error, ino, "列出遠端資料夾失敗");
                 reply.error(libc::EIO);
                 return;
             }
@@ -1690,7 +1690,7 @@ impl fuser::Filesystem for RemoteFs {
                 self.ensure_local_complete(ino)
             };
             if let Err(error) = prepared {
-                tracing::debug!(%error, ino, "打开远端文件用于写失败");
+                tracing::debug!(%error, ino, "開啟遠端檔案用於寫失敗");
                 reply.error(errno(&error));
                 return;
             }
@@ -1749,7 +1749,7 @@ impl fuser::Filesystem for RemoteFs {
         match self.read_file(ino, offset.max(0) as u64, size) {
             Ok(data) => reply.data(&data),
             Err(error) => {
-                tracing::debug!(%error, ino, offset, "读取远端文件失败");
+                tracing::debug!(%error, ino, offset, "讀取遠端檔案失敗");
                 reply.error(libc::EIO);
             }
         }
@@ -1790,7 +1790,7 @@ impl fuser::Filesystem for RemoteFs {
         match self.create_entry(parent, name, flags) {
             Ok((attr, fh)) => reply.created(&TTL, &attr, 0, fh, 0),
             Err(error) => {
-                tracing::debug!(%error, name, "新建远端文件失败");
+                tracing::debug!(%error, name, "新增遠端檔案失敗");
                 reply.error(errno(&error));
             }
         }
@@ -1811,7 +1811,7 @@ impl fuser::Filesystem for RemoteFs {
         match self.write_at(ino, offset.max(0) as u64, data) {
             Ok(written) => reply.written(written as u32),
             Err(error) => {
-                tracing::debug!(%error, ino, "写远端文件失败");
+                tracing::debug!(%error, ino, "寫遠端檔案失敗");
                 reply.error(errno(&error));
             }
         }
@@ -1833,7 +1833,7 @@ impl fuser::Filesystem for RemoteFs {
         match self.make_directory(parent, name) {
             Ok(attr) => reply.entry(&TTL, &attr, 0),
             Err(error) => {
-                tracing::debug!(%error, name, "新建远端目录失败");
+                tracing::debug!(%error, name, "新增遠端資料夾失敗");
                 reply.error(errno(&error));
             }
         }
@@ -1864,7 +1864,7 @@ impl fuser::Filesystem for RemoteFs {
         match self.rename_entry(parent, name, newparent, newname) {
             Ok(()) => reply.ok(),
             Err(error) => {
-                tracing::debug!(%error, name, newname, "重命名远端文件失败");
+                tracing::debug!(%error, name, newname, "重新命名遠端檔案失敗");
                 reply.error(errno(&error));
             }
         }
@@ -1902,7 +1902,7 @@ impl fuser::Filesystem for RemoteFs {
         if let Some(size) = size
             && let Err(error) = self.truncate_to(ino, size)
         {
-            tracing::debug!(%error, ino, size, "截断远端文件失败");
+            tracing::debug!(%error, ino, size, "截斷遠端檔案失敗");
             reply.error(errno(&error));
             return;
         }
@@ -2021,7 +2021,7 @@ impl Active {
         if let Some(thread) = self.thread.take() {
             thread
                 .join()
-                .map_err(|_| anyhow::anyhow!("远端文件系统线程异常退出"))?;
+                .map_err(|_| anyhow::anyhow!("遠端檔案系統執行緒異常結束"))?;
         }
         Ok(())
     }
@@ -2051,14 +2051,14 @@ pub(crate) fn mount(
     let (mountpoint, cache_dir) = mount_paths();
     if let Some(parent) = mountpoint.parent() {
         std::fs::create_dir_all(parent)
-            .with_context(|| format!("创建 {} 失败", parent.display()))?;
+            .with_context(|| format!("建立 {} 失敗", parent.display()))?;
     }
     retire_stale(&mountpoint);
     std::fs::create_dir_all(&mountpoint)
-        .with_context(|| format!("创建挂载点 {} 失败", mountpoint.display()))?;
+        .with_context(|| format!("建立掛載點 {} 失敗", mountpoint.display()))?;
     let _ = std::fs::remove_dir_all(&cache_dir);
     std::fs::create_dir_all(&cache_dir)
-        .with_context(|| format!("创建缓存目录 {} 失败", cache_dir.display()))?;
+        .with_context(|| format!("建立快取資料夾 {} 失敗", cache_dir.display()))?;
 
     let generation = next_generation();
     let (ready_tx, ready_rx) = std::sync::mpsc::channel::<Result<()>>();
@@ -2072,7 +2072,7 @@ pub(crate) fn mount(
                     client, device, options, mountpoint, cache_dir, ready_tx, shutdown_rx,
                 )
             })
-            .context("启动远端文件系统线程失败")?
+            .context("啟動遠端檔案系統執行緒失敗")?
     };
 
     match ready_rx.recv() {
@@ -2080,11 +2080,11 @@ pub(crate) fn mount(
         Ok(Err(error)) => {
             let _ = shutdown_tx.send(());
             let _ = worker.join();
-            return Err(error.context("挂载远端文件系统失败"));
+            return Err(error.context("掛載遠端檔案系統失敗"));
         }
         Err(_) => {
             let _ = worker.join();
-            bail!("远端文件系统线程在挂载完成前退出");
+            bail!("遠端檔案系統執行緒在掛載完成前結束");
         }
     }
 
@@ -2098,13 +2098,13 @@ pub(crate) fn mount(
     if graphical_session() {
         match std::process::Command::new("xdg-open").arg(&mountpoint).spawn() {
             Ok(_) => {}
-            Err(error) => tracing::debug!(%error, "xdg-open 打不开挂载点，不影响挂载"),
+            Err(error) => tracing::debug!(%error, "xdg-open 打不開掛載點，不影響掛載"),
         }
     } else {
         // 没有图形会话时**别**叫它：`xdg-open` 会经 D-Bus 唤起一个继承本进程环境的
         // 文件管理器，那个环境里 XDG_SESSION_TYPE=tty、没有 WAYLAND_DISPLAY，它初始化
         // 不了显示服务，弹出来是个空窗口（从脚本/测试里挂载时实测）。
-        tracing::debug!("没有图形会话，不自动打开文件管理器");
+        tracing::debug!("沒有圖形工作階段，不自動開啟檔案管理員");
     }
     Ok(())
 }
@@ -2180,7 +2180,7 @@ fn session_thread(
             resume_trusted,
         );
         let session = fuser::spawn_mount2(filesystem, &mountpoint, &mount_options())
-            .with_context(|| format!("挂载 {} 失败", mountpoint.display()))?;
+            .with_context(|| format!("掛載 {} 失敗", mountpoint.display()))?;
         Ok::<_, anyhow::Error>((session, end_tx, alive))
     });
     let (session, end_tx, alive) = match setup {
@@ -2230,13 +2230,13 @@ fn session_thread(
         let _ = std::fs::remove_dir_all(&cache_dir);
         let _ = std::fs::remove_dir(&mountpoint);
         if externally_unmounted {
-            tracing::info!("远端文件系统已被从外部卸载，收尾");
+            tracing::info!("遠端檔案系統已被從外部解除安裝，收尾");
             // 界面靠全局状态判断「还挂着没有」。我们**就是**那个线程，不能 join 自己，
             // 所以只把槽位摘掉（丢掉手柄与发送端）。
             drop(lock(active()).take());
         }
     } else {
-        tracing::warn!("FUSE 会话线程没有在卸载后退出，把它留在后台（挂载点已经摘掉）");
+        tracing::warn!("FUSE 工作階段執行緒沒有在解除安裝後結束，把它留在背景（掛載點已經摘掉）");
         drop(session);
         // 运行时不能销毁：那个线程如果被唤醒（理论上不会）还会用它。
         std::mem::forget(runtime);
@@ -2255,14 +2255,14 @@ async fn connect(
         .my_binded_devices
         .iter()
         .find(|d| d.device_id == device.device_id)
-        .context("设备已不在当前账号中")?;
+        .context("裝置已不在目前帳號中")?;
     ensure!(
         matches!(target.platform, 1 | 4)
             && target.device_id != client.device_id()
             && target.is_connected()
             && target.controllable
             && target.controlled_support,
-        "设备当前不允许文件连接"
+        "裝置目前不允許檔案連線"
     );
     let policy = client.feature_catalog().policy(target.platform, &target.version_name);
     let connection =
@@ -2274,7 +2274,7 @@ async fn connect(
     let supported = connection.stream_control_handle().file_transfer().supported();
     if !supported {
         let _ = connection.close().await;
-        bail!("被控端不支持当前文件传输协议");
+        bail!("被控端不支援目前檔案傳輸通訊協定");
     }
     Ok(connection)
 }
@@ -2352,11 +2352,11 @@ mod tests {
     /// 名字校验：内核传来的名字必须是单段，否则我们拼出来的远端路径会写到别的目录去。
     #[test]
     fn names_must_be_a_single_component() {
-        for good in ["a.txt", "带空格 的名字", "..a", "a..b"] {
-            assert!(RemoteFs::valid_name(good).is_ok(), "{good} 应当合法");
+        for good in ["a.txt", "帶空格 的名字", "..a", "a..b"] {
+            assert!(RemoteFs::valid_name(good).is_ok(), "{good} 應當合法");
         }
         for bad in ["", ".", "..", "a/b", "a\\b", "a\0b"] {
-            assert!(RemoteFs::valid_name(bad).is_err(), "{bad:?} 应当被拒");
+            assert!(RemoteFs::valid_name(bad).is_err(), "{bad:?} 應當被拒");
         }
         assert!(RemoteFs::valid_name(&"x".repeat(NAME_MAX as usize + 1)).is_err());
     }
@@ -2376,10 +2376,10 @@ mod tests {
         progress_finish("D:\\a\\b.bin", None);
         assert!(upload_progress().0.is_empty());
         progress_start("D:\\a\\c.bin", 10, 2);
-        progress_finish("D:\\a\\c.bin", Some("断了".into()));
+        progress_finish("D:\\a\\c.bin", Some("斷了".into()));
         let (active, error) = upload_progress();
         assert!(active.is_empty());
-        assert_eq!(error.as_deref(), Some("断了"));
+        assert_eq!(error.as_deref(), Some("斷了"));
     }
 
     /// 挂上之后不卸，留给人在旁边看：验证 gvfs / 文件管理器认不认这个卷（`x-gvfs-show`
@@ -2388,10 +2388,10 @@ mod tests {
     /// OPENUUYC_TEST_DEVICE="<别名>" cargo test --lib features::file_transfer::fuse \
     ///   -- --ignored --nocapture mount_and_hold
     #[test]
-    #[ignore = "需要真实设备与登录态，手动跑"]
+    #[ignore = "需要真實裝置與登入狀態，手動跑"]
     fn mount_and_hold_for_inspection() {
         let Ok(target) = std::env::var("OPENUUYC_TEST_DEVICE") else {
-            eprintln!("跳过：未设置 OPENUUYC_TEST_DEVICE");
+            eprintln!("跳過：未設定 OPENUUYC_TEST_DEVICE");
             return;
         };
         // 手动跑的时候要看得见 FUSE 自己的日志（续传校验、上传完成/失败），测试进程
@@ -2405,40 +2405,40 @@ mod tests {
             )
             .with_target(true)
             .try_init();
-        let runtime = tokio::runtime::Runtime::new().expect("创建运行时失败");
+        let runtime = tokio::runtime::Runtime::new().expect("建立執行時失敗");
         let client = std::sync::Arc::new(
             runtime
                 .block_on(async { AuthenticatedClient::from_saved_session() })
-                .expect("读取登录态失败"),
+                .expect("讀取登入狀態失敗"),
         );
         let device = runtime
             .block_on(async {
                 client
                     .list_devices()
                     .await
-                    .expect("拉取设备列表失败")
+                    .expect("取得裝置清單失敗")
                     .my_binded_devices
                     .into_iter()
                     .find(|d| d.alias == target || d.device_id == target)
             })
-            .expect("没有找到设备");
-        mount(client, device, ConnectionMediaOptions::default()).expect("挂载失败");
-        let root = mounted_path().expect("取挂载点失败");
+            .expect("沒有找到裝置");
+        mount(client, device, ConnectionMediaOptions::default()).expect("掛載失敗");
+        let root = mounted_path().expect("取掛載點失敗");
         let hold = std::env::var("OPENUUYC_TEST_HOLD_SECS")
             .ok()
             .and_then(|value| value.parse().ok())
             .unwrap_or(300);
-        eprintln!("已挂载 {}，等待外部卸载（最多 {hold} 秒）", root.display());
-        eprintln!("请在另一个终端跑：fusermount3 -u {}", root.display());
+        eprintln!("已掛載 {}，等待外部解除安裝（最多 {hold} 秒）", root.display());
+        eprintln!("請在另一個終端機跑：fusermount3 -u {}", root.display());
         let deadline = std::time::Instant::now() + Duration::from_secs(hold);
         while std::time::Instant::now() < deadline {
             if mounted_path().is_none() {
-                eprintln!("检测到外部卸载 ✓（会话与连接都收尾了）");
+                eprintln!("檢測到外部解除安裝 ✓（工作階段與連線都收尾了）");
                 std::process::exit(0);
             }
             std::thread::sleep(Duration::from_millis(200));
         }
-        eprintln!("90 秒内没有检测到外部卸载 ✗");
+        eprintln!("90 秒內沒有檢測到外部解除安裝 ✗");
         let _ = unmount();
         std::process::exit(0);
     }
@@ -2448,32 +2448,32 @@ mod tests {
     /// OPENUUYC_TEST_DEVICE="<别名或 id>" \
     ///   cargo test --lib features::file_transfer::fuse -- --ignored --nocapture
     #[test]
-    #[ignore = "需要真实设备与登录态，手动跑"]
+    #[ignore = "需要真實裝置與登入狀態，手動跑"]
     fn mounts_and_reads_real_device() {
         let Ok(target) = std::env::var("OPENUUYC_TEST_DEVICE") else {
-            eprintln!("跳过：未设置 OPENUUYC_TEST_DEVICE（设备别名或 device_id）");
+            eprintln!("跳過：未設定 OPENUUYC_TEST_DEVICE（裝置別名或 device_id）");
             return;
         };
         // 登录态与设备列表都要求在 Tokio 运行时里调（客户端自己会 spawn）。
-        let runtime = tokio::runtime::Runtime::new().expect("创建测试运行时失败");
+        let runtime = tokio::runtime::Runtime::new().expect("建立測試執行時失敗");
         let client = std::sync::Arc::new(
             runtime
                 .block_on(async { AuthenticatedClient::from_saved_session() })
-                .expect("读取已保存的登录态失败"),
+                .expect("讀取已儲存的登入狀態失敗"),
         );
         let device = runtime
             .block_on(async {
-                let list = client.list_devices().await.expect("拉取设备列表失败");
+                let list = client.list_devices().await.expect("取得裝置清單失敗");
                 list.my_binded_devices
                     .into_iter()
                     .find(|d| d.alias == target || d.device_id == target)
             })
-            .expect("没有找到匹配的设备（按别名或 device_id）");
-        eprintln!("连接设备：{} ({})", device.alias, device.device_id);
+            .expect("沒有找到相符的裝置（按別名或 device_id）");
+        eprintln!("連線裝置：{} ({})", device.alias, device.device_id);
 
-        mount(client.clone(), device, ConnectionMediaOptions::default()).expect("挂载失败");
-        let root = mounted_path().expect("挂载后应能取到挂载点");
-        eprintln!("挂载点：{}", root.display());
+        mount(client.clone(), device, ConnectionMediaOptions::default()).expect("掛載失敗");
+        let root = mounted_path().expect("掛載後應能取到掛載點");
+        eprintln!("掛載點：{}", root.display());
         // 挂载选项要能在 /proc/self/mounts 里看到 —— gvfs 就是读它决定要不要在
         // 文件管理器侧栏里显示这个卷的，所以这里直接打出来（含 x-gvfs-show）。
         let target = root.to_string_lossy().to_string();
@@ -2485,7 +2485,7 @@ mod tests {
                     .find(|line| line.split_whitespace().nth(1) == Some(target.as_str()))
                     .map(str::to_owned)
             });
-        eprintln!("挂载选项(mounts)：{}", entry.unwrap_or_else(|| "（没有）".into()));
+        eprintln!("掛載選項(mounts)：{}", entry.unwrap_or_else(|| "（沒有）".into()));
         // libmount（gvfs 走它）读的是 mountinfo，未知选项在老格式的 mounts 里会被省掉。
         let entry = std::fs::read_to_string("/proc/self/mountinfo")
             .ok()
@@ -2495,32 +2495,32 @@ mod tests {
                     .find(|line| line.split_whitespace().nth(4) == Some(target.as_str()))
                     .map(str::to_owned)
             });
-        eprintln!("挂载选项(mountinfo)：{}", entry.unwrap_or_else(|| "（没有）".into()));
+        eprintln!("掛載選項(mountinfo)：{}", entry.unwrap_or_else(|| "（沒有）".into()));
 
         let entries: Vec<_> = std::fs::read_dir(&root)
-            .expect("读取挂载点失败")
+            .expect("讀取掛載點失敗")
             .filter_map(|entry| entry.ok())
             .collect();
-        assert!(!entries.is_empty(), "远端根目录不应为空");
+        assert!(!entries.is_empty(), "遠端根資料夾不應為空");
         for entry in entries.iter().take(8) {
             let dir = entry.file_type().map(|kind| kind.is_dir()).unwrap_or(false);
             eprintln!("  {}{}", entry.file_name().to_string_lossy(), if dir { "/" } else { "" });
         }
 
-        let candidate = smallest_file(&root, 2).expect("远端没有找到可读的文件用于读取测试");
-        eprintln!("读取文件头部：{}", candidate.display());
+        let candidate = smallest_file(&root, 2).expect("遠端沒有找到可讀的檔案用於讀取測試");
+        eprintln!("讀取檔案頭部：{}", candidate.display());
         let mut head = [0u8; 64];
-        let mut file = std::fs::File::open(&candidate).expect("打开远端文件失败");
-        let read = file.read(&mut head).expect("读取远端文件失败");
-        eprintln!("读到 {read} 字节：{:02x?}", &head[..read]);
-        assert!(read > 0, "读头部应至少拿到 1 字节");
+        let mut file = std::fs::File::open(&candidate).expect("開啟遠端檔案失敗");
+        let read = file.read(&mut head).expect("讀取遠端檔案失敗");
+        eprintln!("讀到 {read} 位元組：{:02x?}", &head[..read]);
+        assert!(read > 0, "讀頭部應至少拿到 1 位元組");
 
-        unmount().expect("卸载失败");
-        eprintln!("FUSE 挂载、列目录、读文件、卸载都成功");
+        unmount().expect("解除安裝失敗");
+        eprintln!("FUSE 掛載、列資料夾、讀檔案、解除安裝都成功");
         // 客户端的后台运行时线程不会自己退出，测试函数返回后进程还挂着——手动跑这个
         // 测试时就表现为 cargo test 一直不结束、白等到超时。都验完了就明确退出。
         std::process::exit(0);
-        assert!(mounted_path().is_none(), "卸载后不应再有挂载点");
+        assert!(mounted_path().is_none(), "解除安裝後不應再有掛載點");
         drop(mount);
         runtime.block_on(client.close());
     }

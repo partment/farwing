@@ -211,12 +211,12 @@ fn run(
     allowed: &Arc<dyn Fn() -> bool + Send + Sync>,
     notify: &Arc<dyn Fn(Event) + Send + Sync>,
 ) -> Result<()> {
-    ensure!(allowed(), "拖出未获许可");
+    ensure!(allowed(), "拖出未獲授權");
     let (connection, root, atoms) = xdnd::connect()?;
     connection
         .xtest_get_version(2, 2)?
         .reply()
-        .context("X 服务器不支持 XTEST")?;
+        .context("X 伺服器不支援 XTEST")?;
     let window = connection.generate_id()?;
     connection.create_window(
         x11rb::COPY_DEPTH_FROM_PARENT,
@@ -271,7 +271,7 @@ fn run(
     let mut raised_after_leave = false;
     loop {
         let permitted = !stop.load(Ordering::Acquire) && allowed();
-        ensure!(permitted, "文件接管已取消");
+        ensure!(permitted, "檔案接管已取消");
         if let Some(paths) = handoff.events(permitted)?
             && !handoff.captured
         {
@@ -290,13 +290,13 @@ fn run(
                     notify(Event::Released);
                     return Ok(());
                 }
-                ensure!(!handoff.left, "原文件拖动已取消");
+                ensure!(!handoff.left, "原檔案拖曳已取消");
                 // The release can reach us before the source's drop message.
                 // Keep the handoff until that message or its bounded wait.
                 let released = released_at.get_or_insert_with(Instant::now);
                 ensure!(
                     released.elapsed() < Duration::from_millis(500),
-                    "原文件拖动未确认结束"
+                    "原檔案拖曳未確認結束"
                 );
             } else {
                 released_at = None;

@@ -213,7 +213,7 @@ fn show_file_copy(
             format!("正在接收剪貼簿檔案  {}%", (bytes * 100 / total).min(99))
         }
         Some(FileCopy::Ready(at)) if at.elapsed().as_secs() < 3 => {
-            "檔案已就緒，可以在 Finder 貼上".to_owned()
+            "檔案已準備好，可以在 Finder 貼上".to_owned()
         }
         Some(FileCopy::Failed(at)) if at.elapsed().as_secs() < 5 => {
             "未收到完整檔案，請查看剪貼簿設定".to_owned()
@@ -359,7 +359,7 @@ impl ConnectingWindowsRunner {
     ) -> Result<()> {
         let key = config.connection_key.clone();
         if self.connections.contains_key(&key) {
-            let _ = done.send(Err(anyhow!("观看连接标签已存在")));
+            let _ = done.send(Err(anyhow!("觀看連線標籤已存在")));
             return Ok(());
         }
         let alias = config.alias.clone();
@@ -548,12 +548,12 @@ impl ConnectingWindowsRunner {
             Ok(linked) => match linked.watch(window) {
                 Ok(owner) => Some(LinkedWatch { linked, owner }),
                 Err(error) => {
-                    tracing::debug!(%error, "无法登记观看窗口的拖放通道");
+                    tracing::debug!(%error, "無法登記觀看視窗的拖放通道");
                     None
                 }
             },
             Err(error) => {
-                tracing::debug!(%error, "没有可用的 Wayland 拖放通道");
+                tracing::debug!(%error, "沒有可用的 Wayland 拖放通道");
                 None
             }
         };
@@ -577,8 +577,8 @@ impl ConnectingWindowsRunner {
         if self.connection_key == key {
             return Ok(());
         }
-        let target = self.stored.remove(key).context("连接已断开")?;
-        let window = self.window.clone().context("观看窗口已关闭")?;
+        let target = self.stored.remove(key).context("連線已中斷")?;
+        let window = self.window.clone().context("觀看視窗已關閉")?;
         self.close_detached_all();
         if let Stage::Playing(mut player) =
             std::mem::replace(&mut self.stage, Stage::Playing(target.player))
@@ -680,14 +680,14 @@ impl ConnectingWindowsRunner {
             drop(stored.player);
             stored.screens.close_decoders();
             self.connection_tabs
-                .set_failed(&next_key, "切换到该设备失败");
+                .set_failed(&next_key, "切換到該裝置失敗");
         }
         let alias = self
             .connection_tabs
             .snapshot()
             .iter()
             .find(|tab| tab.key == next_key)
-            .map_or("设备", |tab| tab.alias.as_str())
+            .map_or("裝置", |tab| tab.alias.as_str())
             .to_owned();
         self.alias = alias.clone();
         if let Some(window) = &self.window {
@@ -712,14 +712,14 @@ impl ConnectingWindowsRunner {
         position: Option<PhysicalPosition<i32>>,
         event_loop: &ActiveEventLoop,
     ) -> Result<()> {
-        anyhow::ensure!(self.embedded, "当前模式不支持分离设备窗口");
-        anyhow::ensure!(self.connections.len() > 1, "这个窗口只剩一台设备，不能再拖出");
-        anyhow::ensure!(self.connections.contains_key(key), "连接已断开");
+        anyhow::ensure!(self.embedded, "目前模式不支援分離裝置視窗");
+        anyhow::ensure!(self.connections.len() > 1, "這個視窗只剩一台裝置，不能再拖出");
+        anyhow::ensure!(self.connections.contains_key(key), "連線已中斷");
         let is_active = key == self.connection_key;
         let (alias, saved_size) = if is_active {
             anyhow::ensure!(
                 matches!(self.stage, Stage::Playing(_)) && self.screens.is_some(),
-                "目标设备尚未就绪"
+                "目標裝置尚未準備好"
             );
             let saved_size = if let Stage::Playing(player) = &self.stage {
                 player.session.ensure_running()?;
@@ -729,7 +729,7 @@ impl ConnectingWindowsRunner {
             };
             (self.alias.clone(), saved_size)
         } else {
-            let stored = self.stored.get(key).context("目标设备尚未就绪")?;
+            let stored = self.stored.get(key).context("目標裝置尚未準備好")?;
             stored.player.session.ensure_running()?;
             (
                 stored.alias.clone(),
@@ -741,7 +741,7 @@ impl ConnectingWindowsRunner {
                     .window_size,
             )
         };
-        let source_window = self.window.clone().context("观看窗口已关闭")?;
+        let source_window = self.window.clone().context("觀看視窗已關閉")?;
         let target_saved = saved_size.map(crate::features::viewing_settings::clamp_window_size);
         let mut attributes = crate::ui::branding::viewer_attributes(WindowAttributes::default())
             .with_title(format!("{}{}", crate::VIEWER_TITLE_PREFIX, alias))
@@ -756,7 +756,7 @@ impl ConnectingWindowsRunner {
         let new_window = Arc::new(
             event_loop
                 .create_window(attributes)
-                .context("创建独立设备窗口")?,
+                .context("建立獨立裝置視窗")?,
         );
         crate::ui::branding::set_taskbar_icon(&new_window);
         configure_dwm_window(&new_window);
@@ -791,15 +791,15 @@ impl ConnectingWindowsRunner {
             old_player.release_pointer(&source_window);
             old_player.release_keys();
             old_player.gamepad.pause();
-            let screens = self.screens.take().context("屏幕目录尚未就绪")?;
-            let input = self.connections.remove(key).context("连接已断开")?;
+            let screens = self.screens.take().context("螢幕清單尚未準備好")?;
+            let input = self.connections.remove(key).context("連線已中斷")?;
             let next = self.connection_tabs.remove(key);
             self.audio = None;
             self.audio_restore_geometry = None;
             (old_player, screens, input, next)
         } else {
-            let stored = self.stored.remove(key).context("连接已断开")?;
-            let input = self.connections.remove(key).context("连接已断开")?;
+            let stored = self.stored.remove(key).context("連線已中斷")?;
+            let input = self.connections.remove(key).context("連線已中斷")?;
             self.connection_tabs.remove(key);
             if self.requested_connection.as_deref() == Some(key) {
                 self.requested_connection = None;
@@ -929,7 +929,7 @@ impl ConnectingWindowsRunner {
                         let previous = self.connection_key.clone();
                         if let Err(error) = self.activate_connection(&key) {
                             self.connection_tabs
-                                .set_failed(&key, format!("切换失败：{error:#}"));
+                                .set_failed(&key, format!("切換失敗：{error:#}"));
                             self.connection_tabs.select(&previous);
                         }
                     }
@@ -944,9 +944,9 @@ impl ConnectingWindowsRunner {
             }
             ConnectionTabCommand::Detach { key, position } => {
                 if let Err(error) = self.detach_connection(&key, position, event_loop) {
-                    tracing::warn!(%key, %error, "无法把设备标签拖出成独立窗口");
+                    tracing::warn!(%key, %error, "無法把裝置標籤拖出成獨立視窗");
                     if let Stage::Playing(player) = &mut self.stage {
-                        player.report("分离设备窗口失败", format!("{error:#}"));
+                        player.report("分離裝置視窗失敗", format!("{error:#}"));
                     }
                 }
             }
@@ -1012,7 +1012,7 @@ impl ConnectingWindowsRunner {
                     if (key != self.connection_key && self.connections.len() > 1)
                         || self.screens.is_some()
                     {
-                        self.connection_tabs.set_failed(&key, "音频窗口交接未完成");
+                        self.connection_tabs.set_failed(&key, "音訊視窗交接未完成");
                         self.remove_connection(&key, event_loop);
                         continue;
                     }
@@ -1243,7 +1243,7 @@ impl ConnectingWindowsRunner {
                     }
                     self.audio_only = audio_only;
                     self.connection_tabs.set_alias(&key, alias.clone());
-                    self.connection_tabs.set_progress(&key, "正在重新连接");
+                    self.connection_tabs.set_progress(&key, "正在重新連線");
                     if let Some(input) = self.connections.get_mut(&key) {
                         input.alias = alias.clone();
                         input.progress = Some(progress);
@@ -1392,7 +1392,7 @@ impl ConnectingWindowsRunner {
         self.audio = None;
         self.audio_restore_geometry = None;
         self.schedule(Instant::now());
-        tracing::debug!("主窗口已关闭，由一个屏窗口接替");
+        tracing::debug!("主視窗已關閉，由一個螢幕視窗接替");
     }
 
     fn close_detached(&mut self, index: usize) {
@@ -1448,9 +1448,9 @@ impl ConnectingWindowsRunner {
                 }
             };
             if let Err(error) = result {
-                tracing::warn!(%error, "无法把显示器拖出成独立窗口");
+                tracing::warn!(%error, "無法把顯示器拖出成獨立視窗");
                 if let Stage::Playing(player) = &mut self.stage {
-                    player.report("显示器操作失败", format!("{error:#}"));
+                    player.report("無法調整螢幕設定", format!("{error:#}"));
                 }
             }
         }
@@ -1463,24 +1463,24 @@ impl ConnectingWindowsRunner {
         screen_id: i32,
         position: Option<PhysicalPosition<i32>>,
     ) -> Result<()> {
-        let screens = self.screens.clone().context("屏幕目录尚未就绪")?;
-        let source = self.window.clone().context("播放窗口尚未创建")?;
+        let screens = self.screens.clone().context("螢幕清單尚未準備好")?;
+        let source = self.window.clone().context("播放視窗尚未建立")?;
         let Stage::Playing(player) = &mut self.stage else {
-            bail!("连接尚未就绪");
+            bail!("連線尚未準備好");
         };
-        anyhow::ensure!(player.tabs.contains(&screen_id), "显示器不在这个窗口里");
-        anyhow::ensure!(player.tabs.len() > 1, "这个窗口只剩一块显示器，不能再拖出");
+        anyhow::ensure!(player.tabs.contains(&screen_id), "顯示器不在這個視窗裡");
+        anyhow::ensure!(player.tabs.len() > 1, "這個視窗只剩一塊顯示器，不能再拖出");
         anyhow::ensure!(
             !self
                 .detached
                 .iter()
                 .any(|slot| slot.tabs.contains(&screen_id)),
-            "显示器已经在独立窗口里"
+            "顯示器已經在獨立視窗裡"
         );
         let catalog = screens.screens();
         anyhow::ensure!(
             catalog.iter().any(|screen| screen.id == screen_id),
-            "显示器已断开"
+            "顯示器已中斷連線"
         );
         let label = catalog
             .iter()
@@ -1495,7 +1495,7 @@ impl ConnectingWindowsRunner {
         let window = Arc::new(
             event_loop
                 .create_window(attributes)
-                .context("创建独立播放窗口")?,
+                .context("建立獨立播放視窗")?,
         );
         crate::ui::branding::set_taskbar_icon(&window);
         configure_dwm_window(&window);
@@ -1518,7 +1518,7 @@ impl ConnectingWindowsRunner {
             Self::build_shell(event_loop, &window, &self.proxy, self.generation)?;
 
         let (progress, progress_rx) = std_mpsc::channel();
-        let _ = progress.send(ConnectionProgress::working(10, "正在打开显示器", label));
+        let _ = progress.send(ConnectionProgress::working(10, "正在開啟顯示器", label));
         let app = ConnectionProgressApp::new(self.alias.clone(), progress_rx);
         let repaint_window = window.id();
         let proxy = self.proxy.clone();
@@ -1574,8 +1574,8 @@ impl ConnectingWindowsRunner {
                 {
                     player.failed_screen = Some(player.failed_screen_for(next));
                     player.report(
-                        "显示器操作失败",
-                        format!("切到显示器 {next} 失败：{error:#}"),
+                        "無法調整螢幕設定",
+                        format!("切到顯示器 {next} 失敗：{error:#}"),
                     );
                 }
                 player.park_stranded();
@@ -1597,7 +1597,7 @@ impl ConnectingWindowsRunner {
                 .and_then(|pending| match pending.result.try_recv() {
                     Ok(result) => Some((pending.screen_id, result)),
                     Err(tokio::sync::oneshot::error::TryRecvError::Closed) => {
-                        Some((pending.screen_id, Err(anyhow!("屏幕加载已取消"))))
+                        Some((pending.screen_id, Err(anyhow!("螢幕載入已取消"))))
                     }
                     Err(tokio::sync::oneshot::error::TryRecvError::Empty) => None,
                 });
@@ -1612,7 +1612,7 @@ impl ConnectingWindowsRunner {
                             session.screen_binding(),
                         ) =>
                     {
-                        tracing::debug!(screen_id = id, "打开期间屏的映射变了，放弃这个独立窗口");
+                        tracing::debug!(screen_id = id, "開啟時螢幕配置已變更，已取消開啟獨立視窗");
                         false
                     }
                     Ok(session) => match Player::new(
@@ -1635,19 +1635,19 @@ impl ConnectingWindowsRunner {
                             true
                         }
                         Err(error) => {
-                            tracing::error!(%error, "独立窗口播放器初始化失败");
+                            tracing::error!(%error, "獨立視窗播放器初始化失敗");
                             false
                         }
                     },
                     Err(error) => {
-                        tracing::warn!(%error, "打开独立窗口的显示器失败");
+                        tracing::warn!(%error, "開啟獨立視窗的顯示器失敗");
                         false
                     }
                 };
                 if !installed {
                     slot.close = true;
                     if let Stage::Playing(player) = &mut self.stage {
-                        player.report("显示器操作失败", format!("无法在独立窗口打开显示器 {id}"));
+                        player.report("無法調整螢幕設定", format!("無法在獨立視窗開啟顯示器 {id}"));
                     }
                 }
             }
@@ -1878,7 +1878,7 @@ impl ConnectingWindowsRunner {
             }
             WindowEvent::Resized(size) => {
                 if let Err(error) = shell.presenter.resize(size) {
-                    tracing::error!(%error, "独立窗口的表面缩放失败");
+                    tracing::error!(%error, "獨立視窗的表面縮放失敗");
                     close = true;
                 }
                 slot.next_repaint = Some(Instant::now());
@@ -1893,7 +1893,7 @@ impl ConnectingWindowsRunner {
         if close {
             self.close_detached(index);
         } else if render && let Err(error) = self.render_detached(index) {
-            tracing::error!(%error, "独立窗口渲染失败");
+            tracing::error!(%error, "獨立視窗繪製失敗");
             self.close_detached(index);
         }
     }
@@ -1995,7 +1995,7 @@ impl ConnectingWindowsRunner {
                                     ui.label(match &tab.state {
                                         ConnectionTabState::Connecting { detail }
                                         | ConnectionTabState::Failed { detail } => detail.as_str(),
-                                        ConnectionTabState::Ready => "正在准备画面",
+                                        ConnectionTabState::Ready => "正在準備畫面",
                                     });
                                 });
                             }
@@ -2385,7 +2385,7 @@ impl ApplicationHandler<UiEvent> for ConnectingWindowsRunner {
                 continue;
             }
             if let Err(error) = self.render_detached(index) {
-                tracing::error!(%error, "独立窗口渲染失败");
+                tracing::error!(%error, "獨立視窗繪製失敗");
                 if let Some(slot) = self.detached.get_mut(index) {
                     slot.close = true;
                 }
@@ -2847,7 +2847,7 @@ impl Player {
         }
         anyhow::ensure!(
             self.catalog.iter().any(|screen| screen.id == screen_id),
-            "显示器已断开"
+            "顯示器已中斷連線"
         );
         self.failed_screen = None;
         // 换屏前收尾，和 Windows 的 `begin_screen` 一样：不再等这块屏的显示设置，
@@ -2930,7 +2930,7 @@ impl Player {
             match FrameWakeBridge::install(&self.session, self.proxy.clone(), self.window_id) {
                 Ok(wake) => self.wake = Some(wake),
                 Err(error) => {
-                    self.report("显示器操作失败", format!("无法恢复显示器画面：{error:#}"))
+                    self.report("無法調整螢幕設定", format!("無法恢復顯示器畫面：{error:#}"))
                 }
             }
         }
@@ -2959,7 +2959,7 @@ impl Player {
         let ready = match pending.result.try_recv() {
             Ok(result) => Some((pending.id, result)),
             Err(tokio::sync::oneshot::error::TryRecvError::Closed) => {
-                Some((pending.id, Err(anyhow!("屏幕加载已取消"))))
+                Some((pending.id, Err(anyhow!("螢幕載入已取消"))))
             }
             Err(tokio::sync::oneshot::error::TryRecvError::Empty) => None,
         };
@@ -2979,18 +2979,18 @@ impl Player {
                     session.screen_binding(),
                 ) =>
             {
-                tracing::debug!(screen_id = id, "打开期间屏的映射变了，这次结果作废");
+                tracing::debug!(screen_id = id, "開啟時螢幕配置已變更，已略過這次結果");
                 self.next_refresh = Instant::now();
             }
             Ok(session) => {
                 if let Err(error) = self.adopt(id, session) {
-                    self.report("显示器操作失败", format!("无法显示显示器 {id}：{error:#}"));
+                    self.report("無法調整螢幕設定", format!("無法顯示螢幕 {id}：{error:#}"));
                 }
             }
             Err(error) => {
                 // 没切成：显示的还是原来那块（`session` 没动），记下这次失败不再重试。
                 self.failed_screen = Some(self.failed_screen_for(id));
-                self.report("显示器操作失败", format!("无法打开显示器 {id}：{error:#}"));
+                self.report("無法調整螢幕設定", format!("無法開啟顯示器 {id}：{error:#}"));
             }
         }
         true
@@ -3093,8 +3093,8 @@ impl Player {
         {
             self.failed_screen = Some(self.failed_screen_for(target));
             self.report(
-                "显示器操作失败",
-                format!("切到显示器 {target} 失败：{error:#}"),
+                "無法調整螢幕設定",
+                format!("切到顯示器 {target} 失敗：{error:#}"),
             );
         }
     }
@@ -3193,9 +3193,9 @@ impl Player {
             tracing::error!(
                 screen_id = self.session.screen_id(),
                 %error,
-                "正在显示的屏解码停了"
+                "目前螢幕的畫面解碼已停止"
             );
-            self.report("显示器操作失败", error);
+            self.report("無法調整螢幕設定", error);
         }
         mutex_lock(&self.session.frame_queue).is_some()
     }
@@ -3322,7 +3322,7 @@ impl Player {
         {
             window.set_minimized(true);
         }
-        if caption_button(&mut controls, ViewerCaptionIcon::Restore, false, "退出全屏").clicked()
+        if caption_button(&mut controls, ViewerCaptionIcon::Restore, false, "結束全螢幕").clicked()
         {
             set_fullscreen(window, None);
         }
@@ -3330,7 +3330,7 @@ impl Player {
             &mut controls,
             ViewerCaptionIcon::Close,
             false,
-            "关闭当前串流窗口",
+            "關閉目前串流視窗",
         )
         .clicked()
         {
@@ -3386,7 +3386,7 @@ impl Player {
         if placement.is_none() {
             ui.centered_and_justified(|ui| {
                 ui.label(
-                    egui::RichText::new("正在等待画面…")
+                    egui::RichText::new("正在等待畫面…")
                         .color(crate::ui::theme::MUTED)
                         .size(crate::ui::theme::BODY),
                 );
@@ -3666,7 +3666,7 @@ impl Player {
             &mut row,
             ViewerCaptionIcon::Quality,
             self.stream_control_ui.open,
-            "画质与串流设置",
+            "畫質與串流設定",
         )
         .clicked()
         {
@@ -3675,8 +3675,8 @@ impl Player {
 
         // 这两样是 Windows 播放器里才有的东西：插件面板和批注整套界面都在那边。
         for (icon, hint) in [
-            (ViewerCaptionIcon::Plugins, "Linux 主控还没有插件面板"),
-            (ViewerCaptionIcon::Annotation, "Linux 主控还没有批注"),
+            (ViewerCaptionIcon::Plugins, "Linux 主控還沒有外掛程式面板"),
+            (ViewerCaptionIcon::Annotation, "Linux 主控還沒有標註"),
         ] {
             row.add_enabled_ui(false, |ui| caption_button(ui, icon, false, ""))
                 .inner
@@ -3691,7 +3691,7 @@ impl Player {
                 &mut row,
                 ViewerCaptionIcon::Fullscreen,
                 window.fullscreen().is_some(),
-                "切换全屏",
+                "切換全螢幕",
             )
             .clicked()
         {
@@ -3704,20 +3704,20 @@ impl Player {
             caption_button(ui, ViewerCaptionIcon::OneToOne, false, "")
         })
         .inner
-        .on_disabled_hover_text("Linux 主控还没有 1:1 实际像素");
+        .on_disabled_hover_text("Linux 主控還沒有 1:1 實際像素");
 
         // 麦克风：和 Windows 同一套判定，用的是同一份共享状态。
         let mic = self.session.stream_control.microphone().snapshot();
         let mic_hint = if mic.pending {
-            "麦克风：等待远端确认"
+            "麥克風：等待遠端確認"
         } else if let Some(error) = mic.error.as_deref() {
             error
         } else if mic.capturing {
-            "正在将麦克风发送到远端，点击关闭"
+            "正在將麥克風傳送到遠端，按一下關閉"
         } else if mic.enabled {
-            "麦克风已开启，等待远端应用使用，点击关闭"
+            "麥克風已開啟，等待遠端應用程式使用，按一下關閉"
         } else {
-            "将所选麦克风发送到远端（设备可在高级设置中切换）"
+            "將所選麥克風傳送到遠端（裝置可在進階設定中切換）"
         };
 
         // 这一排按钮是从右往左排的，先加的落在右边，所以下面的代码顺序和它们在
@@ -3726,13 +3726,13 @@ impl Player {
         // 剪贴板同步：和 Windows 共用同一份状态和同一套判定。
         let clip = self.session.stream_control.clipboard().snapshot();
         let clip_hint = if !clip.enabled {
-            "同步剪贴板：把本机剪贴板发送到远端，并把远端剪贴板取回本机".to_owned()
+            "同步剪貼簿：把本機剪貼簿傳送到遠端，並把遠端剪貼簿取回本機".to_owned()
         } else if let Some(error) = clip.error.as_deref() {
             error.to_owned()
         } else if clip.active {
-            "剪贴板同步中，点击关闭".to_owned()
+            "剪貼簿同步中，按一下關閉".to_owned()
         } else {
-            control.clipboard_wait.unwrap_or("正在启动剪贴板同步").to_owned()
+            control.clipboard_wait.unwrap_or("正在啟動剪貼簿同步").to_owned()
         };
         if row
             .add_enabled_ui(
@@ -3740,7 +3740,7 @@ impl Player {
                 |ui| caption_button(ui, ViewerCaptionIcon::Clipboard, clip.enabled, &clip_hint),
             )
             .inner
-            .on_disabled_hover_text("请先连接并开启键鼠控制")
+            .on_disabled_hover_text("請先連線並開啟鍵盤與滑鼠控制")
             .clicked()
         {
             crate::ui::controls::clear_notice(row.ctx(), "clipboard-request-error");
@@ -3753,7 +3753,7 @@ impl Player {
                 Err(error) => crate::ui::controls::notice(
                     row.ctx(),
                     "clipboard-request-error",
-                    "剪贴板同步",
+                    "剪貼簿同步",
                     crate::ui::controls::DialogIcon::Error,
                     error.to_string(),
                 ),
@@ -3769,7 +3769,7 @@ impl Player {
                 |ui| caption_button(ui, ViewerCaptionIcon::Microphone, mic.enabled, mic_hint),
             )
             .inner
-            .on_disabled_hover_text("请先连接支持麦克风的 Windows 设备并开启键鼠控制")
+            .on_disabled_hover_text("請先連線支援麥克風的 Windows 裝置並開啟鍵盤與滑鼠控制")
             .clicked()
         {
             crate::ui::controls::clear_notice(row.ctx(), "microphone-request-error");
@@ -3782,7 +3782,7 @@ impl Player {
                 Err(error) => crate::ui::controls::notice(
                     row.ctx(),
                     "microphone-request-error",
-                    "麦克风",
+                    "麥克風",
                     crate::ui::controls::DialogIcon::Error,
                     error.to_string(),
                 ),
@@ -3795,27 +3795,27 @@ impl Player {
             || self.input().waiting_for_neutral()
             || recovering;
         let mouse_hint = if recovering {
-            "键鼠控制正在自动恢复；点击取消".to_owned()
+            "鍵盤與滑鼠控制正在自動恢復。按一下取消".to_owned()
         } else if self.input().waiting_for_neutral() {
             format!(
-                "等待松开全部键鼠；退出控制快捷键：{}",
+                "等待鬆開全部鍵盤與滑鼠。結束控制快速鍵：{}",
                 crate::application::viewer_shortcuts::label(ViewerShortcut::ReleaseMouse)
             )
         } else if controlling {
             format!(
-                "退出控制（{}）",
+                "結束控制（{}）",
                 crate::application::viewer_shortcuts::label(ViewerShortcut::ReleaseMouse)
             )
         } else if self.input().keyboard_supported() {
-            "开启键鼠控制".to_owned()
+            "開啟鍵盤與滑鼠控制".to_owned()
         } else {
-            "开启鼠标控制（此平台暂未适配键盘）".to_owned()
+            "開啟滑鼠控制（此平台尚未適配鍵盤）".to_owned()
         };
         // 桌面不让锁定指针时（见 `update_pointer_lock`）只在这里说一声，不弹窗挡输入。
         let mouse_hint = if self.input().relative_available() {
             mouse_hint
         } else {
-            format!("{mouse_hint}\n当前桌面不允许锁定指针，已改用绝对坐标")
+            format!("{mouse_hint}\n目前桌面不允許鎖定指標，已改用絕對座標")
         };
         if row
             .add_enabled_ui(controlling || control.ready, |ui| {
@@ -3908,7 +3908,7 @@ impl Player {
             "—"
         };
         let parameters = stats.decoded_resolution.map_or_else(
-            || "等待画面".to_owned(),
+            || "等待畫面".to_owned(),
             |(width, height)| {
                 format!(
                     "{width}×{height} · {:.0} FPS · {codec}",
@@ -3949,7 +3949,7 @@ impl Player {
         let pending = self.pending.as_ref().map(|pending| pending.id);
         // 只剩一块屏时拖出去会让原窗口空掉，不允许。
         let detachable = tab_ids.len() > 1;
-        let detach_hint = "这个窗口只剩一块显示器，不能再拖出";
+        let detach_hint = "這個視窗只剩一塊顯示器，不能再拖出";
         let requests = self.requests.clone();
         let proxy = self.proxy.clone();
         let mut open = None;
@@ -4036,7 +4036,7 @@ impl Player {
                             ui.separator();
                             let row = crate::ui::controls::menu_row(
                                 ui,
-                                "在独立窗口打开",
+                                "在獨立視窗開啟",
                                 "",
                                 None,
                                 detachable,
@@ -4056,12 +4056,12 @@ impl Player {
                                 && snapshot.topology_support.create
                                 && (!snapshot.topology.pending || snapshot.topology.dismissed),
                         )
-                        .on_hover_text("添加虚拟屏")
+                        .on_hover_text("新增虛擬螢幕")
                         .on_disabled_hover_text(
                             snapshot
                                 .topology_support
                                 .create_unavailable
-                                .unwrap_or("正在处理显示器操作"),
+                                .unwrap_or("正在處理顯示器操作"),
                         )
                         .clicked()
                     {
@@ -4086,13 +4086,13 @@ impl Player {
                 });
             });
         if let Some(error) = message {
-            self.report("显示器操作失败", error);
+            self.report("無法調整螢幕設定", error);
         }
         if let Some(id) = open
             && let Err(error) = self.select(id, window)
         {
             self.failed_screen = Some(self.failed_screen_for(id));
-            self.report("显示器操作失败", format!("切到显示器 {id} 失败：{error:#}"));
+            self.report("無法調整螢幕設定", format!("切到顯示器 {id} 失敗：{error:#}"));
         }
     }
 
@@ -4198,7 +4198,7 @@ impl Player {
                     self.released_position = None;
                 }
                 Err(error) => {
-                    tracing::warn!(%error, "无法锁定指针，改用绝对坐标");
+                    tracing::warn!(%error, "無法鎖定指標，改用絕對座標");
                     // Without the pointer the deltas would drift; the session
                     // falls back to absolute positioning on its next poll.
                     // Only a notice, not a question: a modal would hold input
@@ -4953,7 +4953,7 @@ fn request_window_inner_size(
         && let Some(shell) = shell
         && let Err(error) = shell.presenter.resize(actual)
     {
-        tracing::warn!(%error, ?actual, "同步窗口绘制表面尺寸失败");
+        tracing::warn!(%error, ?actual, "同步視窗繪製表面尺寸失敗");
     }
 }
 
@@ -5122,7 +5122,7 @@ fn decode_cursor(
         return None;
     }
     let decoded = image::load_from_memory_with_format(&image.png, image::ImageFormat::Png)
-        .map_err(|error| tracing::debug!(%error, "远端光标图像无法解码"))
+        .map_err(|error| tracing::debug!(%error, "遠端游標影像無法解碼"))
         .ok()?
         .to_rgba8();
     let size = [decoded.width() as usize, decoded.height() as usize];
@@ -5184,7 +5184,7 @@ fn upload_player_frame(
                 frame: dmabuf,
                 color,
             } => {
-                let dmabuf = dmabuf.take().context("零拷贝帧已经被取走")?;
+                let dmabuf = dmabuf.take().context("零複製影格已經被取走")?;
                 presenter.upload_video_dmabuf(dmabuf, color.transform(8))?;
             }
             RenderSurface::CpuNv12 { data, color } => {

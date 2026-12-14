@@ -106,11 +106,11 @@ impl Buffer {
         let result = unsafe { libc::ioctl(card.as_raw_fd(), CREATE_DUMB, &mut create) };
         if result < 0 {
             bail!(
-                "分配显存缓冲失败：{}",
+                "設定顯示記憶體緩衝失敗：{}",
                 std::io::Error::last_os_error()
             );
         }
-        ensure!(create.handle != 0 && create.size != 0, "驱动没有给出缓冲句柄");
+        ensure!(create.handle != 0 && create.size != 0, "驅動程式沒有給出緩衝控制代碼");
         let mut prime = PrimeHandle {
             handle: create.handle,
             flags: 0,
@@ -122,7 +122,7 @@ impl Buffer {
         if result < 0 || prime.fd < 0 {
             let error = std::io::Error::last_os_error();
             destroy(card.as_raw_fd(), create.handle);
-            bail!("导出显存缓冲的文件描述符失败：{error}");
+            bail!("匯出顯示記憶體緩衝的檔案描述元失敗：{error}");
         }
         // Safe because the kernel just created this descriptor for us and it is
         // not owned by anything else.
@@ -209,7 +209,7 @@ impl Buffer {
     #[cfg(test)]
     pub(crate) fn write_pattern(&self, pixels: &[u8]) -> Result<()> {
         let Source::Allocated { handle, card } = &self.source else {
-            bail!("导入的缓冲不能这样写");
+            bail!("匯入的緩衝不能這樣寫");
         };
         let mut map = MapDumb {
             handle: *handle,
@@ -217,7 +217,7 @@ impl Buffer {
         };
         // Safe because the handle is this buffer's and the struct matches.
         let result = unsafe { libc::ioctl(card.as_raw_fd(), MAP_DUMB, &mut map) };
-        ensure!(result >= 0, "映射显存缓冲失败");
+        ensure!(result >= 0, "對應顯示記憶體緩衝失敗");
         // Safe because the driver gave us this offset for this buffer.
         let pointer = unsafe {
             libc::mmap(
@@ -229,7 +229,7 @@ impl Buffer {
                 map.offset as i64,
             )
         };
-        ensure!(pointer != libc::MAP_FAILED, "mmap 显存缓冲失败");
+        ensure!(pointer != libc::MAP_FAILED, "mmap 顯示記憶體緩衝失敗");
         let stride = self.stride as usize;
         let row = self.width as usize * 4;
         // Safe because the mapping is `size` bytes and each row we touch is
@@ -260,7 +260,7 @@ impl Buffer {
                 };
                 // Safe because the handle is this buffer's and the struct matches.
                 let result = unsafe { libc::ioctl(card.as_raw_fd(), MAP_DUMB, &mut map) };
-                ensure!(result >= 0, "映射显存缓冲失败");
+                ensure!(result >= 0, "對應顯示記憶體緩衝失敗");
                 (card.as_raw_fd(), map.offset as i64)
             }
             Source::Imported => (self.prime.as_raw_fd(), 0),
@@ -276,7 +276,7 @@ impl Buffer {
                 offset,
             )
         };
-        ensure!(pointer != libc::MAP_FAILED, "mmap 显存缓冲失败");
+        ensure!(pointer != libc::MAP_FAILED, "mmap 顯示記憶體緩衝失敗");
         // Safe because the mapping is `size` bytes and live until munmap.
         let pixels = unsafe {
             std::slice::from_raw_parts(pointer as *const u8, self.size as usize).to_vec()
@@ -315,7 +315,7 @@ pub(crate) fn card_path() -> Result<String> {
     let name = render.rsplit('/').next().unwrap_or_default().to_owned();
     let target = std::fs::canonicalize(format!("/sys/class/drm/{name}/device")).ok();
     for entry in std::fs::read_dir("/sys/class/drm")
-        .context("读取 /sys/class/drm 失败")?
+        .context("讀取 /sys/class/drm 失敗")?
         .flatten()
     {
         let candidate = entry.file_name().to_string_lossy().into_owned();
@@ -331,7 +331,7 @@ pub(crate) fn card_path() -> Result<String> {
             return Ok(path);
         }
     }
-    bail!("没有可用的 DRM card 节点")
+    bail!("沒有可用的 DRM card 節點")
 }
 
 /// 驱动着显示器的那块 GPU 的 `card` 节点。dumb buffer 只能在 `cardN` 上分配
@@ -343,7 +343,7 @@ fn card_node() -> Result<OwnedFd> {
     let name = render.rsplit('/').next().unwrap_or_default().to_owned();
     let target = std::fs::canonicalize(format!("/sys/class/drm/{name}/device")).ok();
     for entry in std::fs::read_dir("/sys/class/drm")
-        .context("读取 /sys/class/drm 失败")?
+        .context("讀取 /sys/class/drm 失敗")?
         .flatten()
     {
         let candidate = entry.file_name().to_string_lossy().into_owned();
@@ -359,13 +359,13 @@ fn card_node() -> Result<OwnedFd> {
             .read(true)
             .write(true)
             .open(&path)
-            .with_context(|| format!("打开 {path} 失败"));
+            .with_context(|| format!("開啟 {path} 失敗"));
         match file {
             Ok(file) => return Ok(file.into()),
             Err(error) => {
-                tracing::debug!(%error, path, "这个 card 节点打不开，换一个");
+                tracing::debug!(%error, path, "這個 card 節點打不開，換一個");
             }
         }
     }
-    bail!("没有可用的 DRM card 节点")
+    bail!("沒有可用的 DRM card 節點")
 }

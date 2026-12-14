@@ -75,7 +75,7 @@ pub(super) enum AssistResult {
 pub(super) fn operation_error(error: anyhow::Error) -> String {
     if let Some(failure) = error.downcast_ref::<crate::account::api::ApiFailure>() {
         let message = if failure.message.trim().is_empty() {
-            "请求未成功，请稍后重试"
+            "請求未成功，請稍後再試一次"
         } else {
             failure.message.trim()
         };
@@ -127,15 +127,15 @@ pub(super) async fn execute(
         }
         AssistOperation::Save { id, remark, code } => {
             client.save_assist_favorite(&id, &remark, code).await?;
-            AssistResult::Updated("收藏已更新")
+            AssistResult::Updated("已更新常用裝置")
         }
         AssistOperation::Delete { kind, publisher_id } => {
             client.delete_assist_saved(kind, &publisher_id).await?;
-            AssistResult::Updated("记录已移除")
+            AssistResult::Updated("記錄已移除")
         }
         AssistOperation::ClearRecent => {
             client.clear_assist_recent().await?;
-            AssistResult::Updated("最近连接已清空")
+            AssistResult::Updated("最近連線已清空")
         }
     })
 }
@@ -201,9 +201,9 @@ impl DeviceCenterApp {
         self.assist.sequence = self.assist.sequence.wrapping_add(1);
         self.assist.querying = operation.is_query();
         self.assist.message = if self.assist.querying {
-            "正在检查对端验证方式…"
+            "正在檢查遠端驗證方式…"
         } else {
-            "正在更新记录…"
+            "正在更新記錄…"
         }
         .into();
         self.assist.message_until = None;
@@ -218,7 +218,7 @@ impl DeviceCenterApp {
             })
             .is_ok();
         if !self.assist.busy {
-            self.assist.fail("设备后台服务不可用");
+            self.assist.fail("裝置背景服務不可用");
         }
     }
     pub(super) fn cancel_assist_check(&mut self) {
@@ -246,7 +246,7 @@ impl DeviceCenterApp {
             }) => {
                 self.assist.message.clear();
                 if !mode.can_remote_control {
-                    self.assist.fail("对端当前不允许远程协助");
+                    self.assist.fail("遠端目前不允許遠端協助");
                     return;
                 }
                 let pending = PendingAssist {
@@ -293,7 +293,7 @@ impl DeviceCenterApp {
         });
         let alias = saved
             .map(|d| d.title().to_owned())
-            .unwrap_or_else(|| format!("远程协助 {}", pending.id));
+            .unwrap_or_else(|| format!("遠端協助 {}", pending.id));
         let publisher_id = pending.publisher_id;
         request.expected_publisher_id = publisher_id.clone();
         self.spawn_viewer(alias, publisher_id, Some(request));

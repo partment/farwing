@@ -137,7 +137,7 @@ pub(crate) fn decode(bytes: &[u8]) -> Result<Option<Packet>> {
     if !is_packet(bytes) {
         return Ok(None);
     }
-    ensure!(bytes.len() < MAX_PACKET, "拖放消息过大");
+    ensure!(bytes.len() < MAX_PACKET, "拖放訊息過大");
     let packet = Packet::decode(&bytes[MAGIC.len()..])?;
     validate(&packet)?;
     Ok(Some(packet))
@@ -146,7 +146,7 @@ pub(crate) fn encode(packet: Packet) -> Result<Vec<u8>> {
     validate(&packet)?;
     ensure!(
         packet.encoded_len() + MAGIC.len() < MAX_PACKET,
-        "拖放消息过大"
+        "拖放訊息過大"
     );
     let mut bytes = Vec::with_capacity(packet.encoded_len() + MAGIC.len());
     bytes.extend_from_slice(MAGIC);
@@ -154,31 +154,31 @@ pub(crate) fn encode(packet: Packet) -> Result<Vec<u8>> {
     Ok(bytes)
 }
 fn validate(packet: &Packet) -> Result<()> {
-    ensure!(packet.token != 0, "拖放连接标识无效");
+    ensure!(packet.token != 0, "拖放連線識別碼無效");
     let payload = packet
         .payload
         .as_ref()
-        .ok_or_else(|| anyhow::anyhow!("拖放消息类型缺失"))?;
+        .ok_or_else(|| anyhow::anyhow!("拖放訊息類型遺失"))?;
     if matches!(
         payload,
         Payload::Hello(_) | Payload::HelloAck(_) | Payload::Available(_)
     ) {
-        ensure!(packet.drag == 0, "拖放握手带有活动任务");
+        ensure!(packet.drag == 0, "拖放握手帶有活動工作");
     } else {
-        ensure!(packet.drag != 0 && packet.sequence != 0, "拖放会话标识无效");
+        ensure!(packet.drag != 0 && packet.sequence != 0, "拖放工作階段識別碼無效");
     }
     match payload {
-        Payload::Begin(v) => ensure!(v.point.is_some_and(|p| p.valid()), "拖放起点无效"),
+        Payload::Begin(v) => ensure!(v.point.is_some_and(|p| p.valid()), "拖放起點無效"),
         Payload::Position(p) | Payload::Commit(p) | Payload::Probe(p) | Payload::Resume(p) => {
-            ensure!(p.valid(), "拖放坐标无效")
+            ensure!(p.valid(), "拖放座標無效")
         }
         Payload::Finished(v) => ensure!(
             (1..=4).contains(&v.stage) && v.message.chars().count() <= 240,
-            "拖放结果无效"
+            "拖放結果無效"
         ),
-        Payload::Feedback(v) => ensure!(v.effect & !COPY == 0, "拖放效果不支持"),
-        Payload::Image(v) => ensure!(v.valid(), "拖放图像无效"),
-        Payload::Data(v) => ensure!(!v.is_empty() && v.len() <= 512000 + 1024, "拖放文件帧无效"),
+        Payload::Feedback(v) => ensure!(v.effect & !COPY == 0, "拖放效果不支援"),
+        Payload::Image(v) => ensure!(v.valid(), "拖放影像無效"),
+        Payload::Data(v) => ensure!(!v.is_empty() && v.len() <= 512000 + 1024, "拖放檔案影格無效"),
         _ => {}
     }
     Ok(())

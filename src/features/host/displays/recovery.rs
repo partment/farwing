@@ -250,7 +250,7 @@ impl State {
             .targets
             .iter_mut()
             .find(|t| t.identity == identity)
-            .context("显示目标已断开")?;
+            .context("顯示目標已中斷連線")?;
         #[cfg(target_os = "macos")]
         target.prepare_mode(width, height)?;
         target.width = width;
@@ -282,8 +282,8 @@ pub(crate) fn watch(token: &str) -> Result<()> {
     let path = store::root()?
         .join("recovery")
         .join(format!("{token}.json"));
-    let journal: Journal = store::read(&path)?.context("显示恢复记录不存在")?;
-    ensure!(journal.token == token, "显示恢复标识不匹配");
+    let journal: Journal = store::read(&path)?.context("顯示恢復記錄不存在")?;
+    ensure!(journal.token == token, "顯示恢復識別碼不相符");
     let parent = native::parent(journal.owner_pid, journal.owner_birth)?;
     native::ready(&token)?;
     while !native::exited(&parent, 500)? {
@@ -304,7 +304,7 @@ fn recover(path: &std::path::Path) -> Result<()> {
     };
     ensure!(
         journal.retired || !native::owner_alive(journal.owner_pid, journal.owner_birth)?,
-        "显示拥有者仍在运行"
+        "顯示擁有者仍在執行"
     );
     let mut state = State {
         journal,

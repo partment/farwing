@@ -55,7 +55,7 @@ impl LocalDiagnostics {
                     self.facts = None;
                 }
                 Err(mpsc::TryRecvError::Disconnected) => {
-                    self.rows = vec![("硬件信息".into(), "读取失败".into())];
+                    self.rows = vec![("硬體資訊".into(), "讀取失敗".into())];
                     self.facts = None;
                 }
                 Err(_) => {}
@@ -89,7 +89,7 @@ impl LocalDiagnostics {
         if finished {
             if let Some(report) = self.probe.as_mut() {
                 if report.message.is_empty() {
-                    report.message = "检查任务中断".into();
+                    report.message = "檢查工作中斷".into();
                 }
                 for cell in report
                     .backends
@@ -129,12 +129,12 @@ impl LocalDiagnostics {
                     decoding::run(display, &tx, worker_cancel.clone())
                 }));
                 let message = if worker_cancel.load(Ordering::Acquire) {
-                    "检查已停止".into()
+                    "檢查已停止".into()
                 } else {
                     match result {
-                        Ok(Ok(())) => "检查完成".into(),
-                        Ok(Err(error)) => format!("检查失败：{error:#}"),
-                        Err(_) => "检查任务异常结束".into(),
+                        Ok(Ok(())) => "檢查完成".into(),
+                        Ok(Err(error)) => format!("檢查失敗：{error:#}"),
+                        Err(_) => "檢查工作異常結束".into(),
                     }
                 };
                 let _ = tx.send(Event::Finished(message));
@@ -147,7 +147,7 @@ impl LocalDiagnostics {
                     thread: Some(thread),
                 })
             }
-            Err(error) => self.probe.as_mut().unwrap().message = format!("无法启动检查：{error}"),
+            Err(error) => self.probe.as_mut().unwrap().message = format!("無法啟動檢查：{error}"),
         }
     }
 }
@@ -156,15 +156,15 @@ fn hardware() -> Vec<(String, String)> {
     match crate::platform::device_profile::Hardware::read() {
         Ok(hardware) => {
             let mut rows = vec![
-                ("设备名称".into(), hardware.name),
-                ("操作系统".into(), hardware.os),
-                ("处理器".into(), hardware.cpu),
-                ("主板".into(), hardware.base_board),
-                ("物理内存".into(), format!("{} MiB", hardware.memory)),
+                ("裝置名稱".into(), hardware.name),
+                ("作業系統".into(), hardware.os),
+                ("處理器".into(), hardware.cpu),
+                ("主機板".into(), hardware.base_board),
+                ("實體記憶體".into(), format!("{} MiB", hardware.memory)),
             ];
-            rows.extend(hardware.errors.into_iter().map(|e| ("读取提示".into(), e)));
+            rows.extend(hardware.errors.into_iter().map(|e| ("讀取提示".into(), e)));
             rows
         }
-        Err(error) => vec![("硬件信息".into(), format!("读取失败：{error:#}"))],
+        Err(error) => vec![("硬體資訊".into(), format!("讀取失敗：{error:#}"))],
     }
 }

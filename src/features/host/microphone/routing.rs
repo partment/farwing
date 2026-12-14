@@ -38,7 +38,7 @@ impl Worker {
                             }
                             Err(error) => {
                                 retry = Instant::now() + Duration::from_secs(1);
-                                Some(format!("默认音频设备调整失败：{error:#}"))
+                                Some(format!("預設音訊裝置調整失敗：{error:#}"))
                             }
                         };
                         let mut current = lock(&shared.routing_error);
@@ -58,7 +58,7 @@ impl Worker {
                 }
                 drop(defaults);
             })
-            .context("启动默认音频设备管理线程")?;
+            .context("啟動預設音訊裝置管理執行緒")?;
         Ok(Self {
             stop,
             thread: Some(thread),

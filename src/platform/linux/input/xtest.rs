@@ -35,16 +35,16 @@ pub(super) struct Injector {
 
 impl Injector {
     pub(super) fn label(&self) -> &'static str {
-        "X11 XTest · 当前用户"
+        "X11 XTest · 目前使用者"
     }
 
     pub(super) fn open() -> Result<Self> {
-        let (connection, screen) = x11rb::connect(None).context("连接 X11 显示失败")?;
+        let (connection, screen) = x11rb::connect(None).context("連線 X11 顯示失敗")?;
         ensure!(
             connection
                 .extension_information(x11rb::protocol::xtest::X11_EXTENSION_NAME)?
                 .is_some(),
-            "X 服务器没有 XTEST 扩展，无法注入输入"
+            "X 伺服器沒有 XTEST 擴展，無法注入輸入"
         );
         connection.xtest_get_version(2, 2)?.reply()?;
         let setup = connection.setup();
@@ -80,17 +80,17 @@ impl Injector {
         self.connection
             .xtest_fake_input(kind, detail, x11rb::CURRENT_TIME, self.root, x, y, 0)?
             .check()
-            .context("注入输入事件失败")?;
+            .context("注入輸入事件失敗")?;
         Ok(())
     }
 
     /// A key by Windows virtual-key code.
     pub(super) fn key(&self, key: u16, down: bool) -> Result<()> {
-        let code = evdev(key).with_context(|| format!("不支持的按键 {key:#04x}"))?;
-        let keycode = u8::try_from(code + 8).context("按键超出 X11 键码范围")?;
+        let code = evdev(key).with_context(|| format!("不支援的按鍵 {key:#04x}"))?;
+        let keycode = u8::try_from(code + 8).context("按鍵超出 X11 鍵碼範圍")?;
         ensure!(
             (self.min_keycode..=self.max_keycode).contains(&keycode),
-            "按键超出 X 服务器键码范围"
+            "按鍵超出 X 伺服器鍵碼範圍"
         );
         self.fake(if down { KEY_PRESS } else { KEY_RELEASE }, keycode, 0, 0)
     }
@@ -110,8 +110,8 @@ impl Injector {
         self.fake(
             MOTION_NOTIFY,
             0,
-            i16::try_from(x).context("指针坐标超出 X11 范围")?,
-            i16::try_from(y).context("指针坐标超出 X11 范围")?,
+            i16::try_from(x).context("指標座標超出 X11 範圍")?,
+            i16::try_from(y).context("指標座標超出 X11 範圍")?,
         )
     }
 
@@ -174,7 +174,7 @@ impl Injector {
             .get_keyboard_mapping(self.min_keycode, count)?
             .reply()?;
         let per = usize::from(map.keysyms_per_keycode);
-        ensure!(per > 0, "键盘映射无效");
+        ensure!(per > 0, "鍵盤對應無效");
         let find = |sym: Keysym| -> Option<(Keycode, bool)> {
             map.keysyms.chunks(per).enumerate().find_map(|(i, syms)| {
                 let code = self.min_keycode + i as u8;
@@ -194,7 +194,7 @@ impl Injector {
             .map(|i| self.min_keycode + i as u8);
         let shift = evdev(0xa0)
             .map(|code| (code + 8) as u8)
-            .context("缺少 Shift 键")?;
+            .context("缺少 Shift 鍵")?;
         let caps = self.toggled(Lock::Caps).unwrap_or(false);
         let held = self.held_modifiers()?;
         for code in &held {
@@ -209,7 +209,7 @@ impl Injector {
         let result = (|| -> Result<()> {
             let mut previous = None;
             for c in text.chars() {
-                ensure!(permitted(), "文字输入已取消");
+                ensure!(permitted(), "文字輸入已取消");
                 let after_cr = previous == Some('\r');
                 previous = Some(c);
                 if c == '\n' && after_cr {
@@ -219,7 +219,7 @@ impl Injector {
                 let (code, shifted) = match find(sym) {
                     Some(found) => found,
                     None => {
-                        let spare = spare.context("没有空闲键码可用于输入该字符")?;
+                        let spare = spare.context("沒有閒置鍵碼可用於輸入該字元")?;
                         let syms = vec![sym; per];
                         self.connection
                             .change_keyboard_mapping(1, spare, per as u8, &syms)?

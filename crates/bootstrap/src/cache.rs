@@ -7,7 +7,7 @@ struct Cache {
 }
 impl Cache {
     fn open(root: &Path, wait: bool) -> Result<Self> {
-        let parent = root.parent().context("运行目录无效")?;
+        let parent = root.parent().context("執行資料夾無效")?;
         let parents = vec![directory(parent)?, directory(root)?];
         let path = root.join("cache.lock");
         no_reparse(&path)?;
@@ -27,7 +27,7 @@ impl Cache {
                 {
                     std::thread::sleep(Duration::from_millis(20))
                 }
-                Err(error) => return Err(anyhow::anyhow!("运行目录正被占用：{error}")),
+                Err(error) => return Err(anyhow::anyhow!("執行資料夾正被占用：{error}")),
             }
         }
         let marker = root.join("owner.txt");
@@ -35,18 +35,18 @@ impl Cache {
         if marker.exists() {
             ensure!(
                 std::fs::metadata(&marker)?.len() == OWNER.len() as u64,
-                "运行目录归属无效"
+                "執行資料夾歸屬無效"
             );
             ensure!(
                 std::fs::read_to_string(&marker)? == OWNER,
-                "运行目录归属无效"
+                "執行資料夾歸屬無效"
             );
         } else {
             ensure!(
                 std::fs::read_dir(root)?.all(|e| e.is_ok_and(
                     |e| e.file_name() == "cache.lock" || e.file_name() == "owner.partial"
                 )),
-                "运行目录存在未登记文件"
+                "執行資料夾存在未登記檔案"
             );
             let temporary = root.join("owner.partial");
             no_reparse(&temporary)?;
@@ -72,12 +72,12 @@ impl Cache {
     fn entries(&self) -> Result<Vec<PathBuf>> {
         let mut entries = Vec::new();
         for (index, entry) in std::fs::read_dir(&self.root)?.take(257).enumerate() {
-            ensure!(index < 256, "运行目录条目过多，已保留以供检查");
+            ensure!(index < 256, "執行資料夾項目過多，已保留以供檢查");
             let entry = entry?;
             if valid_hash(&entry.file_name().to_string_lossy()) {
                 entries.push(entry.path());
             }
-            ensure!(entries.len() <= 128, "运行版本过多，已保留以供检查");
+            ensure!(entries.len() <= 128, "執行版本過多，已保留以供檢查");
         }
         Ok(entries)
     }
@@ -92,7 +92,7 @@ fn lease(path: &Path) -> Result<File> {
         .share_mode(3)
         .open(path)?;
     file.try_lock_shared()
-        .map_err(|e| anyhow::anyhow!("运行版本正在维护：{e}"))?;
+        .map_err(|e| anyhow::anyhow!("執行版本正在維護：{e}"))?;
     Ok(file)
 }
 
@@ -122,7 +122,7 @@ fn extract_at(root: &Path, manifest: &Manifest, payload: &[u8]) -> Result<Image>
                 .open(&use_path)?;
             exclusive
                 .try_lock()
-                .map_err(|e| anyhow::anyhow!("运行文件被占用，请先退出该版本：{e}"))?;
+                .map_err(|e| anyhow::anyhow!("執行檔案被占用，請先結束該版本：{e}"))?;
             write_json(&folder.join(RECORD), manifest)?;
             let partial = folder.join("OpenUUYC.partial");
             no_reparse(&partial)?;
@@ -138,7 +138,7 @@ fn extract_at(root: &Path, manifest: &Manifest, payload: &[u8]) -> Result<Image>
             let written = std::io::copy(&mut decoder, &mut output)?;
             output.sync_all()?;
             drop(output);
-            ensure!(written == manifest.bytes, "解包长度不匹配");
+            ensure!(written == manifest.bytes, "解包長度不相符");
             drop(verify(&partial, manifest)?);
             replace(&partial, &path)?;
             write_json(&folder.join(RECORD), manifest)?;
@@ -175,7 +175,7 @@ impl Runtime {
         {
             return Ok(None);
         }
-        let actual_root = folder.parent().context("运行目录缺失")?;
+        let actual_root = folder.parent().context("執行資料夾遺失")?;
         if !same_directory(actual_root, root) {
             let physical = dunce::canonicalize(actual_root)?;
             let profile =
@@ -189,7 +189,7 @@ impl Runtime {
                         .parent()
                         .and_then(Path::file_name)
                         .is_some_and(|n| n.to_string_lossy().eq_ignore_ascii_case("OpenUUYC")),
-                "运行目录不属于当前用户"
+                "執行資料夾不屬於目前使用者"
             );
         }
         let _cache = Cache::open(actual_root, true)?;
@@ -201,7 +201,7 @@ impl Runtime {
                 .unwrap()
                 .to_string_lossy()
                 .eq_ignore_ascii_case(&manifest.sha256),
-            "运行版本目录不匹配"
+            "執行版本資料夾不相符"
         );
         let mut image = verify(image, &manifest)?;
         image._lease = Some(lease(&folder.join("in-use"))?);

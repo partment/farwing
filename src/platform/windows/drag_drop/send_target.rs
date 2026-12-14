@@ -96,7 +96,7 @@ impl SendTarget {
             error => {
                 result.stop.store(true, Ordering::Release);
                 result.worker.take();
-                anyhow::bail!("文件发送浮窗初始化失败: {error:?}")
+                anyhow::bail!("檔案傳送浮動視窗初始化失敗: {error:?}")
             }
         }
     }
@@ -544,15 +544,15 @@ unsafe fn draw(hwnd: HWND, state: &Paint) {
         let old = SelectObject(dc, font.into());
         SetBkMode(dc, TRANSPARENT);
         let title = if state.hover.get() {
-            "松开加入待发送队列".to_owned()
+            "鬆開加入待傳送佇列".to_owned()
         } else if view.pending() {
-            "正在处理…".to_owned()
+            "正在處理…".to_owned()
         } else if let Some(status) = &view.model.status {
             status.clone()
         } else if !view.model.items.is_empty() {
-            format!("待发送 · {} 项", view.model.items.len())
+            format!("待傳送 · {} 項", view.model.items.len())
         } else {
-            "拖入文件或文件夹".to_owned()
+            "拖入檔案或資料夾".to_owned()
         };
         let mut text: Vec<u16> = title.encode_utf16().collect();
         let mut line = RECT {
@@ -571,9 +571,9 @@ unsafe fn draw(hwnd: HWND, state: &Paint) {
         line.top = (40. * dpi) as i32;
         line.bottom = (64. * dpi) as i32;
         let caption = if view.model.items.len() > rows(&view) {
-            "可滚动查看 · 点击发送后开始传输"
+            "可捲動查看 · 按一下傳送後開始傳輸"
         } else {
-            "可继续拖入 · 点击发送后开始传输"
+            "可繼續拖入 · 按一下傳送後開始傳輸"
         };
         let mut text: Vec<u16> = caption.encode_utf16().collect();
         SetTextColor(dc, color(theme::MUTED));
@@ -637,11 +637,11 @@ unsafe fn draw(hwnd: HWND, state: &Paint) {
             let top = height(&view) - 40.;
             let half = (theme::FILE_SEND_WIDTH - 32.) / 2.;
             for (action, x, label, enabled) in [
-                (Hit::Clear, 12., "清空队列".to_owned(), !view.pending()),
+                (Hit::Clear, 12., "清空佇列".to_owned(), !view.pending()),
                 (
                     Hit::Send,
                     20. + half,
-                    format!("发送 ({})", view.model.items.len()),
+                    format!("傳送 ({})", view.model.items.len()),
                     view.model.can_send && !view.pending(),
                 ),
             ] {
@@ -746,7 +746,7 @@ fn run(
         CreateWindowExW(
             WS_EX_TOPMOST | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW,
             class,
-            windows::core::w!("发送文件到主控"),
+            windows::core::w!("傳送檔案到主控"),
             WS_POPUP,
             0,
             0,
@@ -788,7 +788,7 @@ fn run(
             WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS,
         )
     };
-    ensure!(!hook.is_invalid(), "无法监听系统文件拖动");
+    ensure!(!hook.is_invalid(), "無法監聽系統檔案拖曳");
     struct Hook(HWINEVENTHOOK);
     impl Drop for Hook {
         fn drop(&mut self) {
@@ -800,7 +800,7 @@ fn run(
     let _hook = Hook(hook);
     tracing::info!("official file send drag listener started");
     let timer = unsafe { SetTimer(Some(hwnd), 1, 80, None) };
-    ensure!(timer != 0, "无法创建拖放窗口计时器");
+    ensure!(timer != 0, "無法建立拖放視窗計時器");
     let _ = ready.send(Ok(()));
     let mut visible = false;
     let mut last = View::default();
@@ -880,7 +880,7 @@ fn run(
                     MonitorFromPoint(point, MONITOR_DEFAULTTONEAREST)
                 }
             };
-            let work = work_area(monitor).ok_or_else(|| anyhow::anyhow!("无法读取显示器工作区"))?;
+            let work = work_area(monitor).ok_or_else(|| anyhow::anyhow!("無法讀取顯示器工作區"))?;
             let dpi = unsafe { GetDpiForWindow(hwnd) }.max(96) as f32 / 96.;
             let width = (crate::ui::theme::FILE_SEND_WIDTH * dpi) as i32;
             let height = (height(&current) * dpi) as i32;

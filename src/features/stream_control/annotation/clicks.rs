@@ -77,7 +77,7 @@ impl StreamControlHandle {
             || !style.width.is_finite()
             || !(1.0..=64.0).contains(&style.width)
         {
-            bail!("点击指示参数无效");
+            bail!("按一下指示參數無效");
         }
         let mut s = lock(&self.shared);
         ensure_ready(&s)?;
@@ -95,7 +95,7 @@ impl StreamControlHandle {
             return Ok(());
         }
         let id = s.annotation.next_id;
-        s.annotation.next_id = id.checked_add(1).ok_or_else(|| anyhow!("请重新开启批注"))?;
+        s.annotation.next_id = id.checked_add(1).ok_or_else(|| anyhow!("請重新開啟標註"))?;
         s.annotation.clicks.push(ClickPulse {
             owner,
             stroke: Stroke {

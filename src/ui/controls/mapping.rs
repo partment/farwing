@@ -55,7 +55,7 @@ pub(crate) fn mapping_table_header(ui: &mut Ui) {
     for (rect, label) in
         columns(rect)
             .into_iter()
-            .zip(["", "规则", "地址", "连通状态", "网速", "累计流量", "操作"])
+            .zip(["", "規則", "位址", "連通狀態", "網速", "累計流量", "操作"])
     {
         ui.painter().text(
             pos2(rect.left(), rect.center().y),
@@ -108,11 +108,11 @@ pub(crate) fn mapping_row(ui: &mut Ui, row: MappingRow<'_>, last: bool) -> Mappi
     }
     ui.interact(cells[0], ui.id().with("service-type"), Sense::hover())
         .on_hover_text(if row.url.is_some() {
-            "HTTP 服务"
+            "HTTP 服務"
         } else if row.reachable == Some(true) {
-            "TCP 可达，未识别为 HTTP"
+            "TCP 可達，未辨識為 HTTP"
         } else {
-            "服务类型尚未确认"
+            "服務類型尚未確認"
         });
     line(
         ui,
@@ -121,7 +121,7 @@ pub(crate) fn mapping_row(ui: &mut Ui, row: MappingRow<'_>, last: bool) -> Mappi
         false,
     )
     .on_hover_text(row.name);
-    for (index, (label, value)) in [("本地", row.local), ("目标", row.target)]
+    for (index, (label, value)) in [("本機", row.local), ("目標", row.target)]
         .into_iter()
         .enumerate()
     {
@@ -162,9 +162,9 @@ pub(crate) fn mapping_row(ui: &mut Ui, row: MappingRow<'_>, last: bool) -> Mappi
             response.on_hover_text(format!(
                 "{value}\n{}",
                 if row.url.is_some() {
-                    "打开 HTTP 服务"
+                    "開啟 HTTP 服務"
                 } else {
-                    "复制本地地址"
+                    "複製本機位址"
                 }
             ));
         } else {
@@ -172,7 +172,7 @@ pub(crate) fn mapping_row(ui: &mut Ui, row: MappingRow<'_>, last: bool) -> Mappi
         }
     }
     let detail = if row.probing {
-        "探测中…"
+        "探測中…"
     } else {
         row.detail
     };
@@ -193,7 +193,7 @@ pub(crate) fn mapping_row(ui: &mut Ui, row: MappingRow<'_>, last: bool) -> Mappi
         MappingRowAction::None
     };
     response.on_hover_text(if row.can_probe {
-        format!("{}\n点击重新探测", row.hint)
+        format!("{}\n按一下重新偵測", row.hint)
     } else {
         row.hint.to_owned()
     });
@@ -234,18 +234,18 @@ pub(crate) fn mapping_row(ui: &mut Ui, row: MappingRow<'_>, last: bool) -> Mappi
     let mut enabled = row.enabled;
     if compact_switch(&mut actions, &mut enabled)
         .on_hover_text(if row.enabled {
-            "停用规则"
+            "停用規則"
         } else {
-            "启用规则"
+            "啟用規則"
         })
         .changed()
     {
         action = MappingRowAction::Enable(enabled);
     }
-    if super::edit_button(&mut actions, "编辑规则", theme::COMPACT_HEIGHT).clicked() {
+    if super::edit_button(&mut actions, "編輯規則", theme::COMPACT_HEIGHT).clicked() {
         action = MappingRowAction::Edit;
     }
-    if super::close_button(&mut actions, "删除规则", theme::COMPACT_HEIGHT).clicked() {
+    if super::close_button(&mut actions, "刪除規則", theme::COMPACT_HEIGHT).clicked() {
         action = MappingRowAction::Delete;
     }
     if !last {
@@ -301,8 +301,8 @@ pub(crate) fn mapping_empty(ui: &mut Ui, alias: &str, height: f32) -> bool {
     ui.vertical_centered(|ui| {
         let (rect, _) = ui.allocate_exact_size(vec2(320.0, 58.0), Sense::hover());
         for (x, title, subtitle) in [
-            (rect.left(), "本机", "127.0.0.1"),
-            (rect.right() - 128.0, alias, "目标服务"),
+            (rect.left(), "本機", "127.0.0.1"),
+            (rect.right() - 128.0, alias, "目標服務"),
         ] {
             let node = Rect::from_min_size(pos2(x, rect.top()), vec2(128.0, 58.0));
             ui.painter()
@@ -328,13 +328,13 @@ pub(crate) fn mapping_empty(ui: &mut Ui, alias: &str, height: f32) -> bool {
         p.line_segment([c + vec2(13.0, 5.0), c + vec2(19.0, 0.0)], stroke);
         ui.add_space(20.0);
         ui.label(
-            RichText::new("连接你的远端服务")
+            RichText::new("連線你的遠端服務")
                 .size(theme::SECTION)
                 .strong(),
         );
         ui.add_space(4.0);
         ui.label(
-            RichText::new("添加规则，通过本地端口访问目标服务")
+            RichText::new("新增規則，透過本機連接埠存取目標服務")
                 .color(theme::MUTED)
                 .size(theme::COMPACT_TEXT),
         );
@@ -342,7 +342,7 @@ pub(crate) fn mapping_empty(ui: &mut Ui, alias: &str, height: f32) -> bool {
         add = ui
             .add_sized(
                 vec2(132.0, theme::CONTROL_HEIGHT),
-                super::primary("添加规则"),
+                super::primary("新增規則"),
             )
             .clicked();
     });

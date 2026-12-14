@@ -69,7 +69,7 @@ pub fn identify(data: &IDataObject, identity: Identity) -> Result<()> {
         let ptr = GlobalLock(memory);
         if ptr.is_null() {
             let _ = GlobalFree(Some(memory));
-            anyhow::bail!("拖放身份内存不可用");
+            anyhow::bail!("拖放身分記憶體不可用");
         }
         let bytes = std::slice::from_raw_parts_mut(ptr.cast::<u8>(), 16);
         bytes[..8].copy_from_slice(&identity.token.to_le_bytes());
@@ -118,7 +118,7 @@ fn info(width: u32, height: u32) -> BITMAPINFO {
 }
 /// Called off the network/UI thread, only for the user's actual file selection.
 pub fn selection(paths: &[PathBuf]) -> Result<DragImage> {
-    ensure!(!paths.is_empty(), "文件选择为空");
+    ensure!(!paths.is_empty(), "檔案選擇為空");
     unsafe {
         OleInitialize(None)?;
     }
@@ -147,7 +147,7 @@ fn icon(path: &Path) -> Result<DragImage> {
     let wide = wide(path);
     unsafe {
         let item: IShellItemImageFactory = SHCreateItemFromParsingName(PCWSTR(wide.as_ptr()), None)
-            .context("获取选中文件的Shell图标接口")?;
+            .context("取得選取檔案的Shell圖示介面")?;
         let bitmap = Bitmap(item.GetImage(
             SIZE { cx: 64, cy: 64 },
             SIIGBF_ICONONLY | SIIGBF_BIGGERSIZEOK,
@@ -159,15 +159,15 @@ fn icon(path: &Path) -> Result<DragImage> {
                 std::mem::size_of::<BITMAP>() as i32,
                 Some((&mut object as *mut BITMAP).cast())
             ) != 0,
-            "读取文件图标失败"
+            "讀取檔案圖示失敗"
         );
         let (width, height) = (object.bmWidth as u32, object.bmHeight.unsigned_abs());
         ensure!(
             (1..=128).contains(&width) && (1..=128).contains(&height),
-            "文件图标尺寸超限"
+            "檔案圖示尺寸超限"
         );
         let dc = Dc(CreateCompatibleDC(None));
-        ensure!(!dc.0.is_invalid(), "图标DC不可用");
+        ensure!(!dc.0.is_invalid(), "圖示DC不可用");
         let mut pixels = vec![0u8; width as usize * height as usize * 4];
         ensure!(
             GetDIBits(
@@ -179,7 +179,7 @@ fn icon(path: &Path) -> Result<DragImage> {
                 &mut info(width, height),
                 DIB_RGB_COLORS
             ) == height as i32,
-            "读取图标像素失败"
+            "讀取圖示像素失敗"
         );
         // Shell image factories return premultiplied pixels; InitializeFromBitmap
         // requires straight alpha and performs its own multiplication.
@@ -210,7 +210,7 @@ fn stack(icons: &[DragImage], count: usize) -> Result<DragImage> {
             }
         }
         let source = image::RgbaImage::from_raw(icon.width, icon.height, source)
-            .ok_or_else(|| anyhow::anyhow!("多选图标无效"))?;
+            .ok_or_else(|| anyhow::anyhow!("複選圖示無效"))?;
         let source =
             image::imageops::resize(&source, 64, 64, image::imageops::FilterType::Triangle);
         for y in 0..64usize {
@@ -262,10 +262,10 @@ fn stack(icons: &[DragImage], count: usize) -> Result<DragImage> {
             None,
             0,
         )?);
-        ensure!(!bits.is_null(), "多选位图不可用");
+        ensure!(!bits.is_null(), "複選點陣圖不可用");
         std::ptr::copy_nonoverlapping(pixels.as_ptr(), bits.cast(), pixels.len());
         let dc = Dc(CreateCompatibleDC(None));
-        ensure!(!dc.0.is_invalid(), "多选图标DC不可用");
+        ensure!(!dc.0.is_invalid(), "複選圖示DC不可用");
         let old = SelectObject(dc.0, bitmap.0.into());
         let font = SelectObject(dc.0, GetStockObject(DEFAULT_GUI_FONT));
         SetBkMode(dc.0, TRANSPARENT);
@@ -285,7 +285,7 @@ fn stack(icons: &[DragImage], count: usize) -> Result<DragImage> {
         );
         SelectObject(dc.0, font);
         SelectObject(dc.0, old);
-        ensure!(drawn != 0, "绘制多选数量失败");
+        ensure!(drawn != 0, "繪製複選數量失敗");
         std::ptr::copy_nonoverlapping(bits.cast::<u8>(), pixels.as_mut_ptr(), pixels.len());
     }
     for y in top..bottom {
@@ -309,7 +309,7 @@ fn stack(icons: &[DragImage], count: usize) -> Result<DragImage> {
     })
 }
 pub fn decorate(data: &IDataObject, image: &DragImage) -> Result<()> {
-    ensure!(image.valid(), "拖放图像无效");
+    ensure!(image.valid(), "拖放影像無效");
     if image.pixels.is_empty() {
         return Ok(());
     }
@@ -323,7 +323,7 @@ pub fn decorate(data: &IDataObject, image: &DragImage) -> Result<()> {
             None,
             0,
         )?);
-        ensure!(!bits.is_null(), "拖放位图不可用");
+        ensure!(!bits.is_null(), "拖放點陣圖不可用");
         std::ptr::copy_nonoverlapping(image.pixels.as_ptr(), bits.cast(), image.pixels.len());
         let helper: IDragSourceHelper2 =
             CoCreateInstance(&CLSID_DragDropHelper, None, CLSCTX_INPROC_SERVER)?;
@@ -370,7 +370,7 @@ pub fn description(data: &IDataObject, effect: u32, text: Option<&str>) -> Resul
         let pointer = GlobalLock(memory);
         if pointer.is_null() {
             let _ = GlobalFree(Some(memory));
-            anyhow::bail!("拖放提示内存不可用");
+            anyhow::bail!("拖放提示記憶體不可用");
         }
         std::ptr::copy_nonoverlapping(
             (&value as *const DROPDESCRIPTION).cast::<u8>(),

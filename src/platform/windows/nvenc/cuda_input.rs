@@ -43,7 +43,7 @@ struct Copy2d {
     height: usize,
 }
 fn check(status: Status, operation: &str) -> Result<()> {
-    ensure!(status == 0, "CUDA 编码输入 {operation} 失败（{status}）");
+    ensure!(status == 0, "CUDA 編碼輸入 {operation} 失敗（{status}）");
     Ok(())
 }
 pub(super) struct Input {
@@ -67,7 +67,7 @@ impl Input {
     pub fn new(device: &ID3D11Device, texture: &ID3D11Texture2D, size: (u32, u32)) -> Result<Self> {
         unsafe {
             let library = libloading::os::windows::Library::load_with_flags("nvcuda.dll", 0x800)
-                .context("未找到 NVIDIA CUDA 驱动接口")?;
+                .context("找不到 NVIDIA CUDA 驅動程式介面")?;
             let init = *library.get::<unsafe extern "system" fn(u32) -> Status>(b"cuInit\0")?;
             let get_device = *library
                 .get::<unsafe extern "system" fn(*mut i32, Handle) -> Status>(

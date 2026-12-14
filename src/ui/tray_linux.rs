@@ -41,14 +41,14 @@ impl ksni::Tray for Item {
         use ksni::menu::StandardItem;
         vec![
             StandardItem {
-                label: "打开 OpenUUYC".into(),
+                label: "開啟 OpenUUYC".into(),
                 activate: Box::new(|_| send(super::window_manager::Request::ShowMain)),
                 ..Default::default()
             }
             .into(),
             ksni::MenuItem::Separator,
             StandardItem {
-                label: "退出".into(),
+                label: "結束".into(),
                 activate: Box::new(|_| send(super::window_manager::Request::Exit)),
                 ..Default::default()
             }
@@ -78,7 +78,7 @@ impl Tray {
             icon: vec![icon(false)],
         }
         .spawn()
-        .context("桌面没有可用的托盘（StatusNotifierItem）")?;
+        .context("桌面沒有可用的系統匣（StatusNotifierItem）")?;
         Ok(Self {
             handle,
             controlled: AtomicBool::new(false),
@@ -95,7 +95,7 @@ impl Tray {
         if self.handle.update(|item| item.icon = vec![icon]).is_some() {
             self.controlled.store(controlled, Ordering::Relaxed);
         } else {
-            tracing::debug!(controlled, "托盘已关闭，角标留到下次再换");
+            tracing::debug!(controlled, "系統匣已關閉，角標留到下次再換");
         }
     }
 }

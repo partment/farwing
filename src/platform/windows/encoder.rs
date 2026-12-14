@@ -102,7 +102,7 @@ impl Encoder {
                 0x8086 => Ok(Self::Intel(super::qsv::Encoder::new(
                     device, size, format, rate, color,
                 )?)),
-                _ => anyhow::bail!("当前采集适配器没有可用的硬件编码候选"),
+                _ => anyhow::bail!("目前擷取介面卡沒有可用的硬體編碼候選"),
             }
         }
     }
@@ -142,7 +142,7 @@ impl Encoder {
             Self::Nvidia(_) => "NVENC",
             Self::Amd(_) => "AMF",
             Self::Intel(_) => "oneVPL",
-            Self::Software(_) => "软件编码",
+            Self::Software(_) => "軟體編碼",
         }
     }
     pub(crate) fn implementation(&self) -> i32 {
@@ -194,7 +194,7 @@ impl Encoder {
         }
         ensure!(
             !cancel.load(std::sync::atomic::Ordering::Acquire),
-            "编码已取消"
+            "編碼已取消"
         );
         match self {
             Self::Software(e) => e.encode(texture, timestamp, keyframe, cancel),

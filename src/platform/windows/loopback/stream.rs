@@ -33,7 +33,7 @@ pub(crate) fn open(endpoint: &Endpoint, samples: Samples) -> Result<Capture> {
         .spawn(move || {
             let opened = (|| -> Result<_> {
                 let devices = Devices::new()?;
-                let endpoint = devices.endpoint(Some(&id))?.context("播放设备已断开")?;
+                let endpoint = devices.endpoint(Some(&id))?.context("播放裝置已中斷連線")?;
                 super::open_native(&endpoint, samples)
             })();
             let mut capture = match opened {
@@ -61,12 +61,12 @@ pub(crate) fn open(endpoint: &Endpoint, samples: Samples) -> Result<Capture> {
             }
             shared.producing.store(false, Ordering::Release);
         })
-        .context("启动桌面音频取样线程")?;
+        .context("啟動桌面音訊取樣執行緒")?;
     let owner = Capture {
         state,
         thread: Some(thread),
     };
-    initialized.recv().context("桌面音频取样线程初始化中断")??;
+    initialized.recv().context("桌面音訊取樣執行緒初始化中斷")??;
     Ok(owner)
 }
 impl Capture {
@@ -84,7 +84,7 @@ impl Capture {
             anyhow::bail!("{error}");
         }
         if self.thread.as_ref().is_some_and(|t| t.is_finished()) {
-            anyhow::bail!("桌面音频取样线程已停止");
+            anyhow::bail!("桌面音訊取樣執行緒已停止");
         }
         Ok(())
     }

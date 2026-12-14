@@ -235,14 +235,14 @@ pub(super) fn post(command: Command) -> Result<()> {
         return if matches!(command, Command::Remove(_)) {
             Ok(())
         } else {
-            Err(anyhow!("剪贴板服务尚未启动"))
+            Err(anyhow!("剪貼簿服務尚未啟動"))
         };
     };
     let worker = worker.as_ref().map_err(|e| anyhow!(e.clone()))?;
     worker
         .sender
         .try_send(command)
-        .map_err(|_| anyhow!("剪贴板工作队列繁忙"))?;
+        .map_err(|_| anyhow!("剪貼簿工作佇列繁忙"))?;
     unsafe {
         PostMessageW(Some(HWND(worker.hwnd as _)), WAKE, WPARAM(0), LPARAM(0))?;
     }
@@ -373,11 +373,11 @@ fn attempt(mut work: Deferred, mut left: u32) {
         Deferred::Greet(..) => {}
     }
     if left == 0 {
-        tracing::warn!(%error, "剪贴板一直用不了，放弃这一次同步");
+        tracing::warn!(%error, "剪貼簿一直用不了，放棄這一次同步");
         return;
     }
     if left == RETRY_LIMIT {
-        tracing::info!(%error, "剪贴板暂时用不了，稍后重试");
+        tracing::info!(%error, "剪貼簿暫時用不了，稍後再試一次");
     }
     // 等的这一会儿来了更新的一件事，这一件就不用再做了。
     let superseded = STATE.with(|s| match s.borrow_mut().as_mut() {
@@ -411,7 +411,7 @@ fn retain_rendered(offer: &RemoteOffer) -> Result<()> {
         .get()
         .and_then(|w| w.as_ref().ok())
         .map(|w| HWND(w.hwnd as _))
-        .ok_or_else(|| anyhow!("剪贴板窗口已关闭"))?;
+        .ok_or_else(|| anyhow!("剪貼簿視窗已關閉"))?;
     let cache = lock(&offer.cached).clone();
     let mut opened = false;
     for _ in 0..10 {
@@ -421,7 +421,7 @@ fn retain_rendered(offer: &RemoteOffer) -> Result<()> {
         }
         std::thread::sleep(Duration::from_millis(10));
     }
-    ensure!(opened, "剪贴板正在被其他程序占用");
+    ensure!(opened, "剪貼簿正在被其他程式占用");
     let result = (|| -> Result<()> {
         unsafe {
             EmptyClipboard()?;
@@ -469,7 +469,7 @@ fn process(command: Command) {
         if let Some(v) = v.borrow_mut().as_mut() {
             for (files, ticket) in v.drag_sources.values_mut() {
                 if !ticket.valid() && !files.items.is_empty() {
-                    ticket.fail("拖放等待超时或权限已撤销".into());
+                    ticket.fail("拖放等待逾時或權限已撤銷".into());
                     // Keep the rejected publication until its descriptor
                     // request arrives; never substitute ordinary copied files.
                     *files = Arc::new(LocalFiles {
@@ -483,11 +483,11 @@ fn process(command: Command) {
     match command {
         Command::DropFiles(ticket, files, action) => {
             let result = (|| -> Result<()> {
-                ensure!(ticket.valid(), "文件拖放已过期");
+                ensure!(ticket.valid(), "檔案拖放已過期");
                 let s = ticket
                     .session
                     .upgrade()
-                    .ok_or_else(|| anyhow!("连接已结束"))?;
+                    .ok_or_else(|| anyhow!("連線已結束"))?;
                 let ids = vec![
                     (
                         formats::register("FileGroupDescriptorW"),
@@ -539,7 +539,7 @@ fn process(command: Command) {
                 let s = weak
                     .upgrade()
                     .filter(|s| s.valid(epoch) && s.file_allowed())
-                    .ok_or_else(|| anyhow!("文件发布已取消"))?;
+                    .ok_or_else(|| anyhow!("檔案發布已取消"))?;
                 let ids = vec![
                     (
                         formats::register("FileGroupDescriptorW"),
@@ -619,7 +619,7 @@ fn process(command: Command) {
                     && let Some((_, ours)) = local_age()
                     && ours < theirs
                 {
-                    tracing::info!(ours, theirs, "本机剪贴板内容更新，不收对面接通前的那份");
+                    tracing::info!(ours, theirs, "本機剪貼簿內容更新，不收對面接通前的那份");
                     attempt(Deferred::Greet(weak, epoch), RETRY_LIMIT);
                     return;
                 }
@@ -642,7 +642,7 @@ fn process(command: Command) {
                     return;
                 }
                 let result = if text.is_empty() {
-                    Err(anyhow!("空文本"))
+                    Err(anyhow!("空文字"))
                 } else {
                     set_offer(
                         s.clone(),
@@ -705,7 +705,7 @@ fn set_offer(
 ) -> Result<()> {
     ensure!(
         s.file_offers.is_none() || !formats.is_empty(),
-        "独立文件提议为空"
+        "獨立檔案提議為空"
     );
     if formats.is_empty() {
         forget_deferred();
@@ -734,7 +734,7 @@ fn set_offer(
         files_allowed = s.file_allowed(),
         offered = %offered.join(","),
         links = links.len(),
-        "远端剪贴板格式已收到"
+        "遠端剪貼簿格式已收到"
     );
     let descriptor = formats::register("FileGroupDescriptorW");
     let is_files = links.iter().any(|f| f.local == descriptor);
@@ -751,7 +751,7 @@ fn set_offer(
         }
     }
     if links.is_empty() {
-        ensure!(s.file_offers.is_none(), "未提供可接收的文件格式");
+        ensure!(s.file_offers.is_none(), "未提供可接收的檔案格式");
         return Ok(());
     }
     if s.file_offers.is_some() || action.is_some() {
@@ -761,7 +761,7 @@ fn set_offer(
                 && links
                     .iter()
                     .all(|f| f.local == descriptor || f.local == formats::register("FileContents")),
-            "独立会话只接受文件格式"
+            "獨立工作階段只接受檔案格式"
         );
     } else {
         forget_deferred();
@@ -797,7 +797,7 @@ fn set_offer(
     if let Some(sender) = &offer.session.file_offers {
         sender
             .try_send(FileOffer(offer.clone()))
-            .map_err(|_| anyhow!("文件提议接收方已关闭或繁忙"))?;
+            .map_err(|_| anyhow!("檔案提議接收方已關閉或繁忙"))?;
         return Ok(());
     }
     attempt(Deferred::Offer(data_object(offer.clone()), offer), RETRY_LIMIT);
@@ -977,7 +977,7 @@ fn announce(sessions: &mut Vec<(Weak<Inner>, u64)>, now: u32, age: Option<u64>) 
     // 读的这一会儿剪贴板又变了：不指望一定还有下一条通知，交给重试去读最新的那份。
     ensure!(
         unsafe { GetClipboardSequenceNumber() } == now,
-        "剪贴板内容仍在变化"
+        "剪貼簿內容仍在變化"
     );
     if age.is_none() {
         retire_owner(false);
@@ -1007,7 +1007,7 @@ fn announce(sessions: &mut Vec<(Weak<Inner>, u64)>, now: u32, age: Option<u64>) 
             tracing::info!(
                 session = session.id,
                 dropped,
-                "本地剪贴板已换，作废发出去的文件清单"
+                "本機剪貼簿已換，作廢發出去的檔案清單"
             );
         }
         let links = formats::outgoing(
@@ -1044,7 +1044,7 @@ fn announce(sessions: &mut Vec<(Weak<Inner>, u64)>, now: u32, age: Option<u64>) 
             announced = %links.iter().map(|f| f.wire.name.as_str()).collect::<Vec<_>>().join(","),
             links = links.len(),
             age_ms = ?age,
-            "本地剪贴板格式已入队"
+            "本機剪貼簿格式已入隊"
         );
         STATE.with(|v| {
             if let Some(v) = v.borrow_mut().as_mut() {
@@ -1089,12 +1089,12 @@ fn get_medium(o: &IDataObject, id: u32, index: i32, tymed: u32) -> Result<Medium
 fn global_bytes(h: HGLOBAL) -> Result<Vec<u8>> {
     unsafe {
         let size = GlobalSize(h);
-        ensure!(size <= MAX_DATA, "剪贴板内容超过内存预算");
+        ensure!(size <= MAX_DATA, "剪貼簿內容超過記憶體預算");
         if size == 0 {
             return Ok(Vec::new());
         }
         let ptr = GlobalLock(h);
-        ensure!(!ptr.is_null(), "无法锁定剪贴板内容");
+        ensure!(!ptr.is_null(), "無法鎖定剪貼簿內容");
         let bytes = std::slice::from_raw_parts(ptr.cast::<u8>(), size).to_vec();
         let _ = GlobalUnlock(h);
         Ok(bytes)
@@ -1124,7 +1124,7 @@ struct LocalSource {
 }
 impl LocalSource {
     fn data(&self, format: &Format, platform: i32) -> Result<Vec<u8>> {
-        ensure!(!self.files, "文件数据必须通过文件请求获取");
+        ensure!(!self.files, "檔案資料必須透過檔案請求取得");
         let kind = if matches!(format.local, 14 | 0x8e) {
             TYMED_ENHMF
         } else {
@@ -1133,7 +1133,7 @@ impl LocalSource {
         let medium = get_medium(
             self.object
                 .as_ref()
-                .ok_or_else(|| anyhow!("文件来源不含文本"))?,
+                .ok_or_else(|| anyhow!("檔案來源不含文字"))?,
             format.local,
             -1,
             kind.0 as u32,
@@ -1142,11 +1142,11 @@ impl LocalSource {
             unsafe {
                 let h = medium.0.u.hEnhMetaFile;
                 let n = GetEnhMetaFileBits(h, None);
-                ensure!(n as usize <= MAX_DATA, "图元文件过大");
+                ensure!(n as usize <= MAX_DATA, "圖元檔案過大");
                 let mut data = vec![0; n as usize];
                 ensure!(
                     GetEnhMetaFileBits(h, Some(&mut data)) == n,
-                    "无法读取图元文件"
+                    "無法讀取圖元檔案"
                 );
                 data
             }
@@ -1156,22 +1156,22 @@ impl LocalSource {
         formats::convert(data, format, platform, true)
     }
     fn files(&self) -> Result<Arc<LocalFiles>> {
-        ensure!(self.files, "本次剪贴板不含文件");
+        ensure!(self.files, "這次剪貼簿不含檔案");
         if let Some(prepared) = &self.prepared {
             return Ok(prepared.clone());
         }
         let object = self
             .object
             .as_ref()
-            .ok_or_else(|| anyhow!("文件来源不可用"))?;
+            .ok_or_else(|| anyhow!("檔案來源不可用"))?;
         if let Ok(m) = get_medium(object, 15, -1, TYMED_HGLOBAL.0 as u32) {
             let drop = HDROP(unsafe { m.0.u.hGlobal.0 });
             let count = unsafe { DragQueryFileW(drop, u32::MAX, None) };
-            ensure!(count as usize <= MAX_FILES, "文件数量过多");
+            ensure!(count as usize <= MAX_FILES, "檔案數量過多");
             let mut items = Vec::new();
             for i in 0..count {
                 let size = unsafe { DragQueryFileW(drop, i, None) };
-                ensure!(size > 0 && size < 32768, "无效的文件路径");
+                ensure!(size > 0 && size < 32768, "無效的檔案路徑");
                 let mut buf = vec![0u16; size as usize + 1];
                 unsafe {
                     DragQueryFileW(drop, i, Some(&mut buf));
@@ -1179,12 +1179,12 @@ impl LocalSource {
                 let path = PathBuf::from(String::from_utf16(&buf[..size as usize])?);
                 ensure!(
                     std::fs::symlink_metadata(&path)?.file_attributes() & 0x400 == 0,
-                    "不传输重解析点或链接"
+                    "不傳輸重解析點或連結"
                 );
                 let root = dunce::canonicalize(&path)?;
                 let name = path
                     .file_name()
-                    .ok_or_else(|| anyhow!("不能复制磁盘根目录"))?
+                    .ok_or_else(|| anyhow!("不能複製磁碟根資料夾"))?
                     .to_string_lossy()
                     .into_owned();
                 collect_file(&root, &root, &name, &mut items)?;
@@ -1216,7 +1216,7 @@ impl LocalSource {
                     unsafe { GlobalSize(content.0.u.hGlobal) as u64 }
                 } else {
                     let stream = unsafe { content.0.u.pstm.as_ref().cloned() }
-                        .ok_or_else(|| anyhow!("文件流不可用"))?;
+                        .ok_or_else(|| anyhow!("檔案流不可用"))?;
                     let mut stat = STATSTG::default();
                     unsafe {
                         stream.Stat(&mut stat, STATFLAG_NONAME)?;
@@ -1264,19 +1264,19 @@ pub(super) fn prepare_files(
 ) -> Result<PreparedFiles> {
     ensure!(
         !paths.is_empty() && paths.len() <= MAX_FILES,
-        "拖放文件数量无效"
+        "拖放檔案數量無效"
     );
     let mut items = Vec::new();
     for path in paths {
-        ensure!(allowed(), "文件准备已取消");
+        ensure!(allowed(), "檔案準備已取消");
         ensure!(
             std::fs::symlink_metadata(&path)?.file_attributes() & 0x400 == 0,
-            "不传输重解析点或链接"
+            "不傳輸重解析點或連結"
         );
         let root = dunce::canonicalize(&path)?;
         let name = path
             .file_name()
-            .ok_or_else(|| anyhow!("不能拖放磁盘根目录"))?
+            .ok_or_else(|| anyhow!("不能拖放磁碟根資料夾"))?
             .to_string_lossy();
         collect_file_guarded(&root, &root, &name, &mut items, &allowed)?;
     }
@@ -1295,16 +1295,16 @@ fn file_summary<'a>(
         if summary.first_name.is_empty() {
             summary.first_name = item.file_name.clone();
         }
-        ensure!(safe_name(&item.file_name), "文件名称不安全");
+        ensure!(safe_name(&item.file_name), "檔名不安全");
         summary.count += 1;
         summary.bytes = summary
             .bytes
             .checked_add(item.file_size)
-            .ok_or_else(|| anyhow!("文件总大小溢出"))?;
+            .ok_or_else(|| anyhow!("檔案總大小溢出"))?;
     }
     ensure!(
         summary.count > 0 && summary.count as usize <= MAX_FILES,
-        "文件清单为空或过大"
+        "檔案清單為空或過大"
     );
     Ok(summary)
 }
@@ -1324,15 +1324,15 @@ fn collect_file_guarded(
     items: &mut Vec<LocalFile>,
     allowed: &dyn Fn() -> bool,
 ) -> Result<()> {
-    ensure!(allowed(), "文件准备已取消");
+    ensure!(allowed(), "檔案準備已取消");
     ensure!(
         items.len() < MAX_FILES && safe_name(name),
-        "文件数量或名称不支持"
+        "檔案數量或名稱不支援"
     );
     let meta = std::fs::symlink_metadata(path)?;
-    ensure!(meta.file_attributes() & 0x400 == 0, "不传输重解析点或链接");
+    ensure!(meta.file_attributes() & 0x400 == 0, "不傳輸重解析點或連結");
     let canonical = dunce::canonicalize(path)?;
-    ensure!(canonical.starts_with(root), "文件超出复制范围");
+    ensure!(canonical.starts_with(root), "檔案超出複製範圍");
     items.push(LocalFile {
         desc: ClipboardFileDescriptor {
             file_name: name.replace('/', "\\"),
@@ -1362,21 +1362,21 @@ impl LocalFiles {
         let f = self
             .items
             .get(r.list_index as usize)
-            .ok_or_else(|| anyhow!("无效的文件索引"))?;
-        ensure!(r.requested_len as usize <= FILE_BLOCK, "文件读取请求过大");
+            .ok_or_else(|| anyhow!("無效的檔案索引"))?;
+        ensure!(r.requested_len as usize <= FILE_BLOCK, "檔案讀取請求過大");
         if r.flags == 1 {
             return Ok(f.desc.file_size.to_le_bytes().to_vec());
         }
         ensure!(
             r.flags == 2 && f.desc.file_attributes & 0x10 == 0,
-            "无效的文件读取类型"
+            "無效的檔案讀取類型"
         );
         let n =
             (r.requested_len as u64).min(f.desc.file_size.saturating_sub(r.pos_offset)) as usize;
         if let Some(path) = &f.path {
             ensure!(
                 dunce::canonicalize(path)?.starts_with(f.root.as_ref().unwrap()),
-                "文件超出原始复制范围"
+                "檔案超出原始複製範圍"
             );
             let mut file = std::fs::OpenOptions::new()
                 .read(true)
@@ -1385,7 +1385,7 @@ impl LocalFiles {
                 .open(path)?;
             ensure!(
                 file.metadata()?.file_attributes() & 0x400 == 0,
-                "文件已变为链接"
+                "檔案已變為連結"
             );
             // Validate the opened handle, not just the path before opening (junction races).
             let mut final_name = vec![0u16; 32768];
@@ -1398,14 +1398,14 @@ impl LocalFiles {
             } as usize;
             ensure!(
                 size > 0 && size < final_name.len(),
-                "无法确认复制文件的实际路径"
+                "無法確認複製檔案的實際路徑"
             );
             let final_path =
                 dunce::simplified(Path::new(&String::from_utf16(&final_name[..size])?))
                     .to_path_buf();
             ensure!(
                 final_path.starts_with(f.root.as_ref().unwrap()),
-                "打开的文件超出原始复制范围"
+                "開啟的檔案超出原始複製範圍"
             );
             file.seek(SeekFrom::Start(r.pos_offset))?;
             let mut data = vec![0; n];
@@ -1423,7 +1423,7 @@ impl LocalFiles {
         let source = self
             .object
             .as_ref()
-            .ok_or_else(|| anyhow!("文件来源已关闭"))?;
+            .ok_or_else(|| anyhow!("檔案來源已關閉"))?;
         let medium = get_medium(
             source,
             formats::register("FileContents"),
@@ -1436,7 +1436,7 @@ impl LocalFiles {
             return Ok(bytes[start..(start + n).min(bytes.len())].to_vec());
         }
         let stream =
-            unsafe { medium.0.u.pstm.as_ref().cloned() }.ok_or_else(|| anyhow!("没有文件流"))?;
+            unsafe { medium.0.u.pstm.as_ref().cloned() }.ok_or_else(|| anyhow!("沒有檔案流"))?;
         unsafe {
             stream.Seek(i64::try_from(r.pos_offset)?, STREAM_SEEK_SET, None)?;
             let mut bytes = vec![0; n];
@@ -1459,14 +1459,14 @@ fn serve(s: &Arc<Inner>, epoch: u64, id: i64, kind: ClipboardRequestKind) -> Res
                     .and_then(|v| v.published.get(&s.id).cloned())
             });
             let result = (|| -> Result<Vec<u8>> {
-                let (source, formats) = published.ok_or_else(|| anyhow!("原剪贴板已失效"))?;
+                let (source, formats) = published.ok_or_else(|| anyhow!("原剪貼簿已失效"))?;
                 let format = formats
                     .iter()
                     .find(|f| {
                         f.wire.id == ask.format_id
                             && (ask.format_name.is_empty() || ask.format_name == f.wire.name)
                     })
-                    .ok_or_else(|| anyhow!("未发布该剪贴板格式"))?;
+                    .ok_or_else(|| anyhow!("未發布該剪貼簿格式"))?;
                 source.data(format, s.platform.load(Ordering::Acquire))
             })();
             // 和取的那一侧的「向对面取剪贴板内容」成对：
@@ -1477,7 +1477,7 @@ fn serve(s: &Arc<Inner>, epoch: u64, id: i64, kind: ClipboardRequestKind) -> Res
                 bytes = result.as_ref().map_or(0, Vec::len),
                 elapsed_ms = started.elapsed().as_millis() as u64,
                 error = result.as_ref().err().map(tracing::field::display),
-                "对面来取剪贴板内容"
+                "對面來取剪貼簿內容"
             );
             match result {
                 Ok(data) if !data.is_empty() => {
@@ -1504,7 +1504,7 @@ fn serve(s: &Arc<Inner>, epoch: u64, id: i64, kind: ClipboardRequestKind) -> Res
                     .and_then(|v| v.published.get(&s.id).map(|p| p.0.clone()))
             });
             let result = (|| -> Result<(Origin, Arc<LocalFiles>)> {
-                ensure!(s.file_allowed(), "文件剪贴板已关闭");
+                ensure!(s.file_allowed(), "檔案剪貼簿已關閉");
                 let explicit = STATE.with(|v| {
                     let mut v = v.borrow_mut();
                     let v = v.as_mut().unwrap();
@@ -1527,7 +1527,7 @@ fn serve(s: &Arc<Inner>, epoch: u64, id: i64, kind: ClipboardRequestKind) -> Res
                             } else {
                                 v.drag_sources.insert(s.id, (files, ticket));
                             }
-                            bail!("拖放文件提议已失效");
+                            bail!("拖放檔案提議已失效");
                         }
                         ticket.handed_off();
                         Ok((Origin::Drag, files))
@@ -1538,11 +1538,11 @@ fn serve(s: &Arc<Inner>, epoch: u64, id: i64, kind: ClipboardRequestKind) -> Res
                     None => (
                         Origin::Clipboard,
                         source
-                            .ok_or_else(|| anyhow!("原文件剪贴板已失效"))?
+                            .ok_or_else(|| anyhow!("原檔案剪貼簿已失效"))?
                             .files()?,
                     ),
                 };
-                ensure!(!files.items.is_empty(), "文件列表为空");
+                ensure!(!files.items.is_empty(), "檔案清單為空");
                 Ok((origin, files))
             })();
             match result {
@@ -1638,10 +1638,10 @@ fn serve(s: &Arc<Inner>, epoch: u64, id: i64, kind: ClipboardRequestKind) -> Res
             });
             let result = if s.file_allowed() {
                 files
-                    .ok_or_else(|| anyhow!("文件任务已失效"))
+                    .ok_or_else(|| anyhow!("檔案工作已失效"))
                     .and_then(|f| f.read(&r))
             } else {
-                Err(anyhow!("文件剪贴板已关闭"))
+                Err(anyhow!("檔案剪貼簿已關閉"))
             };
             let (err, data) = match result {
                 Ok(data) => (1, data),
@@ -1692,11 +1692,11 @@ fn serve(s: &Arc<Inner>, epoch: u64, id: i64, kind: ClipboardRequestKind) -> Res
     }
 }
 fn parse_descriptors(bytes: &[u8]) -> Result<Vec<ClipboardFileDescriptor>> {
-    ensure!(bytes.len() >= 4, "无效文件描述");
+    ensure!(bytes.len() >= 4, "無效檔案描述");
     let count = u32::from_le_bytes(bytes[..4].try_into().unwrap()) as usize;
     ensure!(
         count <= MAX_FILES && 4 + count * 592 <= bytes.len(),
-        "无效文件描述长度"
+        "無效檔案描述長度"
     );
     let mut out = Vec::with_capacity(count);
     for b in bytes[4..4 + count * 592].chunks_exact(592) {
@@ -1707,7 +1707,7 @@ fn parse_descriptors(bytes: &[u8]) -> Result<Vec<ClipboardFileDescriptor>> {
             .take_while(|c| *c != 0)
             .collect();
         let name = String::from_utf16(&name)?;
-        ensure!(safe_name(&name), "不支持的文件名称");
+        ensure!(safe_name(&name), "不支援的檔名");
         out.push(ClipboardFileDescriptor {
             file_name: name,
             file_attributes: u32at(36),
@@ -1821,7 +1821,7 @@ impl FileOffer {
                 async_started = self.0.async_started.load(Ordering::Acquire),
                 async_done = self.0.async_done.load(Ordering::Acquire),
                 bytes_read = self.0.bytes_read.load(Ordering::Acquire),
-                "拖放文件复制还在等对面收尾"
+                "拖放檔案複製還在等對面收尾"
             );
         }
         FileOfferStatus {
@@ -1855,7 +1855,7 @@ impl RemoteOffer {
     fn valid(&self) -> Result<()> {
         ensure!(
             self.alive.load(Ordering::Acquire) && self.session.valid(self.epoch),
-            "剪贴板来源已失效"
+            "剪貼簿來源已失效"
         );
         Ok(())
     }
@@ -2028,7 +2028,7 @@ impl IDataObject_Impl for RemoteData_Impl {
         let data = if id == formats::register("FileGroupDescriptorW") {
             formats::descriptor_bytes(
                 &self.offer.list().map_err(com_error)?,
-                "不安全的远端文件名称",
+                "不安全的遠端檔名",
             )
             .map_err(com_error)?
         } else {
@@ -2553,7 +2553,7 @@ mod tests {
         let name = String::from_utf16_lossy(&name[..name.iter().position(|&c| c == 0).unwrap()]);
         assert!(
             !name.eq_ignore_ascii_case("WinSta0"),
-            "只能在私有窗口站里跑，当前是 {name}"
+            "只能在私有視窗站裡跑，目前是 {name}"
         );
         serial
     }
@@ -2633,7 +2633,7 @@ mod tests {
         loop {
             let envelope = rx
                 .recv_timeout(deadline.saturating_duration_since(Instant::now()))
-                .expect("没等到预期的剪贴板消息");
+                .expect("沒等到預期的剪貼簿訊息");
             if let Some(kind) = envelope.request.and_then(|r| r.clip).and_then(|c| c.which)
                 && wanted(&kind)
             {
@@ -2726,7 +2726,7 @@ mod tests {
     /// 复制的那一刻剪贴板被别的程序连着占住（实机上是剪贴板历史和几个 Qt 程序，
     /// 复制图片时合起来上百毫秒），比 `clipboard_retry` 等得久。清单要在它放手后补发。
     #[test]
-    #[ignore = "读写剪贴板，只能在私有窗口站里跑（见 isolated）"]
+    #[ignore = "讀寫剪貼簿，只能在私有視窗站裡跑（見 isolated）"]
     fn copy_made_while_the_clipboard_is_busy_is_still_announced() {
         let _serial = isolated();
         let runtime = tokio::runtime::Runtime::new().unwrap();
@@ -2751,8 +2751,8 @@ mod tests {
         unsafe { CloseClipboard().unwrap() };
         let list = list(&rx, false);
         hog.join().unwrap();
-        assert!(closed.elapsed() >= hold, "没抢到占用，这一轮什么也没验证");
-        assert!(list.formats.iter().any(|f| f.id == 13), "补发的清单里没有文本");
+        assert!(closed.elapsed() >= hold, "無法取得使用權，已略過這次驗證");
+        assert!(list.formats.iter().any(|f| f.id == 13), "補發的清單裡沒有文字");
     }
 
     /// 只放 CF_BITMAP 的来源，像 ShareX（.NET 的 `DataFormats.Bitmap`）复制图片那样。
@@ -2813,7 +2813,7 @@ mod tests {
     /// OLE 的清单里只有 CF_BITMAP（ShareX 复制图片就是这样）：要改报 CF_DIB，对端来取
     /// 也要真取得到，那份是 Windows 从 CF_BITMAP 转出来的。
     #[test]
-    #[ignore = "读写剪贴板，只能在私有窗口站里跑（见 isolated）"]
+    #[ignore = "讀寫剪貼簿，只能在私有視窗站裡跑（見 isolated）"]
     fn bitmap_only_copy_is_offered_as_a_dib() {
         let _serial = isolated();
         let runtime = tokio::runtime::Runtime::new().unwrap();
@@ -2830,10 +2830,10 @@ mod tests {
         .join()
         .unwrap();
         let list = list(&rx, false);
-        assert!(list.formats.iter().any(|f| f.id == 8), "清单里没有 CF_DIB");
+        assert!(list.formats.iter().any(|f| f.id == 8), "清單裡沒有 CF_DIB");
         assert!(
             list.formats.iter().all(|f| f.id != 2),
-            "清单里有带不过去的 CF_BITMAP"
+            "清單裡有帶不過去的 CF_BITMAP"
         );
         let ask = ClipboardRequestKind::FormatDataAsk(ClipboardFormatDataAsk {
             format_id: 8,
@@ -2846,7 +2846,7 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "读写剪贴板，只能在私有窗口站里跑（见 isolated）"]
+    #[ignore = "讀寫剪貼簿，只能在私有視窗站裡跑（見 isolated）"]
     fn copy_retries_the_full_send_queue_without_announcing_twice() {
         let _serial = isolated();
         let runtime = tokio::runtime::Runtime::new().unwrap();
@@ -2873,10 +2873,10 @@ mod tests {
                 announcement = queued.try_recv().ok();
                 announcement.is_some()
             }),
-            "发送队列空了，原来那次复制却没补发"
+            "傳送佇列空了，原來那次複製卻沒補發"
         );
         let Outbound::Message(_, envelope) = announcement.unwrap().item else {
-            panic!("重试没有发出剪贴板消息");
+            panic!("再試一次沒有發出剪貼簿訊息");
         };
         assert!(matches!(
             envelope.request.and_then(|r| r.clip).and_then(|c| c.which),
@@ -2890,14 +2890,14 @@ mod tests {
     /// 新的。新清单是在那次取数据的等待里处理的，当场挂不上；要等粘贴的程序放手后
     /// 挂上去，而不是丢掉。
     #[test]
-    #[ignore = "读写剪贴板，只能在私有窗口站里跑（见 isolated）"]
+    #[ignore = "讀寫剪貼簿，只能在私有視窗站裡跑（見 isolated）"]
     fn offer_arriving_during_a_paste_is_applied_afterwards() {
         let _serial = isolated();
         let runtime = tokio::runtime::Runtime::new().unwrap();
         let (clipboard, rx) = session(&runtime, |_| {});
         let html = formats::register("HTML Format");
         offer(&clipboard, 1, 13, None);
-        assert!(until(|| available(13)), "第一份清单没挂上");
+        assert!(until(|| available(13)), "第一份清單沒掛上");
         let paste = std::thread::spawn(|| unsafe {
             let program = Program::new();
             program.open();
@@ -2908,29 +2908,29 @@ mod tests {
         // 取数据的请求发出来了，说明粘贴的线程正开着剪贴板等我们。
         sent(&rx, |kind| matches!(kind, ClipboardRequestKind::FormatDataAsk(_)));
         offer(&clipboard, 2, html, None);
-        assert!(!paste.join().unwrap(), "被换掉的那份内容不该再粘得出来");
+        assert!(!paste.join().unwrap(), "被換掉的那份內容不該再粘得出來");
         assert!(
             until(|| available(html) && !available(13)),
-            "粘贴结束后新清单没有挂上"
+            "貼上結束後新清單沒有掛上"
         );
     }
 
     /// 接通之前复制的东西，接通时主控端要报给对面，并且说明它复制了多久。
     #[test]
-    #[ignore = "读写剪贴板，只能在私有窗口站里跑（见 isolated）"]
+    #[ignore = "讀寫剪貼簿，只能在私有視窗站裡跑（見 isolated）"]
     fn copy_made_before_the_session_is_announced_when_it_connects() {
         let _serial = isolated();
         let runtime = tokio::runtime::Runtime::new().unwrap();
         copy(Some("before"));
         let (_clipboard, rx) = session(&runtime, |_| {});
         let list = list(&rx, true);
-        assert!(list.formats.iter().any(|f| f.id == 13), "清单里没有文本");
+        assert!(list.formats.iter().any(|f| f.id == 13), "清單裡沒有文字");
     }
 
     /// 主控端接通时自己没有可报的（剪贴板是空的）：请 OpenUUYC 被控端报它的。
     /// 对官方被控端什么也不发——它不认识这个请求。
     #[test]
-    #[ignore = "读写剪贴板，只能在私有窗口站里跑（见 isolated）"]
+    #[ignore = "讀寫剪貼簿，只能在私有視窗站裡跑（見 isolated）"]
     fn controller_with_nothing_to_offer_asks_an_openuuyc_host() {
         let _serial = isolated();
         let runtime = tokio::runtime::Runtime::new().unwrap();
@@ -2941,7 +2941,7 @@ mod tests {
         let (_official, rx) = session(&runtime, |_| {});
         assert!(
             rx.recv_timeout(Duration::from_millis(300)).is_err(),
-            "对官方被控端不该发任何东西"
+            "對官方被控端不該發任何東西"
         );
         let (_ours, rx) = session(&runtime, |clipboard| clipboard.openuuyc_peer(true));
         sent(&rx, asked);
@@ -2949,7 +2949,7 @@ mod tests {
 
     /// 被控端被问到时，把本机现有的内容报回去。
     #[test]
-    #[ignore = "读写剪贴板，只能在私有窗口站里跑（见 isolated）"]
+    #[ignore = "讀寫剪貼簿，只能在私有視窗站裡跑（見 isolated）"]
     fn host_answers_the_ask_with_what_it_has() {
         let _serial = isolated();
         let runtime = tokio::runtime::Runtime::new().unwrap();
@@ -2957,19 +2957,19 @@ mod tests {
         let (clipboard, rx) = session(&runtime, Clipboard::host_role);
         assert!(
             rx.recv_timeout(Duration::from_millis(300)).is_err(),
-            "被控端不该在主控端开口之前报"
+            "被控端不該在主控端開口之前報"
         );
         let ask = ClipboardRequestKind::OpenuuycFormatListAsk(ClipboardFormatListAsk {});
         clipboard
             .receive(&request(1, ask).encode_to_vec())
             .unwrap();
         let list = list(&rx, true);
-        assert!(list.formats.iter().any(|f| f.id == 13), "清单里没有文本");
+        assert!(list.formats.iter().any(|f| f.id == 13), "清單裡沒有文字");
     }
 
     /// 两边接通前都有内容：被控端这份复制得更晚，就留着自己的，并把它报回去。
     #[test]
-    #[ignore = "读写剪贴板，只能在私有窗口站里跑（见 isolated）"]
+    #[ignore = "讀寫剪貼簿，只能在私有視窗站裡跑（見 isolated）"]
     fn host_keeps_its_newer_copy_and_reports_it_back() {
         let _serial = isolated();
         let runtime = tokio::runtime::Runtime::new().unwrap();
@@ -2978,16 +2978,16 @@ mod tests {
         let html = formats::register("HTML Format");
         offer(&clipboard, 1, html, Some(3_600_000));
         let list = list(&rx, true);
-        assert!(list.formats.iter().any(|f| f.id == 13), "报回去的清单里没有文本");
+        assert!(list.formats.iter().any(|f| f.id == 13), "報回去的清單裡沒有文字");
         assert!(
             available(13) && !available(html),
-            "本机更新的那份被对面的旧内容盖掉了"
+            "本機更新的那份被對面的舊內容蓋掉了"
         );
     }
 
     /// 两边接通前都有内容：主控端那份更新（或者一样新旧），被控端收下它。
     #[test]
-    #[ignore = "读写剪贴板，只能在私有窗口站里跑（见 isolated）"]
+    #[ignore = "讀寫剪貼簿，只能在私有視窗站裡跑（見 isolated）"]
     fn host_takes_the_controllers_newer_copy() {
         let _serial = isolated();
         let runtime = tokio::runtime::Runtime::new().unwrap();
@@ -2997,7 +2997,7 @@ mod tests {
         offer(&clipboard, 1, html, Some(0));
         assert!(
             until(|| available(html) && !available(13)),
-            "主控端更新的那份没有挂上"
+            "主控端更新的那份沒有掛上"
         );
     }
 
@@ -3009,7 +3009,7 @@ mod tests {
         assert!(FetchGuard::enter().is_ok());
     }
     #[test]
-    #[ignore = "读写剪贴板，只能在私有窗口站里跑"]
+    #[ignore = "讀寫剪貼簿，只能在私有視窗站裡跑"]
     fn remote_offer_invalidates_the_local_ole_source() {
         let _serial = isolated();
         let runtime = tokio::runtime::Runtime::new().unwrap();
@@ -3093,7 +3093,7 @@ mod tests {
         loop {
             let envelope = rx
                 .recv_timeout(deadline.saturating_duration_since(Instant::now()))
-                .expect("数据块没收齐");
+                .expect("資料塊沒收齊");
             if let Some(ClipboardResponseKind::FormatDataConfirm(v)) =
                 envelope.response.and_then(|r| r.clip).and_then(|c| c.which)
                 && v.block_key == key
@@ -3101,7 +3101,7 @@ mod tests {
                 assert_eq!(
                     (v.err, v.openuuyc_inflated),
                     (1, 0),
-                    "没说会解压的对端收到了压过的数据"
+                    "沒說會解壓縮的遠端收到了壓過的資料"
                 );
                 count = Some(v.block_count as usize);
             }
@@ -3127,7 +3127,7 @@ mod tests {
     /// 给不是 OpenUUYC 的对端发数据块：不压缩，也不一次塞好几块。它不回确认，就按以前
     /// 每 20 毫秒一块的节奏来；回确认，就收一块放一块，不等节拍。
     #[test]
-    #[ignore = "读写剪贴板，只能在私有窗口站里跑（见 isolated）"]
+    #[ignore = "讀寫剪貼簿，只能在私有視窗站裡跑（見 isolated）"]
     fn blocks_follow_the_confirms_and_keep_the_old_pace_without_them() {
         let _serial = isolated();
         let runtime = tokio::runtime::Runtime::new().unwrap();
@@ -3142,16 +3142,16 @@ mod tests {
         let (_, prompt) = receive_blocks(&rx, "prompt", Some(&*clipboard));
         assert!(
             quiet >= Duration::from_millis(200),
-            "不回确认时发得比以前的节奏快：{quiet:?}"
+            "不回確認時發得比以前的節奏快：{quiet:?}"
         );
-        assert!(prompt * 3 < quiet, "回了确认也没变快：{prompt:?} 对 {quiet:?}");
+        assert!(prompt * 3 < quiet, "回了確認也沒變快：{prompt:?} 對 {quiet:?}");
     }
 
     /// OpenUUYC 对端：一次放好几块在路上，然后只照它的确认放行。它慢下来（多半是网络慢）
     /// 就等它，不像以前那样每个节拍硬塞一块——被控端一路上的队列就是这样被塞满、整次粘贴
     /// 作废的。整整一秒没动静才退回以前的节奏，免得卡死。
     #[test]
-    #[ignore = "读写剪贴板，只能在私有窗口站里跑（见 isolated）"]
+    #[ignore = "讀寫剪貼簿，只能在私有視窗站裡跑（見 isolated）"]
     fn an_openuuyc_peer_that_falls_behind_is_waited_for() {
         let _serial = isolated();
         let runtime = tokio::runtime::Runtime::new().unwrap();
@@ -3161,23 +3161,23 @@ mod tests {
         ask(&clipboard, "slow", true);
         let wait = Duration::from_secs(5);
         let burst: Vec<_> = (0..WINDOW)
-            .map(|_| block(&rx, wait).expect("开头那几块没有一起发出来"))
+            .map(|_| block(&rx, wait).expect("開頭那幾塊沒有一起發出來"))
             .collect();
         let pause = Duration::from_millis(500);
-        assert!(block(&rx, pause).is_none(), "对面一块没确认就接着发了");
+        assert!(block(&rx, pause).is_none(), "對面一塊沒確認就接著發了");
         acknowledge(&clipboard, &burst[0]);
-        assert!(block(&rx, wait).is_some(), "确认了一块也没放行下一块");
-        assert!(block(&rx, pause).is_none(), "确认一块却放行了不止一块");
+        assert!(block(&rx, wait).is_some(), "確認了一塊也沒放行下一塊");
+        assert!(block(&rx, pause).is_none(), "確認一塊卻放行了不止一塊");
         assert!(
             block(&rx, Duration::from_secs(2)).is_some(),
-            "对面一直没动静时没有退回原来的节奏"
+            "對面一直沒動靜時沒有退回原來的節奏"
         );
     }
 
     /// 两个 OpenUUYC 会话背靠背接起来，把一份好几兆的内容从头传到尾：压缩、一次放好几块
     /// 在路上、对面解压，粘出来要一字节不差。
     #[test]
-    #[ignore = "读写剪贴板，只能在私有窗口站里跑（见 isolated）"]
+    #[ignore = "讀寫剪貼簿，只能在私有視窗站裡跑（見 isolated）"]
     fn large_content_survives_the_trip_between_two_openuuyc_peers() {
         let _serial = isolated();
         let runtime = tokio::runtime::Runtime::new().unwrap();
@@ -3223,7 +3223,7 @@ mod tests {
                     pasted = asker.0.data(asker.epoch(), &text_format).unwrap_or_default();
                     pasted.starts_with(&expected)
                 }),
-                "粘出来的和复制的不一样"
+                "粘出來的和複製的不一樣"
             );
             blocks.load(Ordering::Acquire) as usize
         };
@@ -3234,7 +3234,7 @@ mod tests {
         let sent = paste(&noise);
         assert!(
             sent > WINDOW as usize && sent < formats::unicode(&noise).len().div_ceil(BLOCK),
-            "杂乱内容应该压小一点、但仍然分很多块：{sent}"
+            "雜亂內容應該壓小一點、但仍然分很多塊：{sent}"
         );
     }
 }

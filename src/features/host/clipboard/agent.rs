@@ -164,7 +164,7 @@ impl Backend {
                 bulk: false,
                 data,
             })
-            .map_err(|_| anyhow::anyhow!("OLE用户队列已满或关闭"))?;
+            .map_err(|_| anyhow::anyhow!("OLE使用者佇列已滿或關閉"))?;
         self.wake.notify();
         Ok(())
     }
@@ -227,7 +227,7 @@ impl Local {
             let revision = super::super::lock(&state).revision;
             let result = send
                 .try_send((revision, epoch, packet))
-                .map_err(|_| anyhow::anyhow!("剪贴板发送队列已满或关闭"));
+                .map_err(|_| anyhow::anyhow!("剪貼簿傳送佇列已滿或關閉"));
             sent.notify();
             async move { result }
         });
@@ -476,7 +476,7 @@ fn worker(
                             packet = value;
                             wake.wait(None)?;
                         }
-                        Err(_) => anyhow::bail!("剪贴板网络发送已关闭"),
+                        Err(_) => anyhow::bail!("剪貼簿網路傳送已關閉"),
                     }
                 }
             }
@@ -532,7 +532,7 @@ impl Remote {
         match *self {}
     }
     fn new(_stop: &CancellationToken) -> Result<Self> {
-        anyhow::bail!("Linux 没有系统服务进程")
+        anyhow::bail!("Linux 沒有系統服務處理程序")
     }
     fn exchange(&self, _request: Request, _stop: &CancellationToken) -> Result<Reply> {
         match *self {}
@@ -553,11 +553,11 @@ impl Remote {
         pipe.accept(|| !stop.is_cancelled() && agent.alive() && std::time::Instant::now() < until)?;
         ensure!(
             pipe.peer_pid(true)? == agent.pid,
-            "剪贴板用户进程身份不匹配"
+            "剪貼簿使用者處理程序身分不相符"
         );
         ensure!(
             pipe.peer_session(true)? == process::active_session(),
-            "剪贴板用户会话已改变"
+            "剪貼簿使用者工作階段已改變"
         );
         Ok(Self {
             pipe,
@@ -587,19 +587,19 @@ impl Remote {
 pub(crate) fn run(name: &str, parent: u32) -> Result<()> {
     ensure!(
         name.starts_with(PREFIX) && name.len() < 150,
-        "剪贴板会话管道无效"
+        "剪貼簿工作階段管道無效"
     );
     ensure!(
         vault::sid(std::process::id())? != "S-1-5-18",
-        "剪贴板不能使用系统权限"
+        "剪貼簿不能使用系統權限"
     );
-    let pipe = Pipe::client(name)?.ok_or_else(|| anyhow::anyhow!("剪贴板会话已结束"))?;
-    ensure!(pipe.peer_pid(false)? == parent, "剪贴板父进程身份不匹配");
+    let pipe = Pipe::client(name)?.ok_or_else(|| anyhow::anyhow!("剪貼簿工作階段已結束"))?;
+    ensure!(pipe.peer_pid(false)? == parent, "剪貼簿父處理程序身分不相符");
     let session = process::session(std::process::id())?;
     // A normal user cannot OpenProcess on the SYSTEM resident. Windows supplies
     // the authenticated pipe peer identity without granting process/token access.
     // The privileged parent independently accepts only its own newly spawned PID.
-    ensure!(pipe.peer_session(false)? == session, "剪贴板用户会话不匹配");
+    ensure!(pipe.peer_session(false)? == session, "剪貼簿使用者工作階段不相符");
     let permitted = || {
         crate::platform::windows::host_service::user_backend::permitted()
             && process::active_session() == session
@@ -625,7 +625,7 @@ pub(crate) fn run(name: &str, parent: u32) -> Result<()> {
             let local = local.as_ref().unwrap();
             local.update(request.policy)?;
             if let Some(packet) = request.packet {
-                ensure!(packet.len() < 524288, "剪贴板IPC消息过大");
+                ensure!(packet.len() < 524288, "剪貼簿IPC訊息過大");
                 local.receive(&packet)?;
             }
             super::frame::send(

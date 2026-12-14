@@ -303,7 +303,7 @@ impl NativeVideoDecoder {
                     decoder: Box::new(decoder),
                     frame_reader: FrameReader::Cpu,
                     candidate,
-                    label: format!("{} 硬解", platform_label()),
+                    label: format!("{} 硬體解碼", platform_label()),
                 })
             }
             #[cfg(windows)]
@@ -370,7 +370,7 @@ impl NativeVideoDecoder {
                     decoder: Box::new(decoder),
                     frame_reader,
                     candidate,
-                    label: "OpenUUYC 软件解码".to_owned(),
+                    label: "OpenUUYC 軟體解碼".to_owned(),
                 })
             }
         }
@@ -386,16 +386,16 @@ impl NativeVideoDecoder {
     ) {
         use crate::media::selection::{ProcessingMode, resolve_gpu};
         let note = if recovered {
-            Some("原候选不可用，已回退")
+            Some("原候選不可用，已改用備用選項")
         } else if preference.mode == ProcessingMode::Software {
             None
         } else if let Some(id) = preference.gpu {
             match resolve_gpu(Some(id)) {
-                None => Some("首选显卡不可用，自动选择"),
+                None => Some("首選顯示卡不可用，自動選擇"),
                 Some(adapter) if self.candidate.adapter() != Some(adapter) => {
-                    Some("首选显卡不支持本次格式，已回退")
+                    Some("首選顯示卡不支援這次格式，已改用備用選項")
                 }
-                _ => Some("首选显卡"),
+                _ => Some("首選顯示卡"),
             }
         } else {
             None
@@ -447,7 +447,7 @@ impl NativeVideoDecoder {
             frame_reader: FrameReader::Windows(reader),
             candidate: DecoderCandidate::WindowsD3d11 { adapter },
             label: format!(
-                "{} · DXVA11 硬解",
+                "{} · DXVA11 硬體解碼",
                 crate::platform::capture::encoding_adapters()
                     .ok()
                     .and_then(|items| items.into_iter().find(|a| a.luid == adapter))

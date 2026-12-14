@@ -138,7 +138,7 @@ impl NrdApi {
 fn sanitize<T>(mut response: ApiEnvelope<T>) -> ApiEnvelope<T> {
     // The server may echo a challenge or verifier. Keep neither in errors/UI.
     if response.code != 0 {
-        response.msg = format!("远程协助请求失败（{}）", response.code);
+        response.msg = format!("遠端協助請求失敗（{}）", response.code);
     }
     response
 }

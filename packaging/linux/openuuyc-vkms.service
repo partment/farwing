@@ -1,5 +1,5 @@
 [Unit]
-Description=OpenUUYC 虚拟显示器辅助程序
+Description=OpenUUYC 虛擬顯示器輔助程式
 Requires=openuuyc-vkms.socket
 After=openuuyc-vkms.socket
 # configfs 的挂载点必须先在，下面那条 ReadWritePaths 才有东西可指。

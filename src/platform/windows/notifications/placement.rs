@@ -21,7 +21,7 @@ pub(crate) struct Placement {
 impl Placement {
     pub(crate) fn new(window: &Window) -> Result<Self> {
         let monitor = unsafe { MonitorFromWindow(GetForegroundWindow(), MONITOR_DEFAULTTOPRIMARY) };
-        let info = monitor_info(monitor).ok_or_else(|| anyhow!("读取通知显示区域失败"))?;
+        let info = monitor_info(monitor).ok_or_else(|| anyhow!("讀取通知顯示區域失敗"))?;
         window.set_skip_taskbar(true);
         window.set_window_level(WindowLevel::AlwaysOnTop);
         let mut placement = Self {
@@ -66,7 +66,7 @@ impl Placement {
                         let monitor = unsafe { MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST) };
                         Some((monitor, monitor_info(monitor)?))
                     })
-                    .ok_or_else(|| anyhow!("当前没有可用的通知显示区域"))?;
+                    .ok_or_else(|| anyhow!("目前沒有可用的通知顯示區域"))?;
                 self.monitor = monitor;
                 self.device = info.szDevice;
                 info

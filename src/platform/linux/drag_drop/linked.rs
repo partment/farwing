@@ -199,7 +199,7 @@ struct State {
     request: Option<Request>,
     sending: Option<Sending>,
     /// 只给测试用：贴上去的空 buffer 要活到 surface 销毁。
-    #[cfg_attr(not(test), allow(dead_code, reason = "只有测试会贴空 buffer"))]
+    #[cfg_attr(not(test), allow(dead_code, reason = "只有測試會貼空 buffer"))]
     presented: Vec<(
         wayland_client::protocol::wl_buffer::WlBuffer,
         wayland_client::protocol::wl_shm_pool::WlShmPool,
@@ -241,10 +241,10 @@ fn pipe() -> Option<(OwnedFd, OwnedFd)> {
 }
 
 fn wayland_display(window: &Window) -> Result<*mut std::ffi::c_void> {
-    let handle = window.display_handle().context("读取窗口的显示连接失败")?;
+    let handle = window.display_handle().context("讀取視窗的顯示連線失敗")?;
     match handle.as_raw() {
         RawDisplayHandle::Wayland(handle) => Ok(handle.display.as_ptr()),
-        _ => bail!("不是 Wayland 会话"),
+        _ => bail!("不是 Wayland 工作階段"),
     }
 }
 
@@ -252,7 +252,7 @@ fn surface_id(surface: *mut std::ffi::c_void) -> Result<ObjectId> {
     // SAFETY: winit 给的指针就是它自己那个 wl_surface，类型对得上（同一个
     // wayland-backend 建的）；`from_ptr` 只读它的类别和 user data。
     unsafe { ObjectId::from_ptr(wl_surface::WlSurface::interface(), surface.cast()) }
-        .map_err(|_| anyhow::anyhow!("无法识别窗口的 wl_surface"))
+        .map_err(|_| anyhow::anyhow!("無法辨識視窗的 wl_surface"))
 }
 
 impl Linked {
@@ -290,15 +290,15 @@ impl Linked {
         // 回调返回、winit 下次进 poll 之前自己会把它们分发掉。
         queue
             .roundtrip(&mut state)
-            .context("读取 Wayland 全局对象失败")?;
+            .context("讀取 Wayland 全域物件失敗")?;
         let manager = state
             .manager
             .clone()
-            .context("合成器没有 wl_data_device_manager")?;
-        let seat = state.seat.clone().context("合成器没有 wl_seat")?;
+            .context("合成器沒有 wl_data_device_manager")?;
+        let seat = state.seat.clone().context("合成器沒有 wl_seat")?;
         state.pointer = Some(seat.get_pointer(&handle, ()));
         state.device = Some(manager.get_data_device(&seat, &handle, ()));
-        connection.flush().context("发送 Wayland 请求失败")?;
+        connection.flush().context("傳送 Wayland 請求失敗")?;
         tracing::info!("viewer attached a second wayland client for drag and drop");
         Ok(Self {
             inner: Mutex::new(Inner {
@@ -311,9 +311,9 @@ impl Linked {
 
     /// 认一个观看窗口。返回的凭据交给 [`Self::unwatch`]。
     pub fn watch(&self, window: &Window) -> Result<u64> {
-        let surface = match window.window_handle().context("读取窗口句柄失败")?.as_raw() {
+        let surface = match window.window_handle().context("讀取視窗控制代碼失敗")?.as_raw() {
             RawWindowHandle::Wayland(handle) => handle.surface.as_ptr(),
-            _ => bail!("不是 Wayland 窗口"),
+            _ => bail!("不是 Wayland 視窗"),
         };
         let id = surface_id(surface)?;
         let mut inner = lock(&self.inner);
@@ -441,7 +441,7 @@ impl Linked {
             (previous.notify)(Event::Finished {
                 accepted: false,
                 effect: 0,
-                error: Some("被新的拖动顶掉了".into()),
+                error: Some("被新的拖曳頂掉了".into()),
             });
         }
         inner.state.request = Some(Request {
@@ -496,7 +496,7 @@ impl Linked {
                                 if let Err(error) =
                                     Self::start(state, request, files, serial, &origin)
                                 {
-                                    tracing::warn!(%error, "无法发起本地文件拖动");
+                                    tracing::warn!(%error, "無法發起本機檔案拖曳");
                                 }
                             }
                             (Ok(_), None) => {
@@ -504,7 +504,7 @@ impl Linked {
                                 (request.notify)(Event::Finished {
                                     accepted: false,
                                     effect: 0,
-                                    error: Some("按下已经松开，无法再发起拖动".into()),
+                                    error: Some("按下已經鬆開，無法再發起拖曳".into()),
                                 });
                             }
                             (Err(error), _) => {
@@ -522,7 +522,7 @@ impl Linked {
                         (request.notify)(Event::Finished {
                             accepted: false,
                             effect: 0,
-                            error: Some("拖动准备线程已停止".into()),
+                            error: Some("拖曳準備執行緒已停止".into()),
                         });
                     }
                     Err(mpsc::TryRecvError::Empty) if request.since.elapsed() > PREPARE_WAIT => {
@@ -530,7 +530,7 @@ impl Linked {
                         (request.notify)(Event::Finished {
                             accepted: false,
                             effect: 0,
-                            error: Some("准备拖动文件超时".into()),
+                            error: Some("準備拖曳檔案逾時".into()),
                         });
                     }
                     Err(mpsc::TryRecvError::Empty) => {}
@@ -568,18 +568,18 @@ impl Linked {
             state.handle.clone(),
         );
         let (Some(manager), Some(device), Some(handle)) = (manager, device, handle) else {
-            bail!("拖放连接尚未就绪");
+            bail!("拖放連線尚未準備好");
         };
         if files.paths.is_empty() {
             (request.notify)(Event::Finished {
                 accepted: false,
                 effect: 0,
-                error: Some("没有可拖出的文件".into()),
+                error: Some("沒有可拖出的檔案".into()),
             });
             return Ok(());
         }
         // 上一次还没收尾就再来一次：先把旧的收掉，别把它的通知漏了。
-        State::stop_sending(state, false, Some("被新的拖动顶掉了".into()));
+        State::stop_sending(state, false, Some("被新的拖曳頂掉了".into()));
         let source = manager.create_data_source(&handle, ());
         source.offer(LIST_MIME.to_owned());
         source.offer("text/plain;charset=utf-8".to_owned());
@@ -588,7 +588,7 @@ impl Linked {
         tracing::info!(
             drag = request.id,
             selections = files.paths.len(),
-            "本地文件拖动已发起"
+            "本機檔案拖曳已發起"
         );
         state.sending = Some(Sending {
             id: request.id,
@@ -756,7 +756,7 @@ impl Dispatch<wl_data_device::WlDataDevice, ()> for State {
         _: &QueueHandle<Self>,
     ) {
         if !matches!(event, wl_data_device::Event::Motion { .. }) {
-            tracing::debug!(?event, "本机拖放事件");
+            tracing::debug!(?event, "本機拖放事件");
         }
         match event {
             wl_data_device::Event::Enter {
@@ -771,13 +771,13 @@ impl Dispatch<wl_data_device::WlDataDevice, ()> for State {
                 state.hover = None;
                 let Some(owner) = state.windows.get(&key).copied() else {
                     // 不是观看窗口，别去接别人的拖动；offer 也还回去。
-                    tracing::debug!(surface = key, "拖动落在没登记的 surface 上");
+                    tracing::debug!(surface = key, "拖曳落在沒登記的 surface 上");
                     if let Some(offer) = id {
                         offer.destroy();
                     }
                     return;
                 };
-                tracing::debug!(surface = key, owner, x, y, "本机拖动进了观看窗口");
+                tracing::debug!(surface = key, owner, x, y, "本機拖曳進了觀看視窗");
                 let mut hover = Hover {
                     owner,
                     position: (f64::from(x), f64::from(y)),
@@ -876,7 +876,7 @@ impl Dispatch<wl_data_offer::WlDataOffer, Mutex<OfferInfo>> for State {
         _: &Connection,
         _: &QueueHandle<Self>,
     ) {
-        tracing::trace!(?event, "本机拖放 offer 事件");
+        tracing::trace!(?event, "本機拖放 offer 事件");
         match event {
             wl_data_offer::Event::Offer { mime_type } => lock(info).mimes.push(mime_type),
             wl_data_offer::Event::Action {
@@ -924,11 +924,11 @@ impl Dispatch<wl_data_source::WlDataSource, ()> for State {
                         .name("drag list".into())
                         .spawn(move || {
                             if let Err(error) = pipe.write_all(text.as_bytes()) {
-                                tracing::debug!(%error, "写文件清单失败");
+                                tracing::debug!(%error, "寫檔案清單失敗");
                             }
                         });
                 if let Err(error) = spawned {
-                    tracing::debug!(%error, "无法启动写文件清单的线程");
+                    tracing::debug!(%error, "無法啟動寫檔案清單的執行緒");
                 }
             }
             wl_data_source::Event::Cancelled => Self::stop_sending(state, false, None),
@@ -971,13 +971,13 @@ fn empty_buffer(
     // SAFETY: 名字是合法 C 字符串，flags 是一组普通位。
     let fd = unsafe { libc::memfd_create(name.as_ptr(), libc::MFD_CLOEXEC) };
     if fd < 0 {
-        bail!("创建共享内存失败：{}", std::io::Error::last_os_error());
+        bail!("建立共用記憶體失敗：{}", std::io::Error::last_os_error());
     }
     // SAFETY: 这个 fd 是刚创建的，没有别的主人。
     let fd = unsafe { OwnedFd::from_raw_fd(fd) };
     // SAFETY: fd 是我们的且可写。
     if unsafe { libc::ftruncate(fd.as_raw_fd(), length as libc::off_t) } < 0 {
-        bail!("调整共享内存大小失败：{}", std::io::Error::last_os_error());
+        bail!("調整共用記憶體大小失敗：{}", std::io::Error::last_os_error());
     }
     // 涂一层不透明色：这块窗口是给人看的，全透明的话找都找不到。
     // SAFETY: fd 是我们刚 ftruncate 过的，长度对得上；映射完立刻解掉。
@@ -1022,28 +1022,28 @@ impl Linked {
     pub(crate) fn present_empty(&self, window: &Window) -> Result<()> {
         let surface = match window.window_handle()?.as_raw() {
             RawWindowHandle::Wayland(handle) => handle.surface.as_ptr(),
-            _ => bail!("不是 Wayland 窗口"),
+            _ => bail!("不是 Wayland 視窗"),
         };
         let size = window.inner_size();
         let (width, height) = (size.width.max(1), size.height.max(1));
         let surface =
             wl_surface::WlSurface::from_id(&lock(&self.inner).connection, surface_id(surface)?)
-                .map_err(|_| anyhow::anyhow!("无法接管窗口的 wl_surface"))?;
+                .map_err(|_| anyhow::anyhow!("無法接管視窗的 wl_surface"))?;
         let mut inner = lock(&self.inner);
         let Inner {
             connection,
             queue,
             state,
         } = &mut *inner;
-        let shm = state.shm.clone().context("合成器没有 wl_shm")?;
-        let handle = state.handle.clone().context("拖放连接尚未就绪")?;
+        let shm = state.shm.clone().context("合成器沒有 wl_shm")?;
+        let handle = state.handle.clone().context("拖放連線尚未準備好")?;
         let (buffer, pool, fd) = empty_buffer(&shm, &handle, width, height)?;
         surface.attach(Some(&buffer), 0, 0);
         surface.damage(0, 0, width as i32, height as i32);
         surface.commit();
         let _ = connection.flush();
         if queue.dispatch_pending(state).is_err() {
-            bail!("分发 Wayland 事件失败");
+            bail!("分發 Wayland 事件失敗");
         }
         state.presented.push((buffer, pool, fd));
         Ok(())
@@ -1068,10 +1068,10 @@ mod tests {
     fn listing_reads_what_arrived_without_waiting() {
         let (read, write) = pipe().unwrap();
         let mut listing = Listing::new(read);
-        assert!(!listing.drain(), "对端一个字都还没写，不该算读完");
+        assert!(!listing.drain(), "遠端一個字都還沒寫，不該算讀完");
         let mut write = std::fs::File::from(write);
         write.write_all(b"file:///tmp/a.txt\r\n").unwrap();
-        assert!(!listing.drain(), "写端还开着，还不算完");
+        assert!(!listing.drain(), "寫端還開著，還不算完");
         assert_eq!(listing.paths(), vec![PathBuf::from("/tmp/a.txt")]);
         write
             .write_all(b"# a comment is not a path\nfile:///tmp/b c.txt\n")
@@ -1089,7 +1089,7 @@ mod tests {
             }
             std::thread::sleep(Duration::from_millis(10));
         }
-        assert!(done, "写端关了才算读完");
+        assert!(done, "寫端關了才算讀完");
         assert_eq!(
             listing.paths(),
             vec![PathBuf::from("/tmp/a.txt"), PathBuf::from("/tmp/b c.txt")]
@@ -1107,7 +1107,7 @@ mod tests {
     fn wayland_session() -> bool {
         trace();
         if std::env::var("XDG_SESSION_TYPE").as_deref() != Ok("wayland") {
-            eprintln!("跳过：不是在 Wayland 会话里");
+            eprintln!("跳過：不是在 Wayland 工作階段裡");
             return false;
         }
         true
@@ -1120,7 +1120,7 @@ mod tests {
     struct Host {
         linked: Option<Arc<Linked>>,
         /// 窗口得活着，不然它连同 surface 一起没了。
-        #[allow(dead_code, reason = "持有着让窗口别被销毁")]
+        #[allow(dead_code, reason = "持有著讓視窗別被銷燬")]
         window: Option<Arc<Window>>,
         owner: u64,
         deadline: Instant,
@@ -1147,7 +1147,7 @@ mod tests {
             {
                 Ok(window) => Arc::new(window),
                 Err(error) => {
-                    eprintln!("建窗口失败：{error}");
+                    eprintln!("建視窗失敗：{error}");
                     event_loop.exit();
                     return false;
                 }
@@ -1155,7 +1155,7 @@ mod tests {
             let linked = match Linked::attach(&window) {
                 Ok(linked) => linked,
                 Err(error) => {
-                    eprintln!("挂拖放通道失败：{error:#}");
+                    eprintln!("掛拖放通道失敗：{error:#}");
                     event_loop.exit();
                     return false;
                 }
@@ -1166,11 +1166,11 @@ mod tests {
             });
             match prepared {
                 Ok(owner) => {
-                    eprintln!("窗口 {:?} 就绪，owner={owner}", self.title);
+                    eprintln!("視窗 {:?} 準備完成，owner={owner}", self.title);
                     self.owner = owner;
                 }
                 Err(error) => {
-                    eprintln!("准备窗口失败：{error:#}");
+                    eprintln!("準備視窗失敗：{error:#}");
                     event_loop.exit();
                     return false;
                 }
@@ -1194,7 +1194,7 @@ mod tests {
                 ctx(&linked);
             }
             if Instant::now() > self.deadline {
-                eprintln!("等超时了");
+                eprintln!("等逾時了");
                 event_loop.exit();
                 return false;
             }
@@ -1209,8 +1209,8 @@ mod tests {
         let event_loop = EventLoop::builder()
             .with_any_thread(true)
             .build()
-            .expect("创建事件循环失败");
-        event_loop.run_app(app).expect("事件循环失败");
+            .expect("建立事件迴圈失敗");
+        event_loop.run_app(app).expect("事件迴圈失敗");
     }
 
     /// 落点那一半：另一个客户端把文件拖到这个窗口上，位置和清单都要报出来。
@@ -1220,7 +1220,7 @@ mod tests {
     /// cargo test --lib -- --ignored --nocapture receives_a_local_drag
     /// ```
     #[test]
-    #[ignore = "需要真实 Wayland 会话，还要另一个客户端把文件拖过来"]
+    #[ignore = "需要真實 Wayland 工作階段，還要另一個用戶端把檔案拖過來"]
     fn receives_a_local_drag() {
         if !wayland_session() {
             return;
@@ -1233,7 +1233,7 @@ mod tests {
         impl ApplicationHandler for Waiter {
             fn resumed(&mut self, event_loop: &ActiveEventLoop) {
                 if self.host.ready(event_loop) {
-                    eprintln!("等另一个客户端把文件拖到窗口上");
+                    eprintln!("等另一個用戶端把檔案拖到視窗上");
                 }
             }
 
@@ -1251,7 +1251,7 @@ mod tests {
                             (self.host.linked.clone(), self.host.window.clone())
                             && let Err(error) = linked.present_empty(&window)
                         {
-                            eprintln!("重新贴缓冲失败：{error:#}");
+                            eprintln!("重新貼緩衝失敗：{error:#}");
                         }
                     }
                     _ => {}
@@ -1264,7 +1264,7 @@ mod tests {
                 self.host.poll(event_loop, &mut |linked| {
                     if let Some(hover) = linked.hovering(owner) {
                         eprintln!(
-                            "拖动：位置 {:?} 清单 {:?} 落下 {}",
+                            "拖曳：位置 {:?} 清單 {:?} 落下 {}",
                             hover.position, hover.paths, hover.dropped
                         );
                         if hover.dropped {
@@ -1285,9 +1285,9 @@ mod tests {
             got: None,
         };
         app(&mut waiter);
-        let got = waiter.got.expect("没有等到拖动");
-        assert!(got.dropped, "只看到悬停，没有落下");
-        assert!(!got.paths.is_empty(), "落下时清单是空的");
+        let got = waiter.got.expect("沒有等到拖曳");
+        assert!(got.dropped, "只看到懸停，沒有落下");
+        assert!(!got.paths.is_empty(), "落下時清單是空的");
     }
 
     /// 源那一半：拿一次真实按下的 serial 发起 Wayland 拖动，把清单交出去。
@@ -1298,7 +1298,7 @@ mod tests {
     /// cargo test --lib -- --ignored --nocapture starts_a_local_drag
     /// ```
     #[test]
-    #[ignore = "需要真实 Wayland 会话，还要人在窗口上按住左键拖一次"]
+    #[ignore = "需要真實 Wayland 工作階段，還要人在視窗上按住左鍵拖一次"]
     fn starts_a_local_drag() {
         if !wayland_session() {
             return;
@@ -1315,7 +1315,7 @@ mod tests {
         impl ApplicationHandler for Dragger {
             fn resumed(&mut self, event_loop: &ActiveEventLoop) {
                 if self.host.ready(event_loop) {
-                    eprintln!("请在这个窗口上按住左键，拖到别处松开");
+                    eprintln!("請在這個視窗上按住左鍵，拖到別處鬆開");
                 }
             }
 
@@ -1332,7 +1332,7 @@ mod tests {
                             (self.host.linked.clone(), self.host.window.clone())
                             && let Err(error) = linked.present_empty(&window)
                         {
-                            eprintln!("重新贴缓冲失败：{error:#}");
+                            eprintln!("重新貼緩衝失敗：{error:#}");
                         }
                     }
                     _ => {}
@@ -1352,7 +1352,7 @@ mod tests {
                         .as_ref()
                         .map(|press| press.0);
                     if let Some(serial) = serial {
-                        eprintln!("拿到按下的 serial={serial}，发起拖动");
+                        eprintln!("拿到按下的 serial={serial}，發起拖曳");
                         self.requested = true;
                         let (send, receive) = mpsc::channel();
                         let _ = send.send(Ok(Files {
@@ -1364,7 +1364,7 @@ mod tests {
                             receive,
                             Arc::new(|| true),
                             Arc::new(move |event| {
-                                eprintln!("拖动事件：{event:?}");
+                                eprintln!("拖曳事件：{event:?}");
                                 if let Event::Finished {
                                     accepted, error, ..
                                 } = event
@@ -1373,7 +1373,7 @@ mod tests {
                                 }
                             }),
                         );
-                        eprintln!("拖动已登记（id={id}）");
+                        eprintln!("拖曳已登記（id={id}）");
                     }
                 }
                 if lock(&self.result).is_some() {
@@ -1389,7 +1389,7 @@ mod tests {
             result: Arc::new(Mutex::new(None)),
         };
         app(&mut dragger);
-        let result = lock(&dragger.result).clone().expect("拖动没有收尾");
+        let result = lock(&dragger.result).clone().expect("拖曳沒有收尾");
         eprintln!("收尾：{result:?}");
     }
 }

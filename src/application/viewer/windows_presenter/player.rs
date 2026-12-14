@@ -591,7 +591,7 @@ impl ThreadedWindowsApp {
                     crate::ui::chrome::title_bar_height(),
                     |ui| {
                         chrome_action.close |=
-                            crate::ui::chrome::window_title_bar(ui, window, "设备连接", None, true);
+                            crate::ui::chrome::window_title_bar(ui, window, "裝置連線", None, true);
                     },
                 );
                 title_bar_panel(
@@ -621,7 +621,7 @@ impl ThreadedWindowsApp {
                                 ui.label(match &tab.state {
                                     crate::application::viewer::connection_tabs::ConnectionTabState::Connecting { detail }
                                     | crate::application::viewer::connection_tabs::ConnectionTabState::Failed { detail } => detail.as_str(),
-                                    crate::application::viewer::connection_tabs::ConnectionTabState::Ready => "正在准备画面",
+                                    crate::application::viewer::connection_tabs::ConnectionTabState::Ready => "正在準備畫面",
                                 });
                             });
                         }
@@ -873,7 +873,7 @@ impl ThreadedWindowsApp {
                 && !self.stream_control.annotation_snapshot().enabled
                 && let Some(upgrade) = self.stream_control.remote_upgrade()
             {
-                upgrade.prompt(window.id(), "批注");
+                upgrade.prompt(window.id(), "標註");
             } else {
                 self.annotation.toggle();
             }

@@ -8,8 +8,8 @@ use serde::{Deserialize, Serialize};
 use std::path::Path;
 use tokio_util::sync::CancellationToken;
 
-const CONFIGURE: &str = "Linux 上配置网卡唤醒需要 root 权限，程序内不提供；\
-     请执行 sudo ethtool -s <网卡> wol g，并在 BIOS 中开启网络唤醒后重新检查";
+const CONFIGURE: &str = "Linux 上設定網路卡喚醒需要 root 權限，程式內不提供。\
+     請執行 sudo ethtool -s <網路卡> wol g，並在 BIOS 中開啟網路喚醒後重新檢查";
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) struct AdapterKey {
@@ -18,10 +18,10 @@ pub(crate) struct AdapterKey {
 }
 impl AdapterKey {
     pub fn validate(&self) -> Result<()> {
-        uuid::Uuid::parse_str(&self.guid).context("网卡标识无效")?;
+        uuid::Uuid::parse_str(&self.guid).context("網路卡識別碼無效")?;
         ensure!(
             self.mac.len() == 12 && self.mac.bytes().all(|b| b.is_ascii_hexdigit()),
-            "网卡MAC无效"
+            "網路卡MAC無效"
         );
         Ok(())
     }
@@ -35,13 +35,13 @@ pub(crate) struct Property {
 impl Property {
     pub fn title(&self) -> &str {
         match self.key.as_str() {
-            "WakeOnMagicPacket" => "魔术包唤醒（系统）",
-            "*WakeOnMagicPacket" => "魔术包唤醒（驱动）",
-            "AllowComputerToTurnOffDevice" => "网卡电源管理",
-            "S5WakeOnLan" => "关机后唤醒",
-            "EnablePME" => "电源管理事件（PME）",
-            "DeviceWake" => "允许网卡唤醒电脑",
-            "MagicPacketOnly" => "仅允许魔术包唤醒",
+            "WakeOnMagicPacket" => "喚醒封包喚醒（系統）",
+            "*WakeOnMagicPacket" => "喚醒封包喚醒（驅動程式）",
+            "AllowComputerToTurnOffDevice" => "網路卡電源管理",
+            "S5WakeOnLan" => "關機後喚醒",
+            "EnablePME" => "電源管理事件（PME）",
+            "DeviceWake" => "允許網路卡喚醒電腦",
+            "MagicPacketOnly" => "僅允許喚醒封包喚醒",
             _ => &self.key,
         }
     }
@@ -134,7 +134,7 @@ fn adapter(name: &str) -> Option<Adapter> {
     let magic = match wake_modes(name) {
         Some(modes) => Some(modes.contains('g')),
         None => {
-            errors.push("未能读取魔术包唤醒状态；安装 ethtool 后可重新检查".to_owned());
+            errors.push("未能讀取喚醒封包喚醒狀態。安裝 ethtool 後可重新檢查".to_owned());
             None
         }
     };
@@ -166,7 +166,7 @@ pub(crate) fn inspect(
     }
     ensure!(!cancel.is_cancelled(), "操作已取消");
     let mut names: Vec<String> = std::fs::read_dir("/sys/class/net")
-        .context("无法读取网卡列表")?
+        .context("無法讀取網路卡清單")?
         .flatten()
         .map(|entry| entry.file_name().to_string_lossy().into_owned())
         .collect();
@@ -176,7 +176,7 @@ pub(crate) fn inspect(
         .filter_map(|name| adapter(name))
         .filter(|adapter| target.is_none_or(|key| adapter.key == *key))
         .collect();
-    ensure!(target.is_none() || !adapters.is_empty(), "目标网卡已移除");
+    ensure!(target.is_none() || !adapters.is_empty(), "目標網路卡已移除");
     Ok(adapters)
 }
 

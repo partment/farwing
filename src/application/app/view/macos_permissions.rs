@@ -43,7 +43,7 @@ impl ViewState {
         {
             self.result = Some(
                 test.join()
-                    .unwrap_or_else(|_| Err("畫面測試中斷，請重試。".into())),
+                    .unwrap_or_else(|_| Err("畫面測試中斷，請再試一次。".into())),
             );
             self.refresh();
         }
@@ -127,7 +127,7 @@ fn row(ui: &mut egui::Ui, permission: Permission, status: Status) -> Option<Acti
         Permission::Microphone => "選用。從這台 Mac 傳送語音到遠端電腦時才需要。",
         Permission::LocalNetwork => "選用。要和同一網路的裝置直接連線，請確認已允許 OpenUUYC。",
         Permission::Clipboard if status == Status::NotRequested => {
-            "選用。連線後開啟「剪贴板同步」，複製文字時依系統提示授權。"
+            "選用。連線後開啟「剪貼簿同步」，複製文字時依系統提示授權。"
         }
         Permission::Clipboard => "選用。同步文字、圖片或檔案時，讓 OpenUUYC 讀取剪貼簿。",
     };
@@ -236,10 +236,10 @@ fn panel(
         );
         if let Some(result) = result {
             match result {
-                Ok(text) => ui.colored_label(GREEN, format!("上次測試通過。{text}。")),
+                Ok(text) => ui.colored_label(GREEN, format!("上次測試成功。{text}。")),
                 Err(error) => ui.colored_label(
                     AMBER,
-                    format!("測試未通過。{error}。請確認系統授權後重試。"),
+                    format!("測試失敗。{error}。請確認系統授權後再試一次。"),
                 ),
             };
         }
