@@ -371,15 +371,24 @@ typedef void (*FWTrayCallback)(bool);
 @property(nonatomic) FWTrayCallback callback;
 @end
 @implementation FWTray
+// Dock clicks and reopening the bundle from Finder must go through the
+// same winit request as the menu bar, even when a notice is still visible.
+- (void)showMain {
+    if (@available(macOS 14.0, *))
+        [NSApp activate];
+    else
+        [NSApp activateIgnoringOtherApps:YES];
+    self.callback(false);
+}
+- (void)reopen:(NSAppleEventDescriptor *)event withReplyEvent:(NSAppleEventDescriptor *)reply {
+    [self showMain];
+}
 - (void)select:(NSMenuItem *)sender {
     if (sender.tag == 0 || sender.tag == 3) {
-        if (!sender.tag) {
-            if (@available(macOS 14.0, *))
-                [NSApp activate];
-            else
-                [NSApp activateIgnoringOtherApps:YES];
-        }
-        self.callback(sender.tag == 3);
+        if (sender.tag == 0)
+            [self showMain];
+        else
+            self.callback(true);
         return;
     }
     if (sender.tag == FWScreenRecording || sender.tag == FWAccessibility)
@@ -402,6 +411,11 @@ void *fw_tray(FWTrayCallback callback) {
     }
     tray.item.button.title = @"UU";
     tray.item.menu = menu;
+    // Leave winit's NSApplicationDelegate and launch/termination events intact.
+    [NSAppleEventManager.sharedAppleEventManager setEventHandler:tray
+                                                     andSelector:@selector(reopen:withReplyEvent:)
+                                                   forEventClass:kCoreEventClass
+                                                      andEventID:kAEReopenApplication];
     return (__bridge_retained void *)tray;
 }
 void fw_tray_active(void *p, bool active) {
@@ -412,6 +426,8 @@ void fw_tray_active(void *p, bool active) {
 }
 void fw_tray_close(void *p) {
     FWTray *tray = CFBridgingRelease(p);
+    [NSAppleEventManager.sharedAppleEventManager removeEventHandlerForEventClass:kCoreEventClass
+                                                                      andEventID:kAEReopenApplication];
     [NSStatusBar.systemStatusBar removeStatusItem:tray.item];
 }
 
