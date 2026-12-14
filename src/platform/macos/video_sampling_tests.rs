@@ -116,6 +116,30 @@ impl Metal {
 }
 
 #[test]
+fn mac_fullscreen_video_covers_all_four_edges() {
+    let gpu = Metal::new();
+    let mut video = VideoLayer::new(&gpu.device, FORMAT);
+    // 模擬 1440p NV12 遠端桌面在 4K 螢幕上全螢幕播放。
+    let mut nv12 = vec![24; 2560 * 1440];
+    nv12.resize(2560 * 2160, 128);
+    video
+        .upload_biplanar(&gpu.device, &gpu.queue, 2560, 1440, &nv12, false)
+        .unwrap();
+    let pixels = gpu.pixels(&video, 3840, 2160, 0);
+    let center = pixels[1080 * 3840 + 1920];
+    assert_eq!(center[3], 255);
+    assert!(center[..3].iter().all(|c| c.abs_diff(24) <= 1));
+    for row in pixels.chunks_exact(3840) {
+        assert_eq!(row[0], center);
+        assert_eq!(row[3839], center);
+    }
+    for row in [0, 2159] {
+        let edge = &pixels[row * 3840..(row + 1) * 3840];
+        assert!(edge.iter().all(|p| *p == center));
+    }
+}
+
+#[test]
 fn mac_video_sampling_preserves_pixels_and_text_edges() {
     let gpu = Metal::new();
     let mut video = VideoLayer::new(&gpu.device, FORMAT);

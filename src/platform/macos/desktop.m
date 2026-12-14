@@ -379,7 +379,8 @@ static NSUInteger FWFocusOrder;
 @property(nonatomic) NSUInteger transitionID;
 @property(nonatomic) NSRect windowedFrame;
 @property(nonatomic) NSWindowStyleMask windowedStyle;
-@property(nonatomic) BOOL windowedMovable;
+@property(nonatomic) BOOL windowedMovable, windowedShadow;
+@property(nonatomic, strong) NSColor *windowedBackground;
 @property(nonatomic) NSApplicationPresentationOptions savedOptions;
 @end
 
@@ -422,6 +423,8 @@ static NSUInteger FWFocusOrder;
         [self restorePresentation:nil];
         window.styleMask = self.windowedStyle;
         window.movable = self.windowedMovable;
+        window.hasShadow = self.windowedShadow;
+        window.backgroundColor = self.windowedBackground;
         // Restoring Titled recreates the three standard buttons.
         window.titlebarAppearsTransparent = YES;
         window.titleVisibility = NSWindowTitleHidden;
@@ -452,10 +455,15 @@ static NSUInteger FWFocusOrder;
         self.windowedFrame = window.frame;
         self.windowedStyle = window.styleMask;
         self.windowedMovable = window.movable;
+        self.windowedShadow = window.hasShadow;
+        self.windowedBackground = window.backgroundColor;
         [self present:nil];
         window.styleMask = NSWindowStyleMaskBorderless | NSWindowStyleMaskMiniaturizable |
                            NSWindowStyleMaskClosable;
         window.movable = NO;
+        // Keep the compositor's window edge and light backing out of the video.
+        window.hasShadow = NO;
+        window.backgroundColor = NSColor.blackColor;
         [window makeFirstResponder:window.contentView];
     }
 

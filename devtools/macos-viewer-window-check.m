@@ -77,10 +77,20 @@ static void waitFor(BOOL (^condition)(void)) {
     assert(condition());
 }
 
+static void checkFullscreenEdges(NSWindow *window) {
+    assert(!window.hasShadow && window.opaque);
+    assert([window.backgroundColor isEqual:NSColor.blackColor]);
+    NSRect content = [window.contentView convertRect:window.contentView.bounds toView:nil];
+    NSRect pixels = [window convertRectToBacking:content];
+    NSRect expected = [window convertRectToBacking:(NSRect){NSZeroPoint, window.screen.frame.size}];
+    assert(NSEqualRects(pixels, expected));
+}
 static void checkTransitions(ProbeWindow *window) {
     void *view = (__bridge void *)window.contentView;
     FWViewer *viewer = objc_getAssociatedObject(window, &FWViewerKey);
     NSRect original = window.frame, screen = window.screen.frame;
+    BOOL shadow = window.hasShadow;
+    NSColor *background = window.backgroundColor;
     BOOL reduced = NSWorkspace.sharedWorkspace.accessibilityDisplayShouldReduceMotion;
     fw_toggle_viewer_fullscreen(view);
     assert(fw_viewer_fullscreen(view));
@@ -90,6 +100,7 @@ static void checkTransitions(ProbeWindow *window) {
     }
     waitFor(^BOOL{ return !viewer.transitioning; });
     assert(NSEqualRects(window.frame, screen));
+    checkFullscreenEdges(window);
     fw_toggle_viewer_fullscreen(view);
     if (!reduced) {
         waitFor(^BOOL{ return !NSEqualRects(window.frame, screen); });
@@ -99,18 +110,22 @@ static void checkTransitions(ProbeWindow *window) {
         fw_toggle_viewer_fullscreen(view);
         waitFor(^BOOL{ return !viewer.transitioning; });
         assert(fw_viewer_fullscreen(view) && NSEqualRects(window.frame, screen));
+        checkFullscreenEdges(window);
         fw_toggle_viewer_fullscreen(view);
     }
     waitFor(^BOOL{ return !viewer.transitioning; });
     assert(!fw_viewer_fullscreen(view) && NSEqualRects(window.frame, original));
+    assert(window.hasShadow == shadow && [window.backgroundColor isEqual:background]);
 
     fw_toggle_viewer_fullscreen(view);
     [window miniaturize:nil];
     assert(!viewer.transitioning && NSEqualRects(window.frame, screen));
+    checkFullscreenEdges(window);
     [window deminiaturize:nil];
     fw_toggle_viewer_fullscreen(view);
     fw_set_viewer_fullscreen(view, false);
     assert(!viewer.transitioning && NSEqualRects(window.frame, original));
+    assert(window.hasShadow == shadow && [window.backgroundColor isEqual:background]);
     assert((__bridge void *)window.contentView == view);
 }
 // Exercise the notification lifecycle without changing the desktop's menu or Dock.
@@ -170,6 +185,7 @@ int main(void) {
         [a setFrame:original display:NO];
         notify(a, NSWindowDidChangeScreenNotification);
         assert(NSEqualRects(a.frame, a.screen.frame));
+        checkFullscreenEdges(a);
         NSApplicationPresentationOptions expected =
             NSApplicationPresentationHideDock | NSApplicationPresentationHideMenuBar;
         assert(app.probeOptions == expected);
