@@ -10,13 +10,61 @@ case "${1-}" in
     --debug) profile=debug; set -- ;;
     "") profile=release; set -- --release ;;
     --check-signing) profile=check; set -- ;;
-    *) echo "用法：./build-mac.sh [--debug | --check-signing]" >&2; exit 2 ;;
+    --install) profile=install; set -- ;;
+    *) echo "用法：./build-mac.sh [--debug | --check-signing | --install]" >&2; exit 2 ;;
 esac
 
 mkdir -p target/macos
+dest=target/macos/OpenUUYC.app
+
+# Replacing an executable while its process is still alive can leave replayd
+# unable to identify that client on the next ScreenCaptureKit request.
+require_stopped() {
+    [ -e "$1" ] || return 0
+    binary_path="$1/Contents/MacOS/OpenUUYC"
+    test -f "$binary_path"
+    if output=$(lsof -nP -a -d txt -t "$binary_path" 2>&1); then
+        echo "$1 仍在執行，已取消更新。請等遠端連線結束，從選單列完整結束程式後再試。" >&2
+        exit 1
+    else
+        # lsof returns 1 without output when no process has the file open.
+        if [ "$?" -ne 1 ] || [ -n "$output" ]; then
+            echo "無法確認 $1 是否已結束，已取消更新。" >&2
+            exit 1
+        fi
+    fi
+}
+
+if [ "$profile" = install ]; then
+    installed="$HOME/Applications/OpenUUYC.app"
+    require_stopped "$installed"
+    codesign --verify --deep --strict "$dest"
+    if [ -e "$installed" ]; then
+        requirement=$(codesign -d -r- "$installed" 2>&1 | sed -n 's/^designated => //p')
+        test -n "$requirement"
+        codesign --verify --deep --strict -R="$requirement" "$dest"
+    fi
+    mkdir -p "$HOME/Applications"
+    stage=$(mktemp -d "$HOME/Applications/.openuuyc.XXXXXXXX")
+    trap 'rm -rf "$stage"' EXIT
+    ditto "$dest" "$stage/OpenUUYC.app"
+    codesign --verify --deep --strict "$stage/OpenUUYC.app"
+    require_stopped "$installed"
+    if [ -e "$installed" ]; then
+        xcrun swift -e 'import Darwin
+            let args = CommandLine.arguments
+            if renamex_np(args[1], args[2], UInt32(RENAME_SWAP)) != 0 {
+                perror("OpenUUYC"); exit(1)
+            }' "$stage/OpenUUYC.app" "$installed"
+    else
+        mv "$stage/OpenUUYC.app" "$installed"
+    fi
+    echo "已安裝 $installed"
+    exit 0
+fi
+
 stage=$(mktemp -d target/macos/.stage.XXXXXXXX)
 trap 'rm -rf "$stage"' EXIT
-dest=target/macos/OpenUUYC.app
 
 # Ad hoc identities are tied to one binary's hash. Prefer the same public
 # certificate as the previous build, including after cargo clean.
@@ -83,7 +131,7 @@ codesign --force --sign "$identity" --timestamp=none "$app"
 codesign --verify --strict --verbose=2 "$app"
 
 if [ -e "$dest" ]; then
-    test -f "$dest/Contents/MacOS/OpenUUYC"
+    require_stopped "$dest"
     mv "$dest" "$stage/previous.app"
 fi
 if ! mv "$app" "$dest"; then
