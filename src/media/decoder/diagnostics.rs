@@ -25,6 +25,15 @@ use std::sync::{
 };
 use std::time::{Duration, Instant};
 
+#[cfg(target_os = "macos")]
+pub(crate) fn sample_444(codec: VideoCodec, size: (u32, u32)) -> Option<&'static [u8]> {
+    Format {
+        codec,
+        chroma: 3,
+        depth: 8,
+    }
+    .sample(size)
+}
 #[derive(Clone, Copy)]
 pub(crate) struct Format {
     codec: VideoCodec,

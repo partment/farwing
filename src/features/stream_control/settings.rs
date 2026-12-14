@@ -162,6 +162,10 @@ impl StreamControlHandle {
             if let Some(selected) = selected {
                 apply_codec_limits(&mut state, selected);
             }
+            #[cfg(target_os = "macos")]
+            if quality_changed {
+                state.baseline.auto_frame_quality = mac_auto_quality(state, None);
+            }
             constrain_auto_quality(&mut state);
             tracing::debug!(
                 screen_id = EXISTING_SESSION_TRACKS,
@@ -341,6 +345,10 @@ pub(super) fn prepare_initial_capture_sync(
             ));
         }
         apply_codec_limits(state, selected);
+        #[cfg(target_os = "macos")]
+        {
+            state.baseline.auto_frame_quality = mac_auto_quality(state, None);
+        }
     }
     // Submit from screen state and negotiated capabilities, independently
     // of first-frame delivery. The evidence is in the controller-route doc.
@@ -507,6 +515,108 @@ pub(super) fn apply_codec_limits(state: &mut StreamControlState, selected: Frame
     state.baseline.codec_type = selected.video_codec;
     state.baseline.max_scale_width = selected.max_width as u32;
     state.baseline.max_scale_height = selected.max_height as u32;
+}
+
+/// 只設定自動畫質的起始值。後續以主機回報的網路品質為準。
+#[cfg(target_os = "macos")]
+pub(super) fn mac_auto_quality(
+    state: &StreamControlState,
+    target: Option<super::RemoteDisplayMode>,
+) -> i32 {
+    let current = state.baseline.auto_frame_quality;
+    let fits = |w: u32, h: u32| w.max(h) >= 3840 && w.min(h) >= 2160;
+    if state.settings.quality != StreamQuality::Auto
+        || !fits(state.local_display.width, state.local_display.height)
+        || !fits(
+            state.baseline.max_scale_width,
+            state.baseline.max_scale_height,
+        )
+    {
+        return current;
+    }
+    let size = target.map(|mode| mode.pixel_size()).or_else(|| {
+        let remote = state.remote_display?;
+        Some(
+            state
+                .screens
+                .iter()
+                .find(|s| s.id == remote.screen_id)
+                .map_or((remote.width, remote.height), |s| {
+                    s.display.current.pixel_size()
+                }),
+        )
+    });
+    let Some((w, h)) = size else {
+        return current;
+    };
+    if fits(w, h)
+        && (super::entitlements::local_media_settings(state)
+            || state.entitlements.as_ref().is_some_and(|rights| {
+                rights.borrow().as_ref().is_some_and(|table| {
+                    table.allows("screen_quality", Some(serde_json::json!("bluray")))
+                })
+            }))
+    {
+        VIDEO_QUALITY_BLURAY
+    } else {
+        current
+    }
+}
+
+#[cfg(all(test, target_os = "macos"))]
+#[test]
+fn mac_native_4k_needs_both_displays_codec_and_permission() -> Result<()> {
+    use crate::diagnostics::performance::PerformanceMonitor;
+    use crate::media::{ConnectionMediaOptions, LocalDisplayInfo};
+    let profile = ConnectionMediaOptions::default().resolve(LocalDisplayInfo {
+        width: 3840,
+        height: 2160,
+        refresh_hz: 60,
+    })?;
+    let (handle, ..) = StreamControlHandle::new(profile, PerformanceMonitor::new("test"));
+    let mut state = lock(&handle.shared);
+    let mut cap = crate::protocol::capability::DualCapability::default();
+    cap.peer_lan_media = true;
+    state.capability = Some(cap);
+    state.remote_display = Some(RemoteDisplayState {
+        screen_id: 1,
+        video_track_index: 0,
+        width: 2160,
+        height: 3840,
+        refresh_hz: 60,
+    });
+    state.baseline.max_scale_width = 3840;
+    state.baseline.max_scale_height = 2160;
+    assert_eq!(mac_auto_quality(&state, None), VIDEO_QUALITY_GENERAL);
+    state.udp_lan_route = true;
+    assert_eq!(mac_auto_quality(&state, None), VIDEO_QUALITY_BLURAY);
+    let request = capture_setting_request(state.baseline)?;
+    assert_eq!(
+        (
+            request.resolution_width,
+            request.resolution_height,
+            request.dpi_scale
+        ),
+        (-1, -1, 0)
+    );
+    state.settings.quality = StreamQuality::Custom;
+    assert_eq!(mac_auto_quality(&state, None), VIDEO_QUALITY_GENERAL);
+    state.settings.quality = StreamQuality::Auto;
+    state.baseline.max_scale_height = 1440;
+    assert_eq!(mac_auto_quality(&state, None), VIDEO_QUALITY_GENERAL);
+    state.baseline.max_scale_height = 2160;
+    state.remote_display.as_mut().unwrap().width = 1440;
+    assert_eq!(mac_auto_quality(&state, None), VIDEO_QUALITY_GENERAL);
+    let mode = super::RemoteDisplayMode {
+        width: 1920,
+        height: 1080,
+        pixel_width: 3840,
+        pixel_height: 2160,
+    };
+    assert_eq!(mac_auto_quality(&state, Some(mode)), VIDEO_QUALITY_BLURAY);
+    state.local_display.width = 2560;
+    assert_eq!(mac_auto_quality(&state, Some(mode)), VIDEO_QUALITY_GENERAL);
+    Ok(())
 }
 
 pub(super) fn constrain_auto_quality(state: &mut StreamControlState) {

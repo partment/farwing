@@ -20,6 +20,8 @@ pub(crate) use vaapi::{DmaBufFrame, DmaBufPlane};
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CpuFormat {
     Nv12,
+    #[cfg(target_os = "macos")]
+    Nv24,
     I444,
 }
 
@@ -158,6 +160,13 @@ impl VideoDecoder {
                                 pts: token,
                                 width: frame.width,
                                 height: frame.height,
+                                #[cfg(target_os = "macos")]
+                                format: if frame.full_chroma {
+                                    CpuFormat::Nv24
+                                } else {
+                                    CpuFormat::Nv12
+                                },
+                                #[cfg(target_os = "linux")]
                                 format: CpuFormat::Nv12,
                                 data: Bytes::from(frame.data),
                             }));

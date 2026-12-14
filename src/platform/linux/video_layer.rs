@@ -1,9 +1,5 @@
-//! The video layer drawn underneath the egui chrome on Linux.
-//!
-//! Decoded frames arrive either as NV12, which is converted to RGB by the
-//! fragment shader, or as RGBA when the decoder produced 4:4:4 and the CPU
-//! already converted it. Keeping NV12 on the GPU saves both the conversion and
-//! two thirds of the upload: a 2560x1600 frame is 6 MiB instead of 16 MiB.
+//! Linux 和 macOS 共用的視訊圖層。雙平面的 NV12、NV24 由 GPU 轉換為 RGB，
+//! 軟體解碼的 I444 則由解碼執行緒先轉成 RGBA。
 //!
 //! The quad is letterboxed into the content area and can be rotated by the
 //! multiples of 90 degrees the remote display reports.
@@ -38,6 +34,9 @@ struct Uniform {
     source: [f32; 4],
     /// Affine YUV to RGB rows, one per colour component.
     transform: [[f32; 4]; 3],
+    /// 以來源方向表示的繪製區域，單位為實體像素。
+    output_size: [f32; 2],
+    padding: [f32; 2],
 }
 
 /// A pipeline and the bind group layout its frames are bound with.
@@ -48,7 +47,7 @@ struct Program {
 
 enum Planes {
     Rgba(wgpu::Texture),
-    Nv12 {
+    BiPlanar {
         luma: wgpu::Texture,
         chroma: wgpu::Texture,
     },
@@ -73,14 +72,14 @@ struct Frame {
 const FULL_SOURCE: [f32; 4] = [0.0, 0.0, 1.0, 1.0];
 
 impl Frame {
-    const fn is_nv12(&self) -> bool {
-        matches!(self.planes, Planes::Nv12 { .. })
+    const fn is_biplanar(&self) -> bool {
+        matches!(self.planes, Planes::BiPlanar { .. })
     }
 }
 
 pub(crate) struct VideoLayer {
     rgba: Program,
-    nv12: Program,
+    biplanar: Program,
     sampler: wgpu::Sampler,
     uniform: wgpu::Buffer,
     frame: Option<Frame>,
@@ -88,12 +87,20 @@ pub(crate) struct VideoLayer {
 
 impl VideoLayer {
     pub(crate) fn new(device: &wgpu::Device, format: wgpu::TextureFormat) -> Self {
+        #[cfg(target_os = "macos")]
+        let sampling = include_str!("../macos/video_sampling.wgsl");
+        #[cfg(not(target_os = "macos"))]
+        let sampling = LINEAR;
+        Self::with_sampling(device, format, sampling)
+    }
+
+    fn with_sampling(device: &wgpu::Device, format: wgpu::TextureFormat, sampling: &str) -> Self {
         let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("openuuyc-video"),
-            source: wgpu::ShaderSource::Wgsl(std::borrow::Cow::Borrowed(SHADER)),
+            source: wgpu::ShaderSource::Wgsl(format!("{SHADER}\n{sampling}").into()),
         });
         let rgba = Program::new(device, &module, format, "fs_rgba", 1);
-        let nv12 = Program::new(device, &module, format, "fs_nv12", 2);
+        let biplanar = Program::new(device, &module, format, "fs_biplanar", 2);
         let uniform = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some("openuuyc-video"),
             contents: bytemuck::bytes_of(&Uniform {
@@ -102,6 +109,8 @@ impl VideoLayer {
                 rotation: [1.0, 0.0, 0.0, 1.0],
                 source: FULL_SOURCE,
                 transform: [[0.0; 4]; 3],
+                output_size: [1.0, 1.0],
+                padding: [0.0; 2],
             }),
             usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
         });
@@ -113,7 +122,7 @@ impl VideoLayer {
         });
         Self {
             rgba,
-            nv12,
+            biplanar,
             sampler,
             uniform,
             frame: None,
@@ -143,7 +152,7 @@ impl VideoLayer {
         );
         let reuse = matches!(
             &self.frame,
-            Some(frame) if !frame.is_nv12() && frame.width == width && frame.height == height
+            Some(frame) if !frame.is_biplanar() && frame.width == width && frame.height == height
         );
         if !reuse {
             let texture = plane(device, width, height, wgpu::TextureFormat::Rgba8Unorm);
@@ -188,18 +197,21 @@ impl VideoLayer {
         Ok(())
     }
 
-    /// `data` is packed NV12: a `width * height` luma plane followed by an
-    /// interleaved CbCr plane at half resolution.
-    pub(crate) fn upload_nv12(
+    /// 緊密排列的亮度平面，後接交錯 CbCr。
+    pub(crate) fn upload_biplanar(
         &mut self,
         device: &wgpu::Device,
         queue: &wgpu::Queue,
         width: u32,
         height: u32,
         data: &[u8],
+        full_chroma: bool,
     ) -> Result<()> {
-        let chroma_height = height.div_ceil(2);
-        let chroma_width = width.div_ceil(2);
+        let (chroma_width, chroma_height) = if full_chroma {
+            (width, height)
+        } else {
+            (width.div_ceil(2), height.div_ceil(2))
+        };
         let luma_bytes = width as usize * height as usize;
         anyhow::ensure!(
             width > 0
@@ -211,7 +223,8 @@ impl VideoLayer {
         let reuse = matches!(
             &self.frame,
             Some(frame)
-                if frame.is_nv12()
+                if matches!(&frame.planes, Planes::BiPlanar { chroma, .. }
+                    if chroma.width() == chroma_width && chroma.height() == chroma_height)
                     && !frame.imported
                     && frame.width == width
                     && frame.height == height
@@ -227,8 +240,8 @@ impl VideoLayer {
             let luma_view = luma.create_view(&wgpu::TextureViewDescriptor::default());
             let chroma_view = chroma.create_view(&wgpu::TextureViewDescriptor::default());
             let bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
-                label: Some("openuuyc-video-nv12"),
-                layout: &self.nv12.layout,
+                label: Some("openuuyc-video-biplanar"),
+                layout: &self.biplanar.layout,
                 entries: &[
                     wgpu::BindGroupEntry {
                         binding: 0,
@@ -249,7 +262,7 @@ impl VideoLayer {
                 ],
             });
             self.frame = Some(Frame {
-                planes: Planes::Nv12 { luma, chroma },
+                planes: Planes::BiPlanar { luma, chroma },
                 bind_group,
                 width,
                 height,
@@ -260,7 +273,7 @@ impl VideoLayer {
             });
         }
         let Some(Frame {
-            planes: Planes::Nv12 { luma, chroma },
+            planes: Planes::BiPlanar { luma, chroma },
             ..
         }) = self.frame.as_ref()
         else {
@@ -350,8 +363,8 @@ impl VideoLayer {
         let luma_view = luma.create_view(&wgpu::TextureViewDescriptor::default());
         let chroma_view = chroma.create_view(&wgpu::TextureViewDescriptor::default());
         let bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("openuuyc-video-nv12"),
-            layout: &self.nv12.layout,
+            label: Some("openuuyc-video-biplanar"),
+            layout: &self.biplanar.layout,
             entries: &[
                 wgpu::BindGroupEntry {
                     binding: 0,
@@ -372,7 +385,7 @@ impl VideoLayer {
             ],
         });
         self.frame = Some(Frame {
-            planes: Planes::Nv12 { luma, chroma },
+            planes: Planes::BiPlanar { luma, chroma },
             bind_group,
             width: frame.width,
             height: frame.height,
@@ -414,10 +427,16 @@ impl VideoLayer {
                 rotation,
                 source: frame.source,
                 transform,
+                output_size: if matches!(placement.rotation % 360, 90 | 270) {
+                    [placement.height, placement.width]
+                } else {
+                    [placement.width, placement.height]
+                },
+                padding: [0.0; 2],
             }),
         );
-        let program = if frame.is_nv12() {
-            &self.nv12
+        let program = if frame.is_biplanar() {
+            &self.biplanar
         } else {
             &self.rgba
         };
@@ -583,6 +602,12 @@ fn uv_rotation(degrees: u16) -> [f32; 4] {
     }
 }
 
+#[cfg(any(not(target_os = "macos"), test))]
+const LINEAR: &str = r#"
+fn sample_plane(plane: texture_2d<f32>, uv: vec2<f32>, luma: vec3<f32>) -> vec4<f32> {
+    return textureSample(plane, plane_sampler, uv);
+}
+"#;
 const SHADER: &str = r#"
 struct Uniform {
     offset: vec2<f32>,
@@ -592,6 +617,7 @@ struct Uniform {
     transform0: vec4<f32>,
     transform1: vec4<f32>,
     transform2: vec4<f32>,
+    output_size: vec2<f32>,
 };
 
 @group(0) @binding(0) var<uniform> settings: Uniform;
@@ -625,15 +651,15 @@ fn vs_main(@builtin(vertex_index) index: u32) -> VertexOutput {
 
 @fragment
 fn fs_rgba(in: VertexOutput) -> @location(0) vec4<f32> {
-    return textureSample(plane0, plane_sampler, in.uv);
+    return sample_plane(plane0, in.uv, vec3<f32>(0.2126, 0.7152, 0.0722));
 }
 
 @group(0) @binding(3) var plane1: texture_2d<f32>;
 
 @fragment
-fn fs_nv12(in: VertexOutput) -> @location(0) vec4<f32> {
-    let luma = textureSample(plane0, plane_sampler, in.uv).r;
-    let chroma = textureSample(plane1, plane_sampler, in.uv).rg;
+fn fs_biplanar(in: VertexOutput) -> @location(0) vec4<f32> {
+    let luma = sample_plane(plane0, in.uv, vec3<f32>(1.0, 0.0, 0.0)).r;
+    let chroma = sample_plane(plane1, in.uv, vec3<f32>(0.0)).rg;
     let yuv = vec4<f32>(luma, chroma.r, chroma.g, 1.0);
     let rgb = vec3<f32>(
         dot(settings.transform0, yuv),
@@ -644,6 +670,9 @@ fn fs_nv12(in: VertexOutput) -> @location(0) vec4<f32> {
 }
 "#;
 
+#[cfg(all(test, target_os = "macos"))]
+#[path = "../macos/video_sampling_tests.rs"]
+mod video_sampling_tests;
 #[cfg(test)]
 mod tests {
     use super::uv_rotation;

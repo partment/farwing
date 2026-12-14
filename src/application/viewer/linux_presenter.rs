@@ -3221,6 +3221,17 @@ impl Player {
 
     fn publish(&mut self, frame: &DecodedVideoFrame, transfer: Duration) {
         self.video_size = Some((frame.width, frame.height, frame.rotation));
+        #[cfg(target_os = "macos")]
+        {
+            self.stream_control_ui.full_chroma = matches!(
+                frame.surface,
+                RenderSurface::CpuRgba8(_)
+                    | RenderSurface::CpuBiPlanar {
+                        full_chroma: true,
+                        ..
+                    }
+            );
+        }
         self.session.performance.record_rendered_frame(
             crate::diagnostics::performance::RenderedFrameTiming {
                 is_new_picture: frame.is_new_picture,
@@ -3401,6 +3412,29 @@ impl Player {
         }
         self.video_rect = None;
         let scale = ui.ctx().pixels_per_point();
+        #[cfg(target_os = "macos")]
+        let placement = {
+            let source = self.display_size();
+            let placement = source.and_then(|size| {
+                mac_video_placement(
+                    content,
+                    scale,
+                    size,
+                    self.video_size.map_or(0, |size| size.2),
+                    self.stream_control_ui.native_pixels,
+                )
+            });
+            if let Some(p) = placement {
+                self.video_rect = Some(egui::Rect::from_min_max(
+                    egui::pos2(p.x / scale, p.y / scale),
+                    egui::pos2((p.x + p.width) / scale, (p.y + p.height) / scale),
+                ));
+            }
+            self.stream_control_ui.video_pixels =
+                source.zip(placement.map(|p| (p.width as u32, p.height as u32)));
+            placement
+        };
+        #[cfg(not(target_os = "macos"))]
         let placement = self.display_size().map(|(width, height)| {
             let available = content.size();
             let video_aspect = (width as f32).max(1.0) / (height as f32).max(1.0);
@@ -4789,6 +4823,33 @@ fn forward_relative(
     true
 }
 
+/// 先將內容區對齊實體像素。若兩側黑邊差一個像素，留在右側或下方。
+#[cfg(target_os = "macos")]
+fn mac_video_placement(
+    content: egui::Rect,
+    scale: f32,
+    (width, height): (u32, u32),
+    rotation: u16,
+    native: bool,
+) -> Option<VideoPlacement> {
+    let min = (content.min.to_vec2() * scale).round();
+    let available = (content.max.to_vec2() * scale).round() - min;
+    if width == 0 || height == 0 || available.x < 1.0 || available.y < 1.0 {
+        return None;
+    }
+    let source = egui::vec2(width as f32, height as f32);
+    let fit = (available.x / source.x).min(available.y / source.y);
+    let factor = if native { fit.min(1.0) } else { fit };
+    let size = (source * factor).round().max(egui::Vec2::splat(1.0));
+    let origin = min + ((available - size) * 0.5).floor();
+    Some(VideoPlacement {
+        x: origin.x,
+        y: origin.y,
+        width: size.x,
+        height: size.y,
+        rotation,
+    })
+}
 fn video_point(
     rect: egui::Rect,
     scale: f32,
@@ -5232,8 +5293,18 @@ fn upload_player_frame(
                 let dmabuf = dmabuf.take().context("零複製影格已經被取走")?;
                 presenter.upload_video_dmabuf(dmabuf, color.transform(8))?;
             }
-            RenderSurface::CpuNv12 { data, color } => {
-                presenter.upload_video_nv12(frame.width, frame.height, data, color.transform(8))?;
+            RenderSurface::CpuBiPlanar {
+                data,
+                color,
+                full_chroma,
+            } => {
+                presenter.upload_video_biplanar(
+                    frame.width,
+                    frame.height,
+                    data,
+                    *full_chroma,
+                    color.transform(8),
+                )?;
             }
             RenderSurface::CpuRgba8(pixels) => {
                 presenter.upload_video(frame.width, frame.height, bytemuck::cast_slice(pixels))?;
@@ -5295,6 +5366,38 @@ mod screen_tests {
     use super::*;
     use crate::features::stream_control::{RemoteDisplayInfo, RemoteDisplayMode};
 
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn mac_video_placement_fits_retina_and_centers_native_pixels() {
+        let mut rect = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1920.0, 1080.0));
+        let fit = mac_video_placement(rect, 2.0, (2560, 1440), 0, false).unwrap();
+        assert_eq!(
+            (fit.x, fit.y, fit.width, fit.height),
+            (0.0, 0.0, 3840.0, 2160.0)
+        );
+        assert_eq!(
+            mac_video_placement(rect, 2.0, (3840, 2160), 0, true),
+            Some(fit)
+        );
+        let native = mac_video_placement(rect, 2.0, (2560, 1440), 0, true).unwrap();
+        assert_eq!(
+            (native.x, native.y, native.width, native.height),
+            (640.0, 360.0, 2560.0, 1440.0)
+        );
+        rect.min.y = 44.0;
+        rect.max.x -= 0.5;
+        let rotated = mac_video_placement(rect, 2.0, (1080, 1920), 90, true).unwrap();
+        assert_eq!(
+            (rotated.x, rotated.y, rotated.rotation),
+            (1379.0, 164.0, 90)
+        );
+        let small = mac_video_placement(rect, 1.25, (3840, 2160), 0, true).unwrap();
+        assert_eq!(
+            (small.x, small.y, small.width, small.height),
+            (48.0, 55.0, 2302.0, 1295.0)
+        );
+        assert!(mac_video_placement(rect, 0.0, (3840, 2160), 0, false).is_none());
+    }
     #[cfg(target_os = "macos")]
     #[test]
     fn viewer_device_name_takes_only_its_actual_width() {

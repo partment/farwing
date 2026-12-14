@@ -245,17 +245,18 @@ impl UiPresenter {
             .upload_rgba(&self.device, &self.queue, width, height, pixels)
     }
 
-    /// Replace it with packed NV12, converted to RGB by the fragment shader.
-    pub(crate) fn upload_video_nv12(
+    /// 雙平面影格保留原始色度解析度，由 GPU 轉換為 RGB。
+    pub(crate) fn upload_video_biplanar(
         &mut self,
         width: u32,
         height: u32,
         data: &[u8],
+        full_chroma: bool,
         transform: [[f32; 4]; 3],
     ) -> Result<()> {
         self.transform = Some(transform);
         self.video
-            .upload_nv12(&self.device, &self.queue, width, height, data)
+            .upload_biplanar(&self.device, &self.queue, width, height, data, full_chroma)
     }
 
     /// Replace it with a decoded frame's dma-buf, imported as NV12 textures.

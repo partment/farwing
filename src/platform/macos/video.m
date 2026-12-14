@@ -11,6 +11,7 @@ bool fw_vt_decode_supported(bool hevc) { return VTIsHardwareDecodeSupported(code
 typedef struct {
     CMVideoFormatDescriptionRef format;
     VTDecompressionSessionRef session;
+    bool fullChroma;
 } FWDecoder;
 
 void fw_decoder_free(FWDecoder *d) {
@@ -22,7 +23,8 @@ void fw_decoder_free(FWDecoder *d) {
         CFRelease(d->format);
     free(d);
 }
-FWDecoder *fw_decoder_new(bool hevc, const uint8_t *const *sets, const size_t *lengths) {
+FWDecoder *fw_decoder_new(bool hevc, bool fullChroma, const uint8_t *const *sets,
+                          const size_t *lengths) {
     @autoreleasepool {
         FWDecoder *d = calloc(1, sizeof(*d));
         if (!d)
@@ -45,7 +47,9 @@ FWDecoder *fw_decoder_new(bool hevc, const uint8_t *const *sets, const size_t *l
             (__bridge NSString *)
             kVTVideoDecoderSpecification_RequireHardwareAcceleratedVideoDecoder : @YES
         };
-        NSDictionary *attr = @{
+        // 4:4:4 必須由解碼器原生輸出，避免要求轉換格式時在中間降採樣。
+        d->fullChroma = fullChroma;
+        NSDictionary *attr = fullChroma ? nil : @{
             (__bridge NSString *)
             kCVPixelBufferPixelFormatTypeKey : @(kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange)
         };
@@ -58,26 +62,33 @@ FWDecoder *fw_decoder_new(bool hevc, const uint8_t *const *sets, const size_t *l
         return d;
     }
 }
-static NSData *nv12(CVPixelBufferRef buffer, uint32_t *width, uint32_t *height) {
-    if (CVPixelBufferGetPixelFormatType(buffer) != kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange ||
-        CVPixelBufferGetPlaneCount(buffer) != 2)
+static NSData *biPlanar(CVPixelBufferRef buffer, bool fullChroma, uint32_t *width, uint32_t *height) {
+    OSType type = CVPixelBufferGetPixelFormatType(buffer);
+    bool compatible = fullChroma ? (type == kCVPixelFormatType_444YpCbCr8BiPlanarVideoRange ||
+                                    type == kCVPixelFormatType_444YpCbCr8BiPlanarFullRange)
+                                 : type == kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange;
+    if (!compatible || CVPixelBufferGetPlaneCount(buffer) != 2)
         return nil;
     size_t w = CVPixelBufferGetWidth(buffer), h = CVPixelBufferGetHeight(buffer);
-    if (w > 8192 || h > 8192 || w * h > 33554432 || (w | h) & 1)
+    if (!w || !h || w > 8192 || h > 8192 || w * h > 33554432 || (!fullChroma && ((w | h) & 1)))
         return nil;
     if (CVPixelBufferLockBaseAddress(buffer, kCVPixelBufferLock_ReadOnly))
         return nil;
-    NSMutableData *data = [NSMutableData dataWithLength:w * h * 3 / 2];
+    NSMutableData *data = [NSMutableData dataWithLength:fullChroma ? w * h * 3 : w * h * 3 / 2];
     uint8_t *dst = data.mutableBytes;
     for (int plane = 0; plane < 2; plane++) {
         const uint8_t *src = CVPixelBufferGetBaseAddressOfPlane(buffer, plane);
         size_t stride = CVPixelBufferGetBytesPerRowOfPlane(buffer, plane);
-        if (!src || stride < w || CVPixelBufferGetHeightOfPlane(buffer, plane) < (h >> plane)) {
+        size_t rows = plane && !fullChroma ? h / 2 : h;
+        size_t cols = plane && !fullChroma ? w / 2 : w;
+        size_t bytes = plane ? cols * 2 : cols;
+        if (!src || stride < bytes || CVPixelBufferGetWidthOfPlane(buffer, plane) != cols ||
+            CVPixelBufferGetHeightOfPlane(buffer, plane) != rows) {
             data = nil;
             break;
         }
-        for (size_t y = 0; y < (h >> plane); y++, dst += w)
-            memcpy(dst, src + y * stride, w);
+        for (size_t y = 0; y < rows; y++, dst += bytes)
+            memcpy(dst, src + y * stride, bytes);
     }
     CVPixelBufferUnlockBaseAddress(buffer, kCVPixelBufferLock_ReadOnly);
     *width = (uint32_t)w;
@@ -111,7 +122,7 @@ void *fw_decode(FWDecoder *d, const uint8_t *bytes, size_t size, uint32_t *width
         CFRelease(sample);
         if (!pixel)
             return NULL;
-        NSData *result = status ? nil : nv12(pixel, width, height);
+        NSData *result = status ? nil : biPlanar(pixel, d->fullChroma, width, height);
         CVPixelBufferRelease(pixel);
         return (__bridge_retained void *)result;
     }

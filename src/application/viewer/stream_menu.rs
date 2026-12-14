@@ -63,6 +63,12 @@ pub(super) struct StreamControlUi {
     display: display_menu::DisplayMenu,
     pub(super) local_error: Option<String>,
     format_confirm: Option<(i32, StreamControlSettings)>,
+    #[cfg(target_os = "macos")]
+    pub(super) native_pixels: bool,
+    #[cfg(target_os = "macos")]
+    pub(super) video_pixels: Option<((u32, u32), (u32, u32))>,
+    #[cfg(target_os = "macos")]
+    pub(super) full_chroma: bool,
 }
 
 pub(super) struct LocalViewSettings {
@@ -71,6 +77,47 @@ pub(super) struct LocalViewSettings {
     pub intercept_shortcuts: bool,
     pub fullscreen_toolbar: bool,
     pub send_ctrl_alt_del: bool,
+}
+
+#[cfg(target_os = "macos")]
+impl StreamControlUi {
+    fn pixel_controls(&mut self, ui: &mut egui::Ui) {
+        let Some(((w, h), (dw, dh))) = self.video_pixels else {
+            return;
+        };
+        let chroma = if self.full_chroma { "4:4:4" } else { "4:2:0" };
+        let scale = if (w, h) == (dw, dh) {
+            "1:1".to_owned()
+        } else {
+            format!("{:.1}%", 100.0 * dw as f32 / w as f32)
+        };
+        ui.add_space(crate::ui::theme::MENU_GROUP_GAP);
+        ui.label(
+            RichText::new(format!("串流 {w} × {h}  ·  {chroma}  ·  {scale}"))
+                .size(crate::ui::theme::TINY)
+                .color(MUTED),
+        )
+        .on_hover_text(format!("畫面在 Mac 上使用 {dw} × {dh} 個實體像素"));
+        ui.horizontal(|ui| {
+            for (native, label) in [(false, "符合視窗"), (true, "原始大小 1:1")] {
+                if ui
+                    .add_sized(
+                        [(WIDTH - 6.0) / 2.0, ROW_HEIGHT],
+                        egui::Button::new(label).selected(self.native_pixels == native),
+                    )
+                    .on_hover_text(if native {
+                        "保留原始像素，視窗太小時才縮小以顯示完整桌面"
+                    } else {
+                        "等比例縮放，盡量填滿視窗"
+                    })
+                    .clicked()
+                {
+                    self.native_pixels = native;
+                    ui.ctx().request_repaint();
+                }
+            }
+        });
+    }
 }
 
 enum Action {
@@ -697,7 +744,11 @@ pub(super) fn show_stream_control_window(
                                         snapshot.auto_quality_label.as_str(),
                                         String::new(),
                                     ),
-                                    (StreamQuality::Original, "原畫質", "30M".into()),
+                                    (
+                                        StreamQuality::Original,
+                                        if cfg!(target_os = "macos") { "原畫質（最高 4K）" } else { "原畫質" },
+                                        "30M".into(),
+                                    ),
                                     (StreamQuality::High, "極高畫質", "14M".into()),
                                     (StreamQuality::Clear, "高畫質", "8M".into()),
                                     (
@@ -744,10 +795,19 @@ pub(super) fn show_stream_control_window(
                                         response.on_hover_text("此被控端不支援自訂位元率");
                                     }
                                 }
+                                #[cfg(target_os = "macos")]
+                                state.pixel_controls(ui);
                                 ui.add_space(crate::ui::theme::MENU_GROUP_GAP);
                                 if menu_row(
                                     ui,
                                     "顯示器解析度與 DPI",
+                                    #[cfg(target_os = "macos")]
+                                    &snapshot.screens.iter().find(|screen| screen.id == screen_id)
+                                        .map_or_else(|| "目前螢幕".into(), |screen| {
+                                            let (w, h) = screen.display.current.pixel_size();
+                                            format!("{w} × {h}")
+                                        }),
+                                    #[cfg(not(target_os = "macos"))]
                                     "目前螢幕",
                                     None,
                                     snapshot.display_settings_supported,
@@ -833,7 +893,11 @@ pub(super) fn show_stream_control_window(
                                                     (
                                                         true,
                                                         "YUV 4:4:4",
-                                                        "保留完整色度細節，適合文字與圖形",
+                                                        if cfg!(target_os = "macos") {
+                                                            "保留完整色度，適合彩色文字。優先使用硬體解碼，軟體解碼可能降低影格率"
+                                                        } else {
+                                                            "保留完整色度細節，適合文字與圖形"
+                                                        },
                                                     ),
                                                     (
                                                         false,

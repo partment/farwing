@@ -286,10 +286,7 @@ impl DecoderPool {
             if !entry.enabled {
                 continue;
             }
-            // Match actual stream parameters before choosing a backend. In
-            // particular H264 4:4:4 belongs to the software candidate, rather
-            // than losing its first keyframe to a predictable hardware error.
-
+            // 先檢查實際色度和位元深度，保留首個關鍵影格給可用的解碼器。
             if let Some(format) = format {
                 let supported = match entry.kind {
                     #[cfg(windows)]
@@ -303,11 +300,22 @@ impl DecoderPool {
                                     && format.bit_depth_luma == 10)
                     }
                     // The VA-API backend reads surfaces back as 8-bit NV12.
-                    #[cfg(not(windows))]
+                    #[cfg(target_os = "linux")]
                     DecoderCandidate::NativeHardware => {
                         format.chroma_format_idc == 1
                             && format.bit_depth_luma == 8
                             && format.bit_depth_chroma == 8
+                    }
+                    #[cfg(target_os = "macos")]
+                    DecoderCandidate::NativeHardware => {
+                        format.bit_depth_luma == format.bit_depth_chroma
+                            && crate::platform::decoder::probe_hardware(
+                                self.codec,
+                                width,
+                                height,
+                                format.bit_depth_luma,
+                                format.chroma_format_idc,
+                            )
                     }
                     DecoderCandidate::Software => {
                         openuuyc_codec::Format {
@@ -361,6 +369,7 @@ impl DecoderPool {
 fn same_configuration(a: VideoFormatSignature, b: VideoFormatSignature) -> bool {
     a.chroma_format_idc == b.chroma_format_idc
         && a.bit_depth_luma == b.bit_depth_luma
+        && a.bit_depth_chroma == b.bit_depth_chroma
         && a.coded_width == b.coded_width
         && a.coded_height == b.coded_height
         && a.visible_width == b.visible_width

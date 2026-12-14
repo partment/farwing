@@ -20,6 +20,14 @@ impl RemoteDisplayMode {
             pixel_height: u32::try_from(rect.pixel_height).unwrap_or(0),
         })
     }
+    #[cfg(target_os = "macos")]
+    pub(crate) fn pixel_size(self) -> (u32, u32) {
+        if self.pixel_width > 0 && self.pixel_height > 0 {
+            (self.pixel_width, self.pixel_height)
+        } else {
+            (self.width, self.height)
+        }
+    }
     pub fn label(self) -> String {
         let hidpi = self.pixel_width > self.width || self.pixel_height > self.height;
         format!(
@@ -489,6 +497,11 @@ impl StreamControlHandle {
                 request.resolution_pixel_width = i32::try_from(mode.pixel_width)?;
                 request.resolution_pixel_height = i32::try_from(mode.pixel_height)?;
                 request.resolution_type = kind;
+                #[cfg(target_os = "macos")]
+                {
+                    request.auto_frame_quality =
+                        super::settings::mac_auto_quality(state, Some(mode));
+                }
             }
             Step::Dpi(dpi) => request.dpi_scale = i32::try_from(dpi)?,
         }

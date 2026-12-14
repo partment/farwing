@@ -12,6 +12,9 @@ pub(crate) mod diagnostics;
 
 use crate::platform::surface as windows_surface;
 
+#[cfg(all(test, target_os = "macos"))]
+mod macos_tests;
+
 #[derive(Debug)]
 pub(crate) struct DecodedFrame {
     pub pts: i64,
@@ -43,6 +46,8 @@ pub(crate) enum DecoderOutputIssue {
 )]
 pub(crate) enum DecodedSurface {
     CpuNv12(Bytes),
+    #[cfg(target_os = "macos")]
+    CpuNv24(Bytes),
 
     /// 解码器直接给的 dma-buf（Linux 的零拷贝）。
     #[cfg(target_os = "linux")]
@@ -61,10 +66,10 @@ pub(crate) enum DecodedSurface {
 pub(crate) enum RenderSurface {
     CpuRgba8(Vec<Rgba8>),
 
-    /// Packed NV12 handed to the renderer as-is; the shader converts it.
-    /// Doing that on the GPU saves a full-frame CPU conversion per picture.
+    /// 直接送至 GPU 的雙平面影格。NV12 的色度寬高各減半，NV24 與亮度等大。
     #[cfg(not(windows))]
-    CpuNv12 {
+    CpuBiPlanar {
+        full_chroma: bool,
         data: Bytes,
         color: RenderColor,
     },
@@ -106,7 +111,26 @@ impl DecodedSurface {
             #[cfg(not(windows))]
             Self::CpuNv12(data) => {
                 nv12_layout(width, height, &data)?;
-                Ok(RenderSurface::CpuNv12 { data, color })
+                Ok(RenderSurface::CpuBiPlanar {
+                    data,
+                    color,
+                    full_chroma: false,
+                })
+            }
+            #[cfg(target_os = "macos")]
+            Self::CpuNv24(data) => {
+                anyhow::ensure!(
+                    width > 0
+                        && height > 0
+                        && (u64::from(width) * u64::from(height)).checked_mul(3)
+                            == Some(data.len() as u64),
+                    "NV24 影格尺寸與資料不符"
+                );
+                Ok(RenderSurface::CpuBiPlanar {
+                    data,
+                    color,
+                    full_chroma: true,
+                })
             }
             #[cfg(target_os = "linux")]
             Self::DmaBuf(frame) => Ok(RenderSurface::DmaBuf {
@@ -550,6 +574,8 @@ fn poll_platform_decoder(
                     match frame.format {
                         CpuFormat::Nv12 => nv12_layout(frame.width, frame.height, &frame.data)
                             .map(|_| DecodedSurface::CpuNv12(frame.data)),
+                        #[cfg(target_os = "macos")]
+                        CpuFormat::Nv24 => Ok(DecodedSurface::CpuNv24(frame.data)),
                         CpuFormat::I444 => Ok(DecodedSurface::CpuI444(frame.data)),
                         #[allow(unreachable_patterns, reason = "Linux decodes only these two.")]
                         _ => Err(anyhow!("software video format requires a texture uploader")),
@@ -637,7 +663,15 @@ pub(crate) fn detect_native_decoder_support(
         // The Linux presenter draws software frames as NV12, which the AV1
         // decoder produces for 8-bit 4:2:0 only.
         #[cfg(not(windows))]
-        if profile.decoder.mode.software() && profile.codec.accepts(VideoCodec::Av1) {
+        if profile.decoder.mode.software()
+            && profile.codec.accepts(VideoCodec::Av1)
+            && (openuuyc_codec::Format {
+                codec: VideoCodec::Av1,
+                chroma: 1,
+                depth: 8,
+            })
+            .can_decode()
+        {
             capabilities.push(CodecCapability {
                 video_codec: 5,
                 width: software_width,
