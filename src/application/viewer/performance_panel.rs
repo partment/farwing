@@ -15,7 +15,7 @@ const SAMPLE_SECONDS: f64 = 0.25;
 #[derive(Clone)]
 struct Sample {
     at: f64,
-    values: [Option<f64>; 3],
+    values: [Option<f64>; 4],
 }
 
 #[derive(Clone, Default)]
@@ -46,7 +46,8 @@ impl Panel {
         self.samples.push_back(Sample {
             at,
             values: [
-                Some(s.actual_fps),
+                Some(s.render_fps),
+                super::hud::new_picture_fps(s),
                 s.health.value(Metric::Rtt),
                 Some(s.bitrate_mbps),
             ]
@@ -95,6 +96,32 @@ impl Panel {
             },
         );
     }
+}
+
+#[test]
+fn frame_history_keeps_presentations_separate_from_new_pictures() {
+    let mut stats = (*PerformanceMonitor::new("test").snapshot()).clone();
+    let mut panel = Panel::default();
+    stats.render_fps = 73.0;
+    stats.actual_fps = 3.0;
+    stats.bitrate_mbps = 1.7;
+    stats.total_marked_rendered_frames = 73;
+    panel.sample(1, &stats);
+    assert_eq!(
+        panel.samples[0].values,
+        [Some(73.0), Some(3.0), None, Some(1.7)]
+    );
+
+    stats.uptime += Duration::from_secs(1);
+    stats.actual_fps = 0.0;
+    panel.sample(1, &stats);
+    assert_eq!(panel.samples[1].values[1], Some(0.0));
+
+    stats.total_marked_rendered_frames = 0;
+    stats.actual_fps = stats.render_fps;
+    panel.sample(2, &stats);
+    assert_eq!(panel.samples.len(), 1);
+    assert_eq!(panel.samples[0].values[1], None);
 }
 
 pub(super) fn show(
@@ -152,18 +179,30 @@ pub(super) fn show(
                     panel.trace(
                         ui,
                         0,
-                        "畫面更新",
+                        "呈現影格率",
                         "FPS",
                         30.0,
                         1,
-                        "僅統計實際呈現的新畫面。靜態桌面時可以低於設定影格率。",
-                        Some(s.actual_fps),
+                        "主控端每秒實際呈現的串流影格數，包含重複影格。視窗重繪不計入。",
+                        Some(s.render_fps),
                         super::hud::frame_rate_color(s),
                         now,
                     );
                     panel.trace(
                         ui,
                         1,
+                        "新畫面",
+                        "FPS",
+                        30.0,
+                        1,
+                        "只計算被控端標記為新畫面的影格。桌面靜止或影片幀率較低時，這個數字會下降。沒有標記時顯示 —。",
+                        super::hud::new_picture_fps(s),
+                        theme::TEXT,
+                        now,
+                    );
+                    panel.trace(
+                        ui,
+                        2,
                         "網路往返",
                         "ms",
                         5.0,
@@ -175,7 +214,7 @@ pub(super) fn show(
                     );
                     panel.trace(
                         ui,
-                        2,
+                        3,
                         "接收位元率",
                         "Mbps",
                         1.0,

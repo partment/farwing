@@ -543,21 +543,20 @@ pub(super) fn capture_loop(
         // AcquireNextFrame already blocks until the next desktop present (or
         // this timeout). Sleeping to a separate deadline first makes the loop
         // wake just after that present and wait a whole extra refresh.
-        if pipeline.is_some() {
+        let repeat_at = last_frame
+            .filter(|_| pipeline.is_some() || cached.is_some())
+            .map(|at| repeat_deadline(at, last_repeat_tick, idle_fps));
+        if let Some(active) = pipeline.as_mut() {
             let stream = desktop.as_mut().context("缺少擷取源")?;
             let generation_before = stream.generation;
-            let raw = pipeline
-                .as_mut()
-                .expect("raw pipeline exists")
-                .next_raw(
-                    stream,
-                    // 目标 60Hz 时 17ms 超时会让偶发的 present 抖动直接变成
-                    // 33ms 的空档；让 Acquire 多等一会，帧一到就返回。
-                    wait_ms.max(50),
-                    wanted.quality,
-                    wanted.color.is_hdr(),
-                    wanted.maximum,
-                );
+            let raw = active.next_raw(
+                stream,
+                capture_wait_ms(capture_started, repeat_at, wait_ms.max(50)),
+                repeat_at,
+                wanted.quality,
+                wanted.color.is_hdr(),
+                wanted.maximum,
+            );
             metrics.capture.record(capture_started.elapsed());
             // 采集源被换掉（分辨率/后端/设备变了）时共享环作废：重建流水线，
             // 别把旧设备的纹理环继续往里灌。
@@ -613,17 +612,16 @@ pub(super) fn capture_loop(
                 quality_target,
             };
             let captured_at = raw.captured;
+            let is_new = raw.is_new;
             let submit_started = Instant::now();
-            let accepted = pipeline
-                .as_mut()
-                .expect("raw pipeline exists")
-                .submit_raw(raw, rate);
+            let accepted = active.submit_raw(raw, rate);
             metrics.transfer.record(submit_started.elapsed());
             metrics.work.record(iteration_started.elapsed());
             match accepted {
                 Ok(true) => {
                     metrics.bitrate = peak;
                     last_frame = Some(captured_at);
+                    last_repeat_tick = if is_new { None } else { repeat_at };
                     handle.source(
                         &screen,
                         desktop.as_ref().map_or("DXGI", |d| d.backend_name()),
@@ -721,9 +719,6 @@ pub(super) fn capture_loop(
                 continue;
             }
         }
-        let repeat_at = last_frame
-            .filter(|_| cached.is_some())
-            .map(|at| repeat_deadline(at, last_repeat_tick, idle_fps));
         let captured = desktop.as_mut().context("缺少擷取源")?.next(
             capture_wait_ms(Instant::now(), repeat_at, wait_ms),
             wanted.quality,

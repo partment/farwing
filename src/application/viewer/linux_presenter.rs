@@ -2564,8 +2564,8 @@ struct Player {
     intercept_shortcuts: bool,
     fullscreen_toolbar: bool,
     current: Option<DecodedVideoFrame>,
-    /// 已上传等待真正呈递到窗口的视频帧 `(screen_id, received_at)`，用于结束拓扑等待。
-    unpresented_video: Option<(i32, Instant)>,
+    /// 已上傳、等待視窗呈現的影格。保留螢幕編號和上傳耗時，重繪時只計一次。
+    unpresented_video: Option<(i32, Duration)>,
     video_size: Option<(u32, u32, u16)>,
     /// Content area of the last frame, used to map pointer positions.
     video_rect: Option<egui::Rect>,
@@ -3227,7 +3227,7 @@ impl Player {
         )
     }
 
-    fn publish(&mut self, frame: &DecodedVideoFrame, transfer: Duration) {
+    fn prepare_video(&mut self, frame: &DecodedVideoFrame) {
         self.video_size = Some((frame.width, frame.height, frame.rotation));
         #[cfg(target_os = "macos")]
         {
@@ -3240,6 +3240,9 @@ impl Player {
                     }
             );
         }
+    }
+
+    fn record_presented(&self, frame: &DecodedVideoFrame, transfer: Duration) {
         self.session.performance.record_rendered_frame(
             crate::diagnostics::performance::RenderedFrameTiming {
                 is_new_picture: frame.is_new_picture,
@@ -3982,29 +3985,7 @@ impl Player {
         } else {
             "—"
         };
-        let parameters = stats.decoded_resolution.map_or_else(
-            || "等待畫面".to_owned(),
-            |(width, height)| {
-                format!(
-                    "{width}×{height} · {:.0} FPS · {codec}",
-                    stats.actual_fps.max(1.0)
-                )
-            },
-        );
-        let mut metrics = ui.new_child(egui::UiBuilder::new().max_rect(metrics_rect).layout(
-            egui::Layout::centered_and_justified(egui::Direction::LeftToRight),
-        ));
-        metrics.set_clip_rect(metrics_rect);
-        metrics
-            .add(
-                egui::Label::new(
-                    egui::RichText::new(parameters)
-                        .size(crate::ui::theme::TINY)
-                        .color(crate::ui::theme::MUTED),
-                )
-                .truncate(),
-            )
-            .on_hover_text(&stats.video_format);
+        super::hud::show_title_metrics(ui, metrics_rect, &stats, codec);
         if tabs_rect.width() < 40.0 {
             return;
         }
@@ -5355,10 +5336,10 @@ fn upload_player_frame(
             // The D3D11 surface type is uninhabited off Windows.
             RenderSurface::D3D11(surface) => match *surface {},
         }
-        player.unpresented_video = Some((screen_id, frame.received_at));
+        player.unpresented_video = Some((screen_id, upload.elapsed()));
+        player.prepare_video(&frame);
+        player.current = Some(frame);
     }
-    player.publish(&frame, upload.elapsed());
-    player.current = Some(frame);
     Ok(())
 }
 
@@ -5368,11 +5349,13 @@ fn acknowledge_presented_video(
     placement: Option<VideoPlacement>,
 ) {
     if placement.is_some()
-        && let Some((screen_id, received_at)) = player.unpresented_video.take()
+        && let Some((screen_id, transfer)) = player.unpresented_video.take()
+        && let Some(frame) = player.current.as_ref()
     {
+        player.record_presented(frame, transfer);
         if player
             .control()
-            .topology_frame_presented(screen_id, received_at)
+            .topology_frame_presented(screen_id, frame.received_at)
         {
             context.request_repaint();
         }

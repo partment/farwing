@@ -30,6 +30,54 @@ pub(in crate::application) fn show_performance_overlay(
 
 pub(in crate::application) use crate::features::viewing_settings::PerformancePanelMode;
 
+// Without the RTP marker, the compatibility counter treats every frame as new.
+pub(super) fn new_picture_fps(stats: &PerformanceSnapshot) -> Option<f64> {
+    (stats.total_marked_rendered_frames > 0).then_some(stats.actual_fps)
+}
+
+pub(super) fn show_title_metrics(
+    ui: &mut egui::Ui,
+    rect: egui::Rect,
+    stats: &PerformanceSnapshot,
+    codec: &str,
+) {
+    let parameters = stats.decoded_resolution.map_or_else(
+        || "等待畫面".to_owned(),
+        |(width, height)| format!("{width}×{height} · {:.0} FPS · {codec}", stats.render_fps),
+    );
+    let mut metrics = ui.new_child(egui::UiBuilder::new().max_rect(rect).layout(
+        egui::Layout::centered_and_justified(egui::Direction::LeftToRight),
+    ));
+    metrics.set_clip_rect(rect);
+    metrics
+        .add(
+            egui::Label::new(
+                egui::RichText::new(parameters)
+                    .size(crate::ui::theme::TINY)
+                    .color(crate::ui::theme::MUTED),
+            )
+            .truncate(),
+        )
+        .on_hover_ui(|ui| {
+            ui.label(&stats.video_format);
+            ui.label(format!("呈現 {:.1} FPS（含重複影格）", stats.render_fps));
+            if let Some(fps) = new_picture_fps(stats) {
+                ui.label(format!("新畫面 {fps:.1} FPS"));
+            }
+        });
+}
+
+fn compact_frame_rates(ui: &mut egui::Ui, stats: &PerformanceSnapshot) {
+    compact_hud_line(
+        ui,
+        &format!("呈現 {:.0} FPS", stats.render_fps),
+        frame_rate_color(stats),
+    );
+    if let Some(fps) = new_picture_fps(stats) {
+        compact_hud_line(ui, &format!("新畫面 {fps:.0} FPS"), egui::Color32::WHITE);
+    }
+}
+
 pub(super) fn show_compact_performance(
     ctx: &egui::Context,
     stats: &PerformanceSnapshot,
@@ -58,11 +106,7 @@ pub(super) fn show_compact_performance(
                     ui.set_width(COMPACT_HUD_WIDTH - COMPACT_METER_WIDTH - COMPACT_COLUMN_GAP);
                     compact_hud_line(ui, &format_uptime(stats.uptime), egui::Color32::WHITE);
                     compact_hud_line(ui, &stats.connection, connection_color(&stats.connection));
-                    compact_hud_line(
-                        ui,
-                        &format!("{:.0} fps", stats.actual_fps),
-                        frame_rate_color(stats),
-                    );
+                    compact_frame_rates(ui, stats);
                     compact_hud_line(
                         ui,
                         &format!("{:.1} Mbps", stats.bitrate_mbps),
@@ -276,4 +320,34 @@ pub(super) fn bad_color() -> egui::Color32 {
 
 pub(super) fn format_optional_ms(value: Option<f64>) -> String {
     value.map_or_else(|| "—".to_owned(), |value| format!("{value:.0} ms"))
+}
+
+#[test]
+fn viewer_fps_labels_show_presented_frames_even_when_content_is_still() {
+    let ctx = egui::Context::default();
+    crate::ui::fonts::install(&ctx);
+    let mut stats = (*PerformanceMonitor::new("test").snapshot()).clone();
+    stats.decoded_resolution = Some((3840, 2160));
+    stats.total_marked_rendered_frames = 144;
+    for (presented, new) in [(73, 3), (72, 30), (72, 0), (144, 144), (0, 0)] {
+        stats.render_fps = f64::from(presented);
+        stats.actual_fps = f64::from(new);
+        let mut output = ctx.run_ui(egui::RawInput::default(), |ui| {
+            let rect = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(184.0, 32.0));
+            show_title_metrics(ui, rect, &stats, "H.265");
+            ui.add_space(36.0);
+            ui.set_width(COMPACT_HUD_WIDTH - COMPACT_METER_WIDTH - COMPACT_COLUMN_GAP);
+            compact_frame_rates(ui, &stats);
+        });
+        output.textures_delta.clear();
+        for label in [
+            format!("3840×2160 · {presented} FPS · H.265"),
+            format!("呈現 {presented} FPS"),
+            format!("新畫面 {new} FPS"),
+        ] {
+            assert!(output.shapes.iter().any(|shape| {
+                matches!(&shape.shape, egui::Shape::Text(t) if t.galley.text() == label && !t.galley.elided)
+            }), "{label}");
+        }
+    }
 }

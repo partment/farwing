@@ -199,29 +199,7 @@ pub(in crate::application::viewer) fn player_title_bar(
     } else {
         "—"
     };
-    let parameters = stats.decoded_resolution.map_or_else(
-        || "等待畫面".to_owned(),
-        |(width, height)| {
-            format!(
-                "{width}×{height} · {:.0} FPS · {codec}",
-                stats.actual_fps.max(1.0)
-            )
-        },
-    );
-    let mut metrics = ui.new_child(egui::UiBuilder::new().max_rect(metrics_rect).layout(
-        egui::Layout::centered_and_justified(egui::Direction::LeftToRight),
-    ));
-    metrics.set_clip_rect(metrics_rect);
-    metrics
-        .add(
-            egui::Label::new(
-                egui::RichText::new(parameters)
-                    .size(crate::ui::theme::TINY)
-                    .color(crate::ui::theme::MUTED),
-            )
-            .truncate(),
-        )
-        .on_hover_text(&stats.video_format);
+    crate::application::viewer::hud::show_title_metrics(ui, metrics_rect, &stats, codec);
 
     let mut actions = ui.new_child(
         egui::UiBuilder::new()

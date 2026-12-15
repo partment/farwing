@@ -27,6 +27,38 @@ pub(crate) struct Stats {
     pub busy: u64,
 }
 
+// Check after DXGI returns. A pointer-only event can wake it before the deadline.
+// None means the output queue is full. Revision zero requests a keyframe or retry.
+#[cfg(any(windows, test))]
+fn snapshot_due(
+    submitted: Option<u64>,
+    revision: u64,
+    repeat_at: Option<Instant>,
+    now: Instant,
+) -> bool {
+    submitted.is_some_and(|id| id != revision || repeat_at.is_some_and(|at| now >= at))
+}
+
+#[test]
+fn idle_dxgi_repeats_only_when_due_and_the_queue_has_space() {
+    let start = Instant::now();
+    let mut last = start;
+    let mut tick = None;
+    for _ in 0..72 {
+        let at = super::repeat_deadline(last, tick, 72);
+        let wait = super::capture_wait_ms(last, Some(at), 50);
+        assert!(!snapshot_due(Some(7), 7, Some(at), last));
+        last += Duration::from_millis(u64::from(wait));
+        assert!(snapshot_due(Some(7), 7, Some(at), last));
+        assert!(!snapshot_due(None, 7, Some(at), last));
+        tick = Some(at);
+    }
+    assert!((last.duration_since(start).as_secs_f64() - 1.0).abs() < 0.0011);
+    assert!(!snapshot_due(Some(7), 7, None, last));
+    assert!(snapshot_due(Some(0), 7, None, last));
+    assert!(snapshot_due(Some(6), 7, None, last));
+}
+
 #[cfg(windows)]
 mod real {
     use super::*;
@@ -196,6 +228,7 @@ mod real {
             &mut self,
             desktop: &mut capture::Desktop,
             timeout: u32,
+            repeat_at: Option<Instant>,
             quality: i32,
             hdr: bool,
             maximum: (u32, u32),
@@ -215,7 +248,7 @@ mod real {
                     hdr,
                     maximum,
                 },
-                submitted,
+                |revision| snapshot_due(submitted, revision, repeat_at, Instant::now()),
                 &mut self.ring,
             )
         }
@@ -499,6 +532,7 @@ impl Pipeline {
         &mut self,
         _desktop: &mut capture::Desktop,
         _timeout: u32,
+        _repeat_at: Option<Instant>,
         _quality: i32,
         _hdr: bool,
         _maximum: (u32, u32),

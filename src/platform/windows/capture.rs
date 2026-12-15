@@ -740,7 +740,7 @@ impl Desktop {
         &mut self,
         timeout: u32,
         request: super::preprocess::Request,
-        submitted: Option<u64>,
+        needs_snapshot: impl Fn(u64) -> bool,
         sender: &mut super::transfer::pipeline::Sender,
     ) -> Result<Option<RawCapture>> {
         self.cursor = match self.sampler.sample() {
@@ -760,7 +760,7 @@ impl Desktop {
         let Backend::Dxgi(duplication) = &mut self.backend else {
             return Ok(None);
         };
-        let result = duplication.next_raw(timeout, request, submitted, sender);
+        let result = duplication.next_raw(timeout, request, needs_snapshot, sender);
         match result {
             Ok(raw) => {
                 self.recovery.healthy(std::time::Instant::now());
@@ -1030,7 +1030,7 @@ impl Duplication {
         &mut self,
         timeout_ms: u32,
         request: super::preprocess::Request,
-        submitted: Option<u64>,
+        needs_snapshot: impl Fn(u64) -> bool,
         sender: &mut super::transfer::pipeline::Sender,
     ) -> Result<Option<RawCapture>> {
         let update = self.acquire(timeout_ms, Some(sender))?;
@@ -1041,9 +1041,7 @@ impl Duplication {
         };
         let lease = match update.lease {
             Some(lease) => lease,
-            None if update.presented_at.is_none()
-                && submitted.is_some_and(|id| id != self.revision) =>
-            {
+            None if update.presented_at.is_none() && needs_snapshot(self.revision) => {
                 let Some(lease) = sender.send_texture(texture)? else {
                     return Ok(None);
                 };
