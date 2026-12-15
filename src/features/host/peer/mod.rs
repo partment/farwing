@@ -368,7 +368,6 @@ impl Peer {
             "http://www.webrtc.org/experiments/rtp-hdrext/video-capture-index",
             "http://www.webrtc.org/experiments/rtp-hdrext/video-frame-is-new-frame",
             "http://www.webrtc.org/experiments/rtp-hdrext/playout-delay",
-            webrtc::rtcp::playout::EXTENSION,
         ] {
             media.register_header_extension(
                 RTCRtpHeaderExtensionCapability { uri: uri.into() },
@@ -489,7 +488,6 @@ impl Peer {
             cancel.clone(),
             connected.clone(),
             input_policy,
-            transport.input_epoch().clone(),
             move || {
                 let current = input_reports.current.load(Ordering::Acquire);
                 super::input::Geometry {
@@ -661,7 +659,6 @@ impl Peer {
         }));
 
         let route_transport = transport.clone();
-        let route_dtls = Arc::downgrade(&sender.transport());
         sender
             .transport()
             .ice_transport()
@@ -675,7 +672,6 @@ impl Peer {
                 route_transport.route_changed(udp_lan);
                 route_transport.selected_route(&pair);
                 let transport = route_transport.clone();
-                let dtls = route_dtls.clone();
                 if let Some(policy) = &media_policy {
                     policy.send_if_modified(|current| {
                         let changed = current.udp_lan != udp_lan;
@@ -684,10 +680,6 @@ impl Peer {
                     });
                 }
                 Box::pin(async move {
-                    if let Some(dtls) = dtls.upgrade() {
-                        let capacity = dtls.ice_transport().selected_udp_send_buffer_size().await;
-                        transport.udp_capacity(capacity);
-                    }
                     let ip = if pair
                         .local
                         .address
@@ -1274,7 +1266,6 @@ fn maximum_header(
                 "http://www.webrtc.org/experiments/rtp-hdrext/color-space" => color,
                 "http://www.webrtc.org/experiments/rtp-hdrext/video-capture-index" => 2,
                 "http://www.webrtc.org/experiments/rtp-hdrext/video-frame-is-new-frame" => 1,
-                webrtc::rtcp::playout::EXTENSION => 4,
                 "http://www.webrtc.org/experiments/rtp-hdrext/playout-delay" => 3,
                 "http://www.webrtc.org/experiments/rtp-hdrext/abs-send-time" => 3,
                 "urn:ietf:params:rtp-hdrext:toffset" => 3,

@@ -303,7 +303,7 @@ pub(super) fn register_uu_header_extensions(media_engine: &mut MediaEngine) -> R
     ];
     // Preserve the existing extensions and negotiate UU's new-picture marker.
     // The shared audio/video ID space requires the already-offered mixed form.
-    const VIDEO_EXTENSIONS: [&str; 15] = [
+    const VIDEO_EXTENSIONS: [&str; 14] = [
         "urn:3gpp:video-orientation",
         "http://www.webrtc.org/experiments/rtp-hdrext/video-content-type",
         crate::media::video_color::COLOR_SPACE_URI,
@@ -318,7 +318,6 @@ pub(super) fn register_uu_header_extensions(media_engine: &mut MediaEngine) -> R
         "urn:ietf:params:rtp-hdrext:sdes:repaired-rtp-stream-id",
         "http://www.webrtc.org/experiments/rtp-hdrext/video-frame-sending-delay",
         VIDEO_IS_NEW_FRAME_URI,
-        webrtc::rtcp::playout::EXTENSION,
     ];
     for (kind, uris) in [
         (RTPCodecType::Audio, AUDIO_EXTENSIONS.as_slice()),

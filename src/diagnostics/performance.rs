@@ -596,57 +596,6 @@ struct RateState {
 }
 
 #[test]
-fn playout_workload_is_per_track_and_clears_stale_timings() {
-    use webrtc::rtcp::{packet::Packet, playout::Workload};
-    let monitor = PerformanceMonitor::new("test");
-    let track = monitor.for_video_track(1);
-    let mut previous = (0, 0);
-    assert!(track.playout_sample(&mut previous).is_none());
-    track.inner.rendered_frames.store(5, Ordering::Relaxed);
-    track
-        .inner
-        .decode_pipeline_delay_micros
-        .store(19500, Ordering::Relaxed);
-    track
-        .inner
-        .render_queue_delay_micros
-        .store(350000, Ordering::Relaxed);
-    track.set_decoder_queue_frames(3);
-    track.record_dropped_present_frame();
-    let load = track.playout_sample(&mut previous).unwrap();
-    assert_eq!(
-        load,
-        Workload {
-            decode_ms: 19,
-            render_queue_ms: 255,
-            queued: 3,
-            dropped: 1
-        }
-    );
-    let packet = load.packet(1, 8765);
-    assert_eq!(packet.destination_ssrc(), vec![8765]);
-    assert_eq!(Workload::parse(&packet), Some((8765, load)));
-    let mut invalid = packet.0.to_vec();
-    invalid[11] = b'2';
-    let other = webrtc::rtcp::raw_packet::RawPacket(invalid.into());
-    assert!(other.destination_ssrc().is_empty());
-    assert!(Workload::parse(&other).is_none());
-    let stale = track.playout_sample(&mut previous).unwrap();
-    assert_eq!(
-        stale,
-        Workload {
-            queued: 3,
-            ..Default::default()
-        }
-    );
-    assert!(
-        monitor
-            .for_video_track(2)
-            .playout_sample(&mut (0, 0))
-            .is_none()
-    );
-}
-#[test]
 fn delayed_present_is_measured_from_first_gap_and_excludes_pre_gap_frames() {
     let monitor = PerformanceMonitor::new("test");
     let mut state = mutex_lock(&monitor.inner.sample_state);
@@ -1297,39 +1246,6 @@ impl PerformanceMonitor {
         mutex_lock(&self.inner.snapshot_cache).take();
     }
 
-    /// Read per-track counters directly. Calling snapshot here would rotate
-    /// the diagnostic sampling windows every time we send RTCP.
-    pub(crate) fn playout_sample(
-        &self,
-        previous: &mut (u64, u64),
-    ) -> Option<webrtc::rtcp::playout::Workload> {
-        let rendered = self.inner.rendered_frames.load(Ordering::Relaxed);
-        let dropped = self.inner.dropped_present_frames.load(Ordering::Relaxed);
-        let queued = self
-            .inner
-            .decoder_queue_frames
-            .load(Ordering::Relaxed)
-            .saturating_add(self.inner.presentation_queue_frames.load(Ordering::Relaxed));
-        let progressed = rendered != previous.0;
-        let lost = dropped.saturating_sub(previous.1);
-        *previous = (rendered, dropped);
-        if !progressed && lost == 0 && queued == 0 {
-            return None;
-        }
-        let ms = |v: &AtomicU64| {
-            if progressed {
-                (v.load(Ordering::Relaxed) / 1000).min(255) as u8
-            } else {
-                0
-            }
-        };
-        Some(webrtc::rtcp::playout::Workload {
-            decode_ms: ms(&self.inner.decode_pipeline_delay_micros),
-            render_queue_ms: ms(&self.inner.render_queue_delay_micros),
-            queued: queued.min(255) as u8,
-            dropped: lost.min(255) as u8,
-        })
-    }
     pub(crate) fn set_decoder_queue_frames(&self, frames: usize) {
         let frames = frames as u64;
         self.inner

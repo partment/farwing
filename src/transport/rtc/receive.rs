@@ -291,10 +291,6 @@ pub(super) async fn forward_official_video_track(
         }
     };
     let mut nack_requester = NackRequester::new();
-    let fragment_id = track.header_extension_id(webrtc::rtcp::playout::EXTENSION);
-    let mut last_extended = None::<Instant>;
-    let mut previous_load = (0, 0);
-    let mut next_load = Instant::now() + Duration::from_millis(250);
     let mutable_extensions = [
         ("urn:ietf:params:rtp-hdrext:toffset", 0),
         (
@@ -340,7 +336,6 @@ pub(super) async fn forward_official_video_track(
             pending_media.clear();
             receiver.reset_after_pause();
             nack_requester.reset_after_pause();
-            last_extended = None;
             fec_receiver = rsfec_config
                 .map(|c| RsFecReceiver::new(track.ssrc(), c.max_k, mutable_extensions.clone()));
             flexfec_receiver = FlexFecReceiver::new(track.ssrc(), mutable_extensions.clone());
@@ -446,20 +441,6 @@ pub(super) async fn forward_official_video_track(
                     nack_rtt_micros.load(Ordering::Relaxed),
                 ));
                 let batch = nack_requester.process();
-                let now = Instant::now();
-                if now >= next_load
-                    && last_extended
-                        .is_some_and(|t| now.saturating_duration_since(t) < Duration::from_secs(1))
-                {
-                    next_load = now + Duration::from_millis(250);
-                    if let Some(load) = performance.playout_sample(&mut previous_load) {
-                        let packet = load.packet(
-                            crate::transport::rtcp_timing::DEFAULT_RECEIVER_SSRC,
-                            track.ssrc(),
-                        );
-                        let _ = connection.write_rtcp(&[Box::new(packet)]).await;
-                    }
-                }
                 rtcp_feedback.buffer(batch);
                 performance.set_nack_state(
                     nack_requester.outstanding(),
@@ -750,20 +731,6 @@ pub(super) async fn forward_official_video_track(
                         parsed.starts_keyframe(),
                         recovered,
                     );
-                    nack_requester.watch_picture(
-                        sequence_number,
-                        media.packet.header.marker,
-                        media.received_at,
-                    );
-                    if !recovered
-                        && let Some(bytes) =
-                            fragment_id.and_then(|id| media.packet.header.get_extension(id))
-                        && let Some((_, left)) =
-                            webrtc::rtcp::playout::distances(&bytes, media.packet.header.marker)
-                    {
-                        last_extended = Some(Instant::now());
-                        nack_requester.expect_tail(sequence_number, left, media.received_at);
-                    }
                     parsed.set_receive_timing(playout_delay, nack_count);
                     let prepared = receiver.prepare_video_packet(&mut parsed);
                     // Parameter failures can request a refresh alongside pending repairs.

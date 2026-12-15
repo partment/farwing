@@ -213,13 +213,6 @@ pub(crate) struct AutoQuality {
     lower: VecDeque<u32>,
     at: Option<Instant>,
     policy: Option<(Format, (u32, u32), u32, u64)>,
-    up: u8,
-    down: u8,
-    promoted: Option<Instant>,
-    retry_after: Option<Instant>,
-    cooldown: u64,
-    #[cfg(target_os = "macos")]
-    slow_encodes: u64,
 }
 
 #[derive(Clone, Copy)]
@@ -241,13 +234,6 @@ impl AutoQuality {
             lower: VecDeque::with_capacity(15),
             at: None,
             policy: None,
-            up: 0,
-            down: 0,
-            promoted: None,
-            retry_after: None,
-            cooldown: 8,
-            #[cfg(target_os = "macos")]
-            slow_encodes: 0,
         }
     }
     pub fn quality(&self) -> i32 {
@@ -256,39 +242,6 @@ impl AutoQuality {
     pub fn limit(&mut self, maximum: i32) {
         self.maximum = maximum.clamp(1, 4);
         self.current = self.current.min(self.maximum);
-    }
-    // A fast network cannot make a saturated encoder finish sooner. Count
-    // sustained overruns, allowing both outstanding VideoToolbox inputs on
-    // the asynchronous path. Only auto quality can change the stream size.
-    #[cfg(target_os = "macos")]
-    pub fn observe_encoding(&mut self, now: Instant, count: u64, elapsed: Duration, slots: u32) {
-        let Some((_, _, fps, _)) = self.policy else {
-            return;
-        };
-        if count == 0 || self.current <= 2 || fps <= 60 {
-            return;
-        }
-        if elapsed.as_secs_f64() * f64::from(fps) > count as f64 * f64::from(slots) {
-            self.slow_encodes += count;
-        } else {
-            self.slow_encodes = self.slow_encodes.saturating_sub(count * 2);
-        }
-        if self.slow_encodes >= 48 {
-            self.current -= 1;
-            self.slow_encodes = 0;
-            self.promoted = None;
-            self.retry_after = Some(now + Duration::from_secs(self.cooldown.max(30)));
-            self.cooldown = (self.cooldown.max(30) * 2).min(120);
-            self.up = 0;
-            self.down = 0;
-            self.probes.clear();
-            self.lower.clear();
-            tracing::info!(
-                fps,
-                quality = self.current,
-                "lowered automatic quality for encoder throughput"
-            );
-        }
     }
     pub fn observe(
         &mut self,
@@ -300,20 +253,11 @@ impl AutoQuality {
         sample: NetworkSample,
     ) -> Option<i32> {
         let policy = (format, source, fps, sample.generation);
-        #[cfg(target_os = "macos")]
-        if self.policy != Some(policy) || !has_frames {
-            self.slow_encodes = 0;
-        }
         if self.policy != Some(policy) {
             self.policy = Some(policy);
             self.probes.clear();
             self.lower.clear();
             self.at = None;
-            self.up = 0;
-            self.down = 0;
-            self.promoted = None;
-            self.retry_after = None;
-            self.cooldown = 8;
         }
         if self
             .at
@@ -321,19 +265,8 @@ impl AutoQuality {
         {
             return None;
         }
-        if self
-            .at
-            .is_some_and(|at| now.saturating_duration_since(at) > Duration::from_secs(2))
-        {
-            self.up = 0;
-            self.down = 0;
-            self.lower.clear();
-            self.probes.clear();
-        }
         self.at = Some(now);
         if !has_frames {
-            self.up = 0;
-            self.down = 0;
             return None;
         }
         for (window, value) in [
@@ -354,143 +287,25 @@ impl AutoQuality {
         let probe = mean(&self.probes);
         let lower = mean(&self.lower);
         let bounds = standard(format, self.current, source, fps);
-        let threshold = downgrade_threshold(bounds.maximum);
-        // React to a sustained step down even if the preceding 15 s were fast.
-        // A single bad probe or an idle connection must not resize the stream.
-        let low = sample.lower > 0 && sample.lower <= threshold;
-        self.down = if low { self.down.saturating_add(1) } else { 0 };
-        let next = standard(format, (self.current + 1).min(self.maximum), source, fps);
-        let gate = u64::from(downgrade_threshold(next.maximum)) + u64::from(next.maximum);
-        let eligible = !low
-            && sample.loss <= f64::EPSILON
-            && self.current < self.maximum
-            && probe > bounds.maximum
-            && u64::from(probe.min(sample.probe)) * 2 > gate
-            && self.retry_after.is_none_or(|at| now >= at);
-        self.up = if eligible {
-            self.up.saturating_add(1)
-        } else {
-            0
-        };
-        if self
-            .promoted
-            .is_some_and(|at| now.saturating_duration_since(at) >= Duration::from_secs(30))
-        {
-            self.promoted = None;
-            self.cooldown = 8;
-        }
-        if self.current > 2 && self.down >= 3 && (lower <= threshold || self.down >= 5) {
-            self.current -= 1;
-            if self.promoted.take().is_some() {
-                self.retry_after = Some(now + Duration::from_secs(self.cooldown));
-                self.cooldown = (self.cooldown * 2).min(120);
+        let mut selected = self.current;
+        if probe > bounds.maximum && sample.loss <= f64::EPSILON && self.current < self.maximum {
+            let next = standard(format, self.current + 1, source, fps);
+            if f64::from(probe)
+                > (f64::from(downgrade_threshold(next.maximum)) + f64::from(next.maximum)) * 0.5
+            {
+                selected += 1;
             }
-        } else if self.up >= if self.current >= 3 { 10 } else { 6 } {
-            self.current += 1;
-            self.promoted = Some(now);
+        }
+        // The lower-limit decision takes precedence over a simultaneous probe.
+        if lower != 0 && lower <= downgrade_threshold(bounds.maximum) {
+            selected = (self.current - 1).max(2);
+        }
+        selected = selected.min(self.maximum);
+        if selected == self.current {
+            None
         } else {
-            return None;
+            self.current = selected;
+            Some(selected)
         }
-        #[cfg(target_os = "macos")]
-        {
-            self.slow_encodes = 0;
-        }
-        self.probes.clear();
-        self.lower.clear();
-        self.up = 0;
-        self.down = 0;
-        Some(self.current)
     }
-}
-
-#[cfg(target_os = "macos")]
-#[test]
-fn automatic_quality_only_steps_down_for_sustained_high_rate_encoder_pressure() {
-    let now = Instant::now();
-    let mut auto = AutoQuality::new(4, 4);
-    let poll = |a: &mut AutoQuality, fps, active| {
-        a.observe(
-            now,
-            Format::AVC,
-            (3840, 2160),
-            fps,
-            active,
-            NetworkSample {
-                probe: 100_000_000,
-                lower: 100_000_000,
-                loss: 0.0,
-                generation: 0,
-            },
-        )
-    };
-    poll(&mut auto, 60, true);
-    auto.observe_encoding(now, 60, Duration::from_secs(2), 1);
-    assert_eq!(auto.quality(), 4);
-    poll(&mut auto, 144, true);
-    for _ in 0..60 {
-        auto.observe_encoding(now, 1, Duration::from_millis(10), 2);
-    }
-    assert_eq!(auto.quality(), 4);
-    auto.observe_encoding(now, 47, Duration::from_millis(47 * 16), 2);
-    poll(&mut auto, 144, false);
-    poll(&mut auto, 144, true);
-    auto.observe_encoding(now, 1, Duration::from_millis(16), 2);
-    assert_eq!(auto.quality(), 4);
-    auto.observe_encoding(now, 47, Duration::from_millis(47 * 16), 2);
-    assert_eq!(auto.quality(), 3);
-    assert!(auto.retry_after.unwrap() >= now + Duration::from_secs(30));
-    auto.observe_encoding(now, 48, Duration::from_millis(48 * 8), 1);
-    assert_eq!(auto.quality(), 2);
-    auto.observe_encoding(now, 48, Duration::from_millis(48 * 8), 1);
-    assert_eq!(auto.quality(), 2);
-}
-#[test]
-fn quality_requires_sustained_headroom_and_backs_off_on_failed_promotions() {
-    let mut a = AutoQuality::new(2, 4);
-    let t = Instant::now();
-    let format = Format {
-        codec: Codec::H265,
-        chroma: 1,
-        depth: 8,
-    };
-    let sample = |a: &mut AutoQuality, rate, route, second| {
-        a.observe(
-            t + Duration::from_secs(second),
-            format,
-            (3840, 2160),
-            60,
-            true,
-            NetworkSample {
-                probe: rate,
-                lower: rate,
-                loss: 0.,
-                generation: route,
-            },
-        )
-    };
-    for s in 0..5 {
-        assert_eq!(sample(&mut a, 50_000_000, 1, s), None);
-    }
-    assert_eq!(sample(&mut a, 50_000_000, 1, 5), Some(3));
-    for s in 6..8 {
-        assert_eq!(sample(&mut a, 500_000, 1, s), None);
-    }
-    assert_eq!(sample(&mut a, 500_000, 1, 8), Some(2));
-    for s in 9..21 {
-        assert_eq!(sample(&mut a, 50_000_000, 1, s), None);
-    }
-    assert_eq!(sample(&mut a, 50_000_000, 1, 21), Some(3));
-    for s in 22..25 {
-        sample(&mut a, 500_000, 1, s);
-    }
-    assert_eq!(a.retry_after, Some(t + Duration::from_secs(40)));
-    for s in 25..31 {
-        sample(&mut a, 50_000_000, 2, s);
-    }
-    assert_eq!(a.quality(), 3);
-    a.limit(2);
-    for s in 31..50 {
-        sample(&mut a, 50_000_000, 2, s);
-    }
-    assert_eq!(a.quality(), 2);
 }

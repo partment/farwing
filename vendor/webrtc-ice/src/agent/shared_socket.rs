@@ -18,30 +18,6 @@ use super::local_port::LocalPort;
 
 type Socket = dyn Conn + Send + Sync;
 
-impl crate::candidate::CandidatePair {
-    /// Read the physical port, even if ICE has since learned a different
-    /// address for the local candidate. A lease is just a shared socket view.
-    pub fn udp_send_buffer_size(&self) -> Option<usize> {
-        fn capacity(conn: &Socket) -> Option<usize> {
-            let udp = conn.as_any().downcast_ref::<tokio::net::UdpSocket>()?;
-            socket2::SockRef::from(udp).send_buffer_size().ok()
-        }
-
-        let conn = self.local_port.get_conn()?.as_ref();
-        let socket = if let Some(lease) = conn.as_any().downcast_ref::<UdpLease>() {
-            if lease.closed.is_cancelled() {
-                return None;
-            }
-            lease.socket.as_ref()
-        } else if let Some(shared) = conn.as_any().downcast_ref::<SharedUdpSocket>() {
-            shared
-        } else {
-            return capacity(conn);
-        };
-        let raw = socket.socket.lock().ok()?.clone()?;
-        capacity(raw.as_ref())
-    }
-}
 pub(super) struct SharedUdpSocket {
     socket: StdMutex<Option<Arc<Socket>>>,
     local: SocketAddr,

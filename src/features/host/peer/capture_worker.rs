@@ -54,7 +54,6 @@ pub(super) fn capture_loop(
     let mut current: Option<((u32, u32), ((u64, Backend, Format), Color), bool, u64)> = None;
     let mut cached = None::<capture::Frame>;
     let mut last_frame = None::<Instant>;
-    let mut cadence = crate::features::host::adaptation::Cadence::new(Instant::now());
     let mut failed = std::collections::HashSet::new();
     let mut encode_errors = 0u32;
     let mut requested = None;
@@ -217,15 +216,7 @@ pub(super) fn capture_loop(
             metrics.absorb(stats);
         }
         #[cfg(target_os = "macos")]
-        {
-            let stats = std::mem::take(&mut *lock(&completed));
-            if let Some(auto) = automatic.as_mut()
-                && cadence.active(iteration_started)
-            {
-                auto.observe_encoding(iteration_started, stats.encode_count, stats.encode_total, 2);
-            }
-            metrics.absorb(stats);
-        }
+        metrics.absorb(std::mem::take(&mut *lock(&completed)));
         metrics.report(wanted.fps, screen.adapter, candidate.capability.adapter);
         let maximum_quality = negotiated.maximum_quality(
             wanted.format,
@@ -246,8 +237,7 @@ pub(super) fn capture_loop(
                         wanted.format,
                         budget_size,
                         wanted.fps,
-                        cadence.active(Instant::now())
-                            && last_frame.is_some_and(|at| at.elapsed() < Duration::from_secs(1)),
+                        last_frame.is_some_and(|at| at.elapsed() < Duration::from_secs(1)),
                         sample,
                     )
                     .is_some()
@@ -486,9 +476,6 @@ pub(super) fn capture_loop(
                 }
             }
         }
-        if transport.recovery_due() {
-            need_keyframe(&keyframe, "deferred_refresh");
-        }
         let capture_fps = transport.capture_fps(wanted.fps);
         transport.fps(capture_fps);
         let wait_ms = ((1000.0 / f64::from(capture_fps)).round() as u32).max(1);
@@ -537,16 +524,6 @@ pub(super) fn capture_loop(
                 continue;
             };
             metrics.new_frames += u64::from(raw.is_new);
-            if !cadence.allow(
-                Instant::now(),
-                last_frame,
-                transport.input_epoch().load(Ordering::Relaxed),
-                raw.is_new,
-                keyframe.load(Ordering::Acquire),
-                capture_fps,
-            ) {
-                continue;
-            }
             let size = pipeline_key.context("流水線缺少編碼尺寸")?.0;
             // 目标帧率低于刷新率时按截止时间丢帧，截止时间每次只推进一个周期：
             // 144Hz 屏上 60fps 才会 2/3 帧交替取（60fps），而不是每帧都等到
@@ -765,21 +742,16 @@ pub(super) fn capture_loop(
                 let Some(mut frame) = cached.clone() else {
                     continue;
                 };
+                if last_frame.is_some_and(|at| {
+                    at.elapsed() < Duration::from_secs_f64(1.0 / f64::from(capture_fps.min(30)))
+                }) {
+                    continue;
+                }
                 frame.captured = Instant::now();
                 frame.is_new = false;
                 frame
             }
         };
-        if !cadence.allow(
-            Instant::now(),
-            last_frame,
-            transport.input_epoch().load(Ordering::Relaxed),
-            frame.is_new,
-            keyframe.load(Ordering::Acquire),
-            capture_fps,
-        ) {
-            continue;
-        }
         // AcquireNextFrame 按桌面刷新率交付，目标帧率更低时在这里按时间戳丢弃，
         // 不能靠抓帧前 sleep 来限速，否则会稳定错过 vblank。截止时间按周期累加，
         // 144Hz 屏上 60fps 才不会掉到 48fps。
@@ -996,7 +968,8 @@ pub(super) fn capture_loop(
             if reconfigured? {
                 need_keyframe(&keyframe, "rate_reconfigured");
             }
-            // Explicit local refreshes bypass the network recovery budget.
+            // Network requests are rate-limited at their RTCP entry. Explicit
+            // quality/source controls and failed inputs must not wait 600ms.
             let force = keyframe.swap(false, Ordering::AcqRel);
             let encode_started = Instant::now();
             let timestamp = (frame.captured.duration_since(started).as_nanos() / 100) as i64;
@@ -1081,16 +1054,7 @@ pub(super) fn capture_loop(
                 force,
                 &encode_cancel,
             );
-            let elapsed = encode_started.elapsed();
-            metrics.encode.record(elapsed);
-            #[cfg(target_os = "macos")]
-            if frame.is_new
-                && !force
-                && encoded.is_ok()
-                && let Some(auto) = automatic.as_mut()
-            {
-                auto.observe_encoding(Instant::now(), 1, elapsed, 1);
-            }
+            metrics.encode.record(encode_started.elapsed());
             let encoded = encoded?;
             for output in &encoded {
                 if let Some(actual) = crate::media::video_format::parse_stream_format(
