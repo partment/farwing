@@ -1,6 +1,6 @@
 //! One CONTROL business ingress shared by SCTP and mixed KCP.
 //! Transport callbacks validate their binding, then use this same receiver.
-//! Input remains synchronous; file, display and annotation keep their owners.
+//! Input remains synchronous. File and display requests use their own handlers.
 use super::{ReportTarget, channels, screens};
 use crate::features::host::{VideoConfig, capture, lock};
 use crate::transport::uu_kcp::{ControlReceiver, UuKcpControl};
@@ -15,7 +15,6 @@ pub(super) struct ControlIngress {
     pub negotiated: Arc<crate::features::host::format::Negotiated>,
     pub input: crate::features::host::input::Receiver,
     pub files: crate::features::host::files::Receiver,
-    pub annotation: crate::features::host::annotation::Receiver,
     pub screens: Arc<tokio::sync::Mutex<screens::Screens>>,
     pub report_target: ReportTarget,
     pub kcp: UuKcpControl,
@@ -29,7 +28,6 @@ impl ControlIngress {
             negotiated,
             input,
             files,
-            annotation,
             screens,
             report_target,
             kcp,
@@ -40,16 +38,6 @@ impl ControlIngress {
             SessionRequest(Vec<u8>),
         }
         let (control_tx, mut control_rx) = mpsc::unbounded_channel::<(u16, u64, ControlWork)>();
-        struct DrawWork {
-            stream: u16,
-            input_generation: u64,
-            annotation_generation: u64,
-            text: std::sync::Weak<webrtc::data_channel::RTCDataChannel>,
-            request: crate::features::stream_control::publisher::DrawRequest,
-            at: std::time::Instant,
-        }
-        let (draw_tx, mut draw_rx) = mpsc::channel::<DrawWork>(64);
-        let control_annotation = annotation.clone();
         let control_screen = screen.clone();
         let control_config = config.clone();
         let control_stop = cancel.clone();
@@ -57,8 +45,8 @@ impl ControlIngress {
         let control_target = report_target.clone();
         let control_input = input.clone();
         let control_files = files.clone();
-        let control_receiver: crate::transport::uu_kcp::ControlReceiver = Arc::new(
-            move |stream_id, bytes| {
+        let control_receiver: crate::transport::uu_kcp::ControlReceiver =
+            Arc::new(move |stream_id, bytes| {
                 if control_stop.is_cancelled() {
                     return Ok(());
                 }
@@ -73,34 +61,6 @@ impl ControlIngress {
                     Ok(false) => {}
                     Err(error) => {
                         tracing::warn!(%error, "host CONTROL file request rejected");
-                        return Ok(());
-                    }
-                }
-                if bytes.len() <= 128 * 1024 {
-                    if let Some(request) =
-                        crate::features::stream_control::publisher::draw_request(bytes)?
-                    {
-                        let text = control_target
-                            .borrow()
-                            .text
-                            .as_ref()
-                            .and_then(std::sync::Weak::upgrade)
-                            .context("標註確認回覆通道尚未準備好")?;
-                        if let Some(annotation_generation) = control_annotation.generation(&text) {
-                            if let crate::features::stream_control::annotation::wire::PbDrawRequestKind::Toggle(toggle) = &request.command {
-                                tracing::info!(enabled=toggle.enable, carrier="CONTROL", "host annotation request received");
-                            }
-                            draw_tx
-                                .try_send(DrawWork {
-                                    stream: stream_id,
-                                    input_generation: generation,
-                                    annotation_generation,
-                                    text: Arc::downgrade(&text),
-                                    request,
-                                    at: std::time::Instant::now(),
-                                })
-                                .map_err(|_| anyhow::anyhow!("標註請求佇列不可用"))?;
-                        }
                         return Ok(());
                     }
                 }
@@ -144,41 +104,13 @@ impl ControlIngress {
                         .context("host CONTROL response queue closed")?;
                 }
                 Ok(())
-            },
-        );
+            });
         let control_kcp = kcp.clone();
         let control_stop = cancel.clone();
         let response_input = input.clone();
         let control_screens = screens.clone();
         let control_target = report_target.clone();
-        let draw_stop = cancel.clone();
-        let draw_input = input.clone();
-        // Separate bounded business work: starting the overlay must not delay
-        // CONTROL heartbeats, display replies, or the synchronous input path.
-        let draw_responses = async move {
-            loop {
-                let work =
-                    tokio::select! { _=draw_stop.cancelled()=>break, work=draw_rx.recv()=>work };
-                let Some(work) = work else {
-                    break;
-                };
-                if work.at.elapsed() >= std::time::Duration::from_secs(2)
-                    || draw_input.generation(work.stream) != Some(work.input_generation)
-                {
-                    continue;
-                }
-                let Some(text) = work.text.upgrade() else {
-                    continue;
-                };
-                if let Err(error) = annotation
-                    .receive_official(&text, work.request, work.annotation_generation)
-                    .await
-                {
-                    tracing::warn!(%error, "host CONTROL annotation request failed");
-                }
-            }
-        };
-        let response_work = async move {
+        let control_responses = tokio::spawn(async move {
             loop {
                 let item = tokio::select! { _=control_stop.cancelled()=>break, item=control_rx.recv()=>item };
                 let Some((id, generation, work)) = item else {
@@ -276,9 +208,6 @@ impl ControlIngress {
                     }
                 }
             }
-        };
-        let control_responses = tokio::spawn(async move {
-            tokio::join!(response_work, draw_responses);
         });
         (control_receiver, control_responses)
     }

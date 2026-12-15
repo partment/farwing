@@ -44,7 +44,6 @@ impl StreamControlHandle {
             state.next_sequence += 1;
             self.outgoing
                 .send(OutgoingControlMessage {
-                    annotation_generation: None,
                     sequence,
                     payload: encode_envelope(
                         sequence,
@@ -107,7 +106,6 @@ impl StreamControlHandle {
             state.next_sequence += 1;
             self.outgoing
                 .send(OutgoingControlMessage {
-                    annotation_generation: None,
                     sequence,
                     payload: PbControlMessage {
                         seq: 0,
@@ -178,7 +176,6 @@ impl StreamControlHandle {
             .encode_to_vec();
             self.outgoing
                 .send(OutgoingControlMessage {
-                    annotation_generation: None,
                     sequence,
                     payload,
                     protocol: protocol(&state),
@@ -276,7 +273,6 @@ impl StreamControlHandle {
         if self
             .outgoing
             .send(OutgoingControlMessage {
-                annotation_generation: None,
                 sequence,
                 payload,
                 protocol: protocol(state),

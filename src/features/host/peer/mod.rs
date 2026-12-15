@@ -143,7 +143,6 @@ impl Peer {
         input_policy: super::input::wire::Policy,
         deferred: Option<screens::Deferred>,
         audio_control: bool,
-        annotation_extension: bool,
         display_geometry: bool,
         diagnostics_extension: bool,
         drag_extension: bool,
@@ -613,24 +612,6 @@ impl Peer {
             ports_input,
             cancel.clone(),
         ));
-        let annotation_reports = reports.clone();
-        let annotation_lease = handle.clone();
-        let annotation_connected = connected.clone();
-        let (annotation, annotation_worker) = super::annotation::Receiver::start(
-            !data_only && !audio_only,
-            annotation_extension,
-            move || super::annotation::Context {
-                allowed: annotation_lease.requested()
-                    && annotation_connected.load(Ordering::Acquire),
-                current: annotation_reports.current.load(Ordering::Acquire),
-                screens: lock(&annotation_reports.catalog)
-                    .iter()
-                    .map(|s| s.screen.clone())
-                    .collect(),
-            },
-            cancel.clone(),
-        );
-        let state_annotation = annotation.clone();
         let state_ports = ports.clone();
         connection.on_peer_connection_state_change(Box::new(move |state| {
             tracing::info!(?state, "host peer connection state changed");
@@ -645,7 +626,6 @@ impl Peer {
                 ready.swap(state == RTCPeerConnectionState::Connected, Ordering::AcqRel);
             if was_ready && state != RTCPeerConnectionState::Connected {
                 state_ports.invalidate();
-                state_annotation.invalidate();
                 state_input.transport_lost();
                 state_audio.transport_lost();
                 state_microphone.transport_lost();
@@ -668,11 +648,9 @@ impl Peer {
                 stopped.cancel();
             }
             let dtls = state_dtls.clone();
-            let annotation = state_annotation.clone();
             let transport = state_transport.clone();
             Box::pin(async move {
                 if state == RTCPeerConnectionState::Connected {
-                    annotation.notify_hello().await;
                     if let Some(dtls) = dtls.upgrade() {
                         transport.srtp_overhead(dtls.rtp_authentication_overhead().await);
                     }
@@ -802,7 +780,6 @@ impl Peer {
             negotiated: negotiated.clone(),
             input: input.receiver(),
             files: files.clone(),
-            annotation: annotation.clone(),
             screens: screens.clone(),
             report_target: report_target.clone(),
             kcp: kcp.clone(),
@@ -817,7 +794,6 @@ impl Peer {
         let channel_audio = audio.clone();
         let channel_files = files.clone();
         let channel_ports = ports.clone();
-        let channel_annotation = annotation.clone();
         let channel_clipboard = clipboard_receiver.clone();
         let channel_control = control_receiver.clone();
         let diagnostics_binding: Arc<Mutex<Option<CancellationToken>>> = Default::default();
@@ -861,7 +837,6 @@ impl Peer {
             let clipboard = channel_clipboard.clone();
             let files = channel_files.clone();
             let ports = channel_ports.clone();
-            let annotation = channel_annotation.clone();
             let control = channel_control.clone();
             Box::pin(async move {
                 bind_channel(
@@ -876,7 +851,6 @@ impl Peer {
                     clipboard,
                     files,
                     ports,
-                    annotation,
                     control,
                 )
                 .await;
@@ -1011,7 +985,6 @@ impl Peer {
                     clipboard_worker,
                     file_worker,
                     ports_worker,
-                    annotation_worker,
                 ]);
                 stream_tasks
             },

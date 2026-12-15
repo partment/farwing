@@ -103,8 +103,6 @@ uuid = { version = "1.25.0", features = ["v4", "v5"] }
 webrtc = { path = "vendor/webrtc" }
 webrtc-srtp = "0.17.2"
 yuv = "0.8.17"
-object = { version = "0.37.3", default-features = false, features = ["read_core", "std", "pe"] }
-openuuyc-plugin-api = { path = "plugins/sdk" }
 libloading = "0.8.9"
 openuuyc-codec = { path = "crates/codec" }
 egui-winit = { version = "0.36.1", default-features = false, features = ["clipboard", "links"] }
@@ -158,7 +156,6 @@ windows = { version = "0.62.2", default-features = false, features = [
     "Win32_Graphics_Dxgi_Common",
     "Win32_Graphics_Dwm",
     "Win32_Graphics_Gdi",
-    "Win32_Graphics_GdiPlus",
     "Win32_System_Console",
     "Win32_System_Com",
     "Win32_System_Com_StructuredStorage",

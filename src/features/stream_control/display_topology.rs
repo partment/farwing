@@ -469,7 +469,6 @@ impl StreamControlHandle {
             },
         };
         let sent = self.outgoing.send(OutgoingControlMessage {
-            annotation_generation: None,
             sequence,
             payload: encode_envelope(sequence, PbPayload::RpcRequest(request.encode_to_vec())),
             protocol: protocol(&state),

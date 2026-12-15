@@ -79,15 +79,11 @@ impl StreamControlHandle {
         }
         if !open {
             state.entitlement_sync = None;
-            state.restore_input_pending = state.device_preferences.control_enabled
-                && state.viewing_enabled
-                && !state.annotation.enabled
-                && !state.annotation.toggling();
+            state.restore_input_pending =
+                state.device_preferences.control_enabled && state.viewing_enabled;
             self.microphone.disconnect();
             self.clipboard.suspend();
             state.peer_clipboard = 0;
-            state.annotation.disconnect();
-            state.annotation_extension = None;
             state.topology.disconnect();
             state.privacy.disconnect();
             state.host_settings.disconnect();
@@ -261,9 +257,6 @@ impl StreamControlHandle {
         payload: &[u8],
         source: PbMessageSource,
     ) -> Result<()> {
-        if source == PbMessageSource::Text && self.handle_native_annotation(payload)? {
-            return Ok(());
-        }
         if payload.iter().find(|byte| !byte.is_ascii_whitespace()) == Some(&b'{') {
             if source == PbMessageSource::Text && self.handle_audio_quality(payload)? {
                 return Ok(());
@@ -360,7 +353,6 @@ impl StreamControlHandle {
                     upgrade.receive(report.error_code);
                     if report.error_code == -6 {
                         state.mouse.disable();
-                        state.annotation.disconnect();
                     }
                 }
                 // Upgrade notifications are attached only to a normal owned
@@ -437,9 +429,6 @@ impl StreamControlHandle {
                                     microphone::PolicyResponse::decode(bytes.as_slice())?;
                                 self.microphone
                                     .response(header.request_id, response.error_code);
-                            }
-                            Some(PbRpcResponsePayload::DrawResp(draw)) => {
-                                state.annotation.response(header.request_id, draw)
                             }
                             Some(PbRpcResponsePayload::CaptureSetting(capture)) => {
                                 apply_capture_setting_response(

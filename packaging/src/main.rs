@@ -55,7 +55,6 @@ fn installed(manifest: &boot::Manifest) -> Option<boot::Image> {
 fn execute(args: &[OsString], gui: bool) -> Result<i32> {
     let manifest: boot::Manifest = serde_json::from_slice(MANIFEST)?;
     manifest.validate()?;
-    let source = std::env::current_exe()?;
     let installed_image = installed(&manifest);
     let reused_installation = installed_image.is_some();
     let image = if let Some(image) = installed_image {
@@ -64,15 +63,7 @@ fn execute(args: &[OsString], gui: bool) -> Result<i32> {
         boot::extract(&manifest, PAYLOAD)?
     };
     let mut command = std::process::Command::new(&image.path);
-    command
-        .args(args)
-        .env_remove(boot::READY_ENV)
-        .env_remove(boot::ORIGIN_ENV);
-    // Only an ordinary GUI uses distribution adjacency to find portable plugins.
-    // Privileged/internal roles always derive identity from their real image.
-    if gui {
-        command.env(boot::ORIGIN_ENV, &source);
-    }
+    command.args(args).env_remove(boot::READY_ENV);
     let ready = if gui {
         let name = format!(
             "Local\\OpenUUYC.Boot.{}-{}",

@@ -15,13 +15,32 @@ fn active_input(platform: i32) -> RemoteInput {
 async fn submitted(input: &RemoteInput) -> Value {
     let work = tokio::time::timeout(Duration::from_secs(1), input.next())
         .await
-        .expect("accepted keyboard event must reach the transport queue");
+        .expect("accepted input event must reach the transport queue");
     let InputWork::Event(event) = work else {
         panic!("unexpected input recovery");
     };
     let value = serde_json::from_slice(&event.event.encode()).unwrap();
     input.complete(&event, Ok(()));
     value
+}
+
+#[tokio::test]
+async fn mouse_button_edges_are_sent_once_and_only_by_the_owner() {
+    let input = active_input(1);
+    input.button(OWNER, 1, true);
+    input.button(OWNER, 1, true);
+    input.button(OWNER + 1, 1, false);
+    assert!(input.owner_holds_buttons(OWNER));
+    input.button(OWNER, 1, false);
+    input.button(OWNER, 1, false);
+    for action in ["mouse_press", "mouse_release"] {
+        assert_eq!(
+            submitted(&input).await,
+            json!({"action": action, "button": 1})
+        );
+    }
+    assert!(input.lock().queue.is_empty());
+    assert!(!input.owner_holds_buttons(OWNER));
 }
 
 #[tokio::test]

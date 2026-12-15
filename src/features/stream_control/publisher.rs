@@ -22,58 +22,6 @@ pub(crate) fn terminal_session_changed() -> Vec<u8> {
     .encode_to_vec()
 }
 
-pub(crate) struct DrawRequest {
-    pub command: super::annotation::wire::PbDrawRequestKind,
-    sequence: i64,
-    timestamp: i64,
-    request: i64,
-}
-pub(crate) fn draw_request(bytes: &[u8]) -> Result<Option<DrawRequest>> {
-    if bytes.first() == Some(&b'{') {
-        return Ok(None);
-    }
-    let message = PbControlMessage::decode(bytes)?;
-    let Some(PbPayload::RpcRequest(bytes)) = message.payload else {
-        return Ok(None);
-    };
-    let request = PbRpcRequest::decode(bytes.as_slice())?;
-    let Some(PbRpcRequestPayload::Draw(draw)) = request.payload else {
-        return Ok(None);
-    };
-    let command = draw.payload.context("標註請求缺少操作")?;
-    let header = request.request_header.context("標註請求缺少識別碼")?;
-    Ok(Some(DrawRequest {
-        command,
-        sequence: message.seq,
-        timestamp: message.timestamp,
-        request: header.request_id,
-    }))
-}
-impl DrawRequest {
-    pub fn response(&self, error_code: i32) -> Vec<u8> {
-        use super::annotation::wire::*;
-        let result = PbDrawResult { error_code };
-        let payload = match self.command {
-            PbDrawRequestKind::Stroke(_) => PbDrawResponseKind::Stroke(result),
-            PbDrawRequestKind::Clear(_) => PbDrawResponseKind::Clear(result),
-            PbDrawRequestKind::Toggle(_) => PbDrawResponseKind::Toggle(result),
-        };
-        PbControlMessage {
-            seq: self.sequence,
-            timestamp: self.timestamp,
-            payload: Some(PbPayload::RpcResponse(PbRpcResponse {
-                response_header: Some(PbResponseHeader {
-                    request_id: self.request,
-                }),
-                payload: Some(PbRpcResponsePayload::DrawResp(PbDrawResponse {
-                    payload: Some(payload),
-                })),
-            })),
-        }
-        .encode_to_vec()
-    }
-}
-
 /// Session RPCs and remembered privacy settings received on CONTROL share the
 /// TEXT response path. iOS sends both on CONTROL; on TEXT they reach the session
 /// through the business handler.

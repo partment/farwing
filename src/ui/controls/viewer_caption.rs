@@ -31,9 +31,6 @@ pub(crate) fn viewer_fullscreen_handle(ui: &mut egui::Ui) -> (egui::Response, eg
 
 #[derive(Clone, Copy)]
 pub(crate) enum ViewerCaptionIcon {
-    Plugins,
-    Annotation,
-    OneToOne,
     Mouse,
     Microphone,
     Clipboard,
@@ -148,32 +145,6 @@ fn paint_caption_icon(
                     center + egui::vec2(4.0, 8.0),
                 ],
                 stroke,
-            );
-        }
-        ViewerCaptionIcon::Annotation => super::annotation::paint_annotation_icon(
-            painter,
-            egui::Rect::from_center_size(center, egui::vec2(16., 16.)),
-            super::AnnotationIcon::Pen,
-            color,
-        ),
-        ViewerCaptionIcon::Plugins => crate::plugins::paint_plugin_icon(painter, rect, color),
-        ViewerCaptionIcon::OneToOne => {
-            for (x, y) in [(-1.0, -1.0), (1.0, -1.0), (-1.0, 1.0), (1.0, 1.0)] {
-                let corner = center + egui::vec2(x * 7.0, y * 6.0);
-                painter.line(
-                    vec![
-                        corner - egui::vec2(x * 4.0, 0.0),
-                        corner,
-                        corner - egui::vec2(0.0, y * 4.0),
-                    ],
-                    stroke,
-                );
-            }
-            painter.rect_stroke(
-                egui::Rect::from_center_size(center, egui::vec2(3.0, 3.0)),
-                0.0,
-                stroke,
-                egui::StrokeKind::Inside,
             );
         }
         ViewerCaptionIcon::Mouse => {

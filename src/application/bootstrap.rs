@@ -1,14 +1,11 @@
-//! Distribution context is ordinary-user resource location, never host authority.
+//! Startup and handoff for the optional Windows launcher.
 use anyhow::Result;
 #[cfg(windows)]
 use openuuyc_bootstrap::{Ready, Runtime};
 #[cfg(windows)]
-use std::{
-    path::PathBuf,
-    sync::{
-        Mutex, OnceLock,
-        atomic::{AtomicBool, Ordering},
-    },
+use std::sync::{
+    Mutex, OnceLock,
+    atomic::{AtomicBool, Ordering},
 };
 #[cfg(windows)]
 static RUNTIME: OnceLock<Runtime> = OnceLock::new();
@@ -24,16 +21,7 @@ pub fn initialize() -> Result<()> {
     if let Some(runtime) = Runtime::enter()? {
         let _ = RUNTIME.set(runtime);
     }
-    // SAFETY: native main calls this before spawning threads. Do not propagate
-    // untrusted bootstrap environment into services or plugin subprocesses.
-    unsafe {
-        std::env::remove_var(openuuyc_bootstrap::ORIGIN_ENV);
-    }
     Ok(())
-}
-#[cfg(windows)]
-pub(crate) fn resource_origin() -> Option<PathBuf> {
-    RUNTIME.get().and_then(|r| r.origin.clone())
 }
 #[cfg(windows)]
 pub(crate) fn cached() -> bool {
@@ -61,7 +49,6 @@ pub fn ready() {
             }
         });
 }
-/// Activation of an existing GUI must not replace its portable resource origin.
 #[cfg(windows)]
 pub fn handoff() {
     if let Some(ready) = READY.lock().unwrap_or_else(|e| e.into_inner()).take() {
@@ -71,8 +58,7 @@ pub fn handoff() {
     }
 }
 
-// Linux ships one binary with no compressed launcher in front of it: there is
-// no cached runtime to enter, no resource origin and no launcher to signal.
+// Non-Windows builds have no cached runtime or launcher to signal.
 #[cfg(not(windows))]
 pub fn initialize() -> Result<()> {
     // 必须在解析参数、开线程之前跑：它改写的是本进程的环境变量，子进程
@@ -80,10 +66,6 @@ pub fn initialize() -> Result<()> {
     #[cfg(target_os = "linux")]
     crate::platform::linux::gamescope::initialize_environment();
     Ok(())
-}
-#[cfg(not(windows))]
-pub(crate) fn resource_origin() -> Option<std::path::PathBuf> {
-    None
 }
 #[cfg(not(windows))]
 pub fn ready() {}

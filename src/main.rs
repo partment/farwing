@@ -146,11 +146,6 @@ enum Commands {
         #[arg(long, hide = true)]
         via_gui: bool,
     },
-    #[command(hide = true)]
-    PluginVideoHost,
-
-    #[command(hide = true)]
-    PluginHost { manifest: PathBuf },
     /// 自测：同一进程里既开观看又开终端
     #[command(hide = true)]
     DualProbe {
@@ -388,13 +383,11 @@ fn main() -> Result<()> {
                 openuuyc::application::terminal_attach(session.as_deref(), list, new)
             }
         }
-        Commands::PluginVideoHost => openuuyc::plugins::video::host(),
         #[cfg(windows)]
         Commands::Notification { .. } => {
             unreachable!("notification activation is handled before application startup")
         }
 
-        Commands::PluginHost { manifest } => openuuyc::plugins::host(&manifest),
         Commands::Gui {
             background,
             fps,
@@ -544,9 +537,7 @@ fn parse_cli() -> std::result::Result<Cli, clap::Error> {
 /// rather than to a console of their own.
 fn internal_role(command: &Commands) -> bool {
     match command {
-        Commands::PluginHost { .. }
-        | Commands::PluginVideoHost
-        | Commands::DisplayRecovery { .. } => true,
+        Commands::DisplayRecovery { .. } => true,
         #[cfg(windows)]
         Commands::Notification { .. }
         | Commands::Component { .. }

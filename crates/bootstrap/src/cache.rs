@@ -154,7 +154,6 @@ fn extract_at(root: &Path, manifest: &Manifest, payload: &[u8]) -> Result<Image>
 
 pub struct Runtime {
     folder: PathBuf,
-    pub origin: Option<PathBuf>,
     _image: Image,
 }
 impl Runtime {
@@ -205,15 +204,8 @@ impl Runtime {
         );
         let mut image = verify(image, &manifest)?;
         image._lease = Some(lease(&folder.join("in-use"))?);
-        let origin = std::env::var_os(ORIGIN_ENV).map(PathBuf::from).or_else(|| {
-            read_json::<Vec<u16>>(&folder.join("origin.json"))
-                .ok()
-                .filter(|v| v.len() <= 32767)
-                .map(|v| PathBuf::from(std::ffi::OsString::from_wide(&v)))
-        });
         Ok(Some(Self {
             folder: folder.into(),
-            origin,
             _image: image,
         }))
     }
@@ -222,10 +214,6 @@ impl Runtime {
     }
     pub fn ready(&self) -> Result<()> {
         let _cache = Cache::open(self.folder.parent().unwrap(), true)?;
-        if let Some(origin) = &self.origin {
-            let context: Vec<u16> = origin.as_os_str().encode_wide().collect();
-            write_json(&self.folder.join("origin.json"), &context)?;
-        }
         no_reparse(&self.folder.join("ready"))?;
         write_json(&self.folder.join("ready"), &1)?;
         Ok(())

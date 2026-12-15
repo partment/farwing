@@ -50,10 +50,9 @@ pub const ICON_STROKE: f32 = 1.35;
 pub const VIEWER_CAPTION_BUTTON: f32 = 30.0;
 /// 全屏按钮比别的按钮宽：它在最右边、又是触屏上最常点的那个。
 pub const VIEWER_FULLSCREEN_BUTTON_WIDTH: f32 = 44.0;
-/// 标题栏右侧动作区的固定宽度：每个按钮 VIEWER_CAPTION_BUTTON 再加 4px 间距，
-/// 全屏按钮按 VIEWER_FULLSCREEN_BUTTON_WIDTH 算，两头各留 4px。这是抢标题和屏标签
-/// 地方换来的，加减按钮时要跟着改，不然排在最左边（最后添加）的按钮会被裁掉。
-pub const VIEWER_ACTIONS_WIDTH: f32 = 248.0 + VIEWER_FULLSCREEN_BUTTON_WIDTH + 4.0;
+/// 四個一般按鈕和全螢幕按鈕，間距與左右留白各 4 px。
+pub const VIEWER_ACTIONS_WIDTH: f32 =
+    4.0 * (VIEWER_CAPTION_BUTTON + 4.0) + VIEWER_FULLSCREEN_BUTTON_WIDTH + 8.0;
 pub const VIEWER_FLOATING_WIDTH: f32 = 1100.0;
 /// 收起后的全屏把手刻意做窄，改由点击展开，避免鼠标移过顶边时误抢输入。
 pub const VIEWER_FULLSCREEN_HANDLE_HIT_SIZE: egui::Vec2 = egui::vec2(96.0, 12.0);
@@ -221,61 +220,3 @@ pub fn configure(ctx: &egui::Context) {
     style.interaction.selectable_labels = false;
     ctx.set_style_of(egui::Theme::Dark, style);
 }
-
-/// Graph colors communicate different node/port meanings within the same theme.
-pub mod graph {
-    use egui::Color32;
-    pub const SOURCE: Color32 = Color32::from_rgb(77, 190, 178);
-    pub const VIDEO: Color32 = Color32::from_rgb(101, 161, 240);
-    pub const OVERLAY: Color32 = Color32::from_rgb(183, 136, 235);
-    pub const INPUT: Color32 = Color32::from_rgb(232, 128, 137);
-    pub const ANALYSIS: Color32 = Color32::from_rgb(225, 180, 91);
-    pub const PORT_FRAME: Color32 = Color32::from_rgb(90, 160, 255);
-    pub const PORT_DRAW: Color32 = Color32::from_rgb(100, 215, 150);
-    pub const PORT_LAYER: Color32 = Color32::from_rgb(205, 145, 255);
-    pub const PORT_DETECTIONS: Color32 = Color32::from_rgb(240, 185, 80);
-    pub const PORT_INPUT: Color32 = Color32::from_rgb(240, 110, 110);
-    pub const PORT_ACTIVATION: Color32 = Color32::from_rgb(240, 210, 110);
-}
-pub const ANNOTATION_BUTTON: f32 = 30.0;
-pub const ANNOTATION_PANEL_MARGIN: i8 = 8;
-pub const ANNOTATION_HEADER_HEIGHT: f32 = 22.0;
-pub const ANNOTATION_ROW_GAP: f32 = 6.0;
-pub const ANNOTATION_CLEAR_WIDTH: f32 = 360.0;
-pub const ANNOTATION_WIDTH: f32 = 300.0;
-pub const ANNOTATION_TOOL_SIZE: f32 = 32.0;
-pub const ANNOTATION_TOOL_GAP: f32 = 4.0;
-pub const ANNOTATION_PICKER_WIDTH: f32 = 256.0;
-pub const ANNOTATION_COLOR_WIDTH: f32 = 100.0;
-pub const ANNOTATION_SIZE_WIDTH: f32 = 96.0;
-pub const ANNOTATION_BOARD_PICKER_WIDTH: f32 = 220.0;
-pub const ANNOTATION_BOARD_SWATCH: egui::Vec2 = egui::vec2(68.0, 54.0);
-pub const ANNOTATION_BRAND_TILE: [u8; 3] = [16, 20, 26];
-pub const ANNOTATION_BRAND_PADDING: f32 = 24.0;
-pub const ANNOTATION_BRAND_LOGO_SIZE: f32 = 56.0;
-pub const ANNOTATION_BRAND_TITLE_SIZE: f32 = 26.0;
-pub const ANNOTATION_BRAND_INFO_SIZE: f32 = 13.0;
-pub const ANNOTATION_BRAND_GAP: f32 = 16.0;
-pub const ANNOTATION_BRAND_BLUE: [u8; 3] = [67, 145, 255];
-pub const ANNOTATION_BRAND_WHITE: [u8; 3] = [231, 235, 242];
-pub const ANNOTATION_BRAND_ON_LIGHT: [[u8; 3]; 2] = [[45, 58, 76], [104, 119, 137]];
-pub const ANNOTATION_BRAND_ON_DARK: [[u8; 3]; 2] = [[223, 231, 241], [153, 174, 191]];
-pub const ANNOTATION_COLOR_PLANE_HEIGHT: f32 = 148.0;
-pub const ANNOTATION_COLOR_BAR_HEIGHT: f32 = 14.0;
-pub const ANNOTATION_BOARD_COLORS: [(&str, [u8; 3]); 3] = [
-    ("白色", [255, 255, 255]),
-    ("深色", [24, 28, 32]),
-    ("綠色", [20, 74, 58]),
-];
-pub const ANNOTATION_COLORS: [[u8; 3]; 6] = [
-    [255, 68, 68],
-    [255, 190, 64],
-    [83, 211, 159],
-    [67, 145, 255],
-    [198, 115, 255],
-    [255, 255, 255],
-];
-
-pub const POINTER_DEFAULT_SIZE: f32 = 20.0;
-pub const POINTER_LEFT_CLICK: Color32 = ACCENT;
-pub const POINTER_RIGHT_CLICK: Color32 = AMBER;

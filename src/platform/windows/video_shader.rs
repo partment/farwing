@@ -93,9 +93,6 @@ impl VideoShaderRenderer {
     pub(crate) fn set_display_aspect(&mut self, aspect: Option<(u32, u32)>) {
         self.display_aspect = aspect;
     }
-    pub(crate) fn set_rgba_shader(&mut self, shader: ID3D11PixelShader) {
-        self.rgba_pixel_shader = shader;
-    }
     const VERTEX_SHADER: &'static [u8] = include_bytes!("shaders/video_vs.cso");
     const YUV_PIXEL_SHADER: &'static [u8] = include_bytes!("shaders/video_yuv_ps.cso");
     const YUV_ARRAY_PIXEL_SHADER: &'static [u8] = include_bytes!("shaders/video_yuv_array_ps.cso");

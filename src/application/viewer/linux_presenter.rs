@@ -3440,7 +3440,6 @@ impl Player {
                     scale,
                     size,
                     self.video_size.map_or(0, |size| size.2),
-                    self.stream_control_ui.native_pixels,
                 )
             });
             if let Some(p) = placement {
@@ -3760,17 +3759,6 @@ impl Player {
             self.stream_control_ui.open = !self.stream_control_ui.open;
         }
 
-        // 这两样是 Windows 播放器里才有的东西：插件面板和批注整套界面都在那边。
-        #[cfg(target_os = "linux")]
-        for (icon, hint) in [
-            (ViewerCaptionIcon::Plugins, "Linux 主控還沒有外掛程式面板"),
-            (ViewerCaptionIcon::Annotation, "Linux 主控還沒有標註"),
-        ] {
-            row.add_enabled_ui(false, |ui| caption_button(ui, icon, false, ""))
-                .inner
-                .on_disabled_hover_text(hint);
-        }
-
         if linux_title
             && caption_button(
                 &mut row,
@@ -3782,15 +3770,6 @@ impl Player {
         {
             toggle_fullscreen(window);
         }
-
-        // 1:1 也还没做：Windows 那边只是往右下 request_inner_size，不挪窗口，
-        // Wayland 上也做得到。
-        #[cfg(target_os = "linux")]
-        row.add_enabled_ui(false, |ui| {
-            caption_button(ui, ViewerCaptionIcon::OneToOne, false, "")
-        })
-        .inner
-        .on_disabled_hover_text("Linux 主控還沒有 1:1 實際像素");
 
         // 麦克风：和 Windows 同一套判定，用的是同一份共享状态。
         let mic = self.session.stream_control.microphone().snapshot();
@@ -4897,7 +4876,6 @@ fn mac_video_placement(
     scale: f32,
     (width, height): (u32, u32),
     rotation: u16,
-    native: bool,
 ) -> Option<VideoPlacement> {
     let min = (content.min.to_vec2() * scale).round();
     let available = (content.max.to_vec2() * scale).round() - min;
@@ -4905,8 +4883,7 @@ fn mac_video_placement(
         return None;
     }
     let source = egui::vec2(width as f32, height as f32);
-    let fit = (available.x / source.x).min(available.y / source.y);
-    let factor = if native { fit.min(1.0) } else { fit };
+    let factor = (available.x / source.x).min(available.y / source.y);
     let size = (source * factor).round().max(egui::Vec2::splat(1.0));
     let origin = min + ((available - size) * 0.5).floor();
     Some(VideoPlacement {
@@ -5237,8 +5214,7 @@ fn mac_cursor_icon(kind: Option<i32>) -> egui::CursorIcon {
     }
 }
 
-/// The wire codes `RemoteInput` accepts, which are not the 1..=6 numbering the
-/// plugin hotkeys use.
+/// Button codes accepted by `RemoteInput`.
 fn mouse_button(button: MouseButton) -> Option<u32> {
     Some(match button {
         MouseButton::Left => 1,
@@ -5435,35 +5411,24 @@ mod screen_tests {
 
     #[cfg(target_os = "macos")]
     #[test]
-    fn mac_video_placement_fits_retina_and_centers_native_pixels() {
+    fn mac_video_placement_fits_and_centers_on_retina_pixels() {
         let mut rect = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1920.0, 1080.0));
-        let fit = mac_video_placement(rect, 2.0, (2560, 1440), 0, false).unwrap();
+        let fit = mac_video_placement(rect, 2.0, (2560, 1440), 0).unwrap();
         assert_eq!(
             (fit.x, fit.y, fit.width, fit.height),
             (0.0, 0.0, 3840.0, 2160.0)
         );
-        assert_eq!(
-            mac_video_placement(rect, 2.0, (3840, 2160), 0, true),
-            Some(fit)
-        );
-        let native = mac_video_placement(rect, 2.0, (2560, 1440), 0, true).unwrap();
-        assert_eq!(
-            (native.x, native.y, native.width, native.height),
-            (640.0, 360.0, 2560.0, 1440.0)
-        );
+        assert_eq!(mac_video_placement(rect, 2.0, (3840, 2160), 0), Some(fit));
         rect.min.y = 44.0;
         rect.max.x -= 0.5;
-        let rotated = mac_video_placement(rect, 2.0, (1080, 1920), 90, true).unwrap();
-        assert_eq!(
-            (rotated.x, rotated.y, rotated.rotation),
-            (1379.0, 164.0, 90)
-        );
-        let small = mac_video_placement(rect, 1.25, (3840, 2160), 0, true).unwrap();
+        let rotated = mac_video_placement(rect, 2.0, (1080, 1920), 90).unwrap();
+        assert_eq!((rotated.x, rotated.y, rotated.rotation), (1336.0, 88.0, 90));
+        let small = mac_video_placement(rect, 1.25, (3840, 2160), 0).unwrap();
         assert_eq!(
             (small.x, small.y, small.width, small.height),
             (48.0, 55.0, 2302.0, 1295.0)
         );
-        assert!(mac_video_placement(rect, 0.0, (3840, 2160), 0, false).is_none());
+        assert!(mac_video_placement(rect, 0.0, (3840, 2160), 0).is_none());
     }
     #[cfg(target_os = "macos")]
     #[test]

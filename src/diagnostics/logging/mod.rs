@@ -83,7 +83,6 @@ modules! {
     ("mouse", "滑鼠與游標", false, ["openuuyc::application::viewer::windows_mouse", "openuuyc::application::viewer::windows_cursor", "openuuyc::features::remote_cursor", "openuuyc::viewer::input"]),
     ("input", "控制傳送", false, ["openuuyc::features::remote_input", "openuuyc::transport::rtc::input"]),
     ("performance", "效能與網路統計", false, ["openuuyc::diagnostics::performance", "openuuyc::features::network_control", "openuuyc::transport::timing", "openuuyc::transport::rtcp_timing", "openuuyc::transport::rtc::clock"]),
-    ("plugins", "外掛程式宿主", false, ["openuuyc::plugins"]),
     ("ui", "介面繪製", false, ["openuuyc::ui", "openuuyc::ui_timing", "openuuyc::platform::windows::graphics", "openuuyc::platform::linux::graphics"]),
     ("webrtc", "WebRTC", true, ["webrtc", "webrtc_data", "webrtc_util", "interceptor"]),
     ("kcp", "KCP", true, ["kcp"]),
@@ -149,7 +148,6 @@ struct Runtime {
     config: PathBuf,
     directory: PathBuf,
     session: String,
-    stem: String,
     explicit_file: Option<PathBuf>,
     files: Arc<Mutex<files::Status>>,
     dropped: ErrorCounter,
@@ -233,23 +231,6 @@ fn in_journal() -> bool {
     false
 }
 
-/// All viewer children belong to this application launch.
-pub fn configure_child(command: &mut std::process::Command) {
-    if let Some(r) = RUNTIME.get() {
-        // 继承下去的 `JOURNAL_STREAM` 是父进程的流，子进程的标准错误接到哪儿由父进程
-        // 决定，留着这个变量只会让子进程以为自己也在 journal 里。
-        command.env_remove("JOURNAL_STREAM");
-        command.env("OPENUUYC_LOG_SESSION", &r.session);
-        command.env("OPENUUYC_LOG_STEM", &r.stem);
-        let state = r.state.lock().unwrap_or_else(|e| e.into_inner());
-        if let Some(filter) = &state.override_filter {
-            command.arg("--log-level").arg(filter);
-        }
-        if let Some(path) = &r.explicit_file {
-            command.arg("--log-file").arg(path);
-        }
-    }
-}
 pub fn open_directory() -> Result<()> {
     files::open_directory(&RUNTIME.get().context("記錄系統尚未初始化")?.directory)
 }
@@ -267,11 +248,15 @@ fn read_settings(path: &Path) -> Result<Option<Vec<u8>>> {
     Ok(Some(bytes))
 }
 fn decode_settings(bytes: Option<&[u8]>) -> Result<Settings> {
-    let settings = bytes
+    let mut settings: Settings = bytes
         .map(serde_json::from_slice)
         .transpose()?
         .unwrap_or_default();
-    Settings::filter(&settings)?;
+    // Keep the other log levels when an older configuration names a retired module.
+    settings
+        .modules
+        .retain(|id, _| MODULES.iter().any(|module| module.id == id));
+    settings.filter()?;
     Ok(settings)
 }
 pub fn init(level: Option<&str>, path: Option<&Path>) -> Result<LoggingGuard> {
@@ -381,7 +366,6 @@ pub fn init(level: Option<&str>, path: Option<&Path>) -> Result<LoggingGuard> {
         config,
         directory,
         session,
-        stem,
         explicit_file,
         files,
         dropped,
@@ -502,6 +486,14 @@ pub(crate) fn sync_written() {
 mod tests {
     use super::*;
     use std::sync::{Arc, Mutex};
+
+    #[test]
+    fn retired_modules_do_not_reset_other_log_levels() {
+        let bytes = br#"{"modules":{"retired":"trace","viewer":"debug"}}"#;
+        let settings = decode_settings(Some(bytes)).unwrap();
+        assert_eq!(settings.modules.len(), 1);
+        assert_eq!(settings.modules["viewer"], Level::Debug);
+    }
 
     #[derive(Clone, Default)]
     struct Captured(Arc<Mutex<Vec<u8>>>);

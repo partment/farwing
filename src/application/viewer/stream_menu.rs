@@ -64,8 +64,6 @@ pub(super) struct StreamControlUi {
     pub(super) local_error: Option<String>,
     format_confirm: Option<(i32, StreamControlSettings)>,
     #[cfg(target_os = "macos")]
-    pub(super) native_pixels: bool,
-    #[cfg(target_os = "macos")]
     pub(super) video_pixels: Option<((u32, u32), (u32, u32))>,
     #[cfg(target_os = "macos")]
     pub(super) full_chroma: bool,
@@ -81,16 +79,12 @@ pub(super) struct LocalViewSettings {
 
 #[cfg(target_os = "macos")]
 impl StreamControlUi {
-    fn pixel_controls(&mut self, ui: &mut egui::Ui) {
+    fn pixel_info(&self, ui: &mut egui::Ui) {
         let Some(((w, h), (dw, dh))) = self.video_pixels else {
             return;
         };
         let chroma = if self.full_chroma { "4:4:4" } else { "4:2:0" };
-        let scale = if (w, h) == (dw, dh) {
-            "1:1".to_owned()
-        } else {
-            format!("{:.1}%", 100.0 * dw as f32 / w as f32)
-        };
+        let scale = format!("{:.1}%", 100.0 * dw as f32 / w as f32);
         ui.add_space(crate::ui::theme::MENU_GROUP_GAP);
         ui.label(
             RichText::new(format!("串流 {w} × {h}  ·  {chroma}  ·  {scale}"))
@@ -98,25 +92,6 @@ impl StreamControlUi {
                 .color(MUTED),
         )
         .on_hover_text(format!("畫面在 Mac 上使用 {dw} × {dh} 個實體像素"));
-        ui.horizontal(|ui| {
-            for (native, label) in [(false, "符合視窗"), (true, "原始大小 1:1")] {
-                if ui
-                    .add_sized(
-                        [(WIDTH - 6.0) / 2.0, ROW_HEIGHT],
-                        egui::Button::new(label).selected(self.native_pixels == native),
-                    )
-                    .on_hover_text(if native {
-                        "保留原始像素，視窗太小時才縮小以顯示完整桌面"
-                    } else {
-                        "等比例縮放，盡量填滿視窗"
-                    })
-                    .clicked()
-                {
-                    self.native_pixels = native;
-                    ui.ctx().request_repaint();
-                }
-            }
-        });
     }
 }
 
@@ -815,7 +790,7 @@ pub(super) fn show_stream_control_window(
                                     }
                                 }
                                 #[cfg(target_os = "macos")]
-                                state.pixel_controls(ui);
+                                state.pixel_info(ui);
                                 ui.add_space(crate::ui::theme::MENU_GROUP_GAP);
                                 if menu_row(
                                     ui,

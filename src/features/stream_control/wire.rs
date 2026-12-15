@@ -1,7 +1,5 @@
 //! Protobuf wire schema and envelope encoding.
-use super::{
-    ACTION_TYPE_ECHO_REQUEST, ACTION_TYPE_ECHO_RESPONSE, annotation, display_topology, microphone,
-};
+use super::{ACTION_TYPE_ECHO_REQUEST, ACTION_TYPE_ECHO_RESPONSE, display_topology, microphone};
 use anyhow::Result;
 use prost::Message as _;
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -286,7 +284,7 @@ pub(super) struct PbRpcRequest {
     pub(super) request_header: Option<PbRequestHeader>,
     #[prost(
         oneof = "PbRpcRequestPayload",
-        tags = "2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30"
+        tags = "2,3,4,5,6,7,8,9,10,11,12,13,14,15,21,22,23,24,25,26,28,29,30"
     )]
     pub(super) payload: Option<PbRpcRequestPayload>,
 }
@@ -323,16 +321,6 @@ pub(super) enum PbRpcRequestPayload {
     QuitSuperScreen(display_topology::PbQuitSuperScreen),
     #[prost(message, tag = "15")]
     SendVideoTrack(PbSendVideoTrackRequest),
-    #[prost(bytes, tag = "16")]
-    QueryPluginSetting(Vec<u8>),
-    #[prost(bytes, tag = "17")]
-    UpdatePluginSetting(Vec<u8>),
-    #[prost(bytes, tag = "18")]
-    InstallPlugin(Vec<u8>),
-    #[prost(bytes, tag = "19")]
-    EnablePlugin(Vec<u8>),
-    #[prost(bytes, tag = "20")]
-    PluginNotification(Vec<u8>),
     #[prost(message, tag = "21")]
     VirtualAudioDriverPolicy(microphone::PolicyRequest),
     #[prost(bytes, tag = "22")]
@@ -345,8 +333,6 @@ pub(super) enum PbRpcRequestPayload {
     UpdateScreenSaver(Vec<u8>),
     #[prost(message, tag = "26")]
     EnterSuperScreen(display_topology::PbEnterSuperScreen),
-    #[prost(message, tag = "27")]
-    Draw(annotation::PbDrawRequest),
     #[prost(bytes, tag = "28")]
     TerminalCheck(Vec<u8>),
     #[prost(bytes, tag = "29")]
@@ -410,7 +396,7 @@ pub(super) struct PbRpcResponse {
     pub(super) response_header: Option<PbResponseHeader>,
     #[prost(
         oneof = "PbRpcResponsePayload",
-        tags = "2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 26, 27"
+        tags = "2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 17, 18, 19, 20, 21, 22, 24, 26, 27"
     )]
     pub(super) payload: Option<PbRpcResponsePayload>,
 }
@@ -437,16 +423,6 @@ pub(super) enum PbRpcResponsePayload {
     QuitSuperScreen(Vec<u8>),
     #[prost(message, tag = "11")]
     SendVideoTrackRsp(PbSendVideoTrackResponse),
-    #[prost(bytes, tag = "12")]
-    QueryPluginSettingRsp(Vec<u8>),
-    #[prost(bytes, tag = "13")]
-    UpdatePluginSettingRsp(Vec<u8>),
-    #[prost(bytes, tag = "14")]
-    StartDownloadAndInstallPluginRsp(Vec<u8>),
-    #[prost(bytes, tag = "15")]
-    PluginEnableNotificationRsp(Vec<u8>),
-    #[prost(bytes, tag = "16")]
-    PluginNotificationRsp(Vec<u8>),
     #[prost(bytes, tag = "17")]
     VirtualAudioDriverPolicyRsp(Vec<u8>),
     #[prost(bytes, tag = "18")]
@@ -459,8 +435,6 @@ pub(super) enum PbRpcResponsePayload {
     UpdateScreenSaverRsp(Vec<u8>),
     #[prost(bytes, tag = "22")]
     EnterSuperScreenRep(Vec<u8>),
-    #[prost(message, tag = "23")]
-    DrawResp(annotation::PbDrawResponse),
     // rpc_main.proto uses 24 and 26 for terminal responses (25 is absent).
     // Keep opaque responses in the oneof; terminal execution is not enabled.
     #[prost(bytes, tag = "24")]
@@ -609,9 +583,18 @@ pub(super) struct PbDpiScale {
 }
 
 #[cfg(test)]
-mod terminal_rpc_tests {
+mod rpc_tests {
     use super::*;
     use prost::Message;
+
+    #[test]
+    fn retired_rpc_fields_are_ignored() {
+        // Older peers may still send request field 27 or response field 23.
+        let request = PbRpcRequest::decode(&[0xda, 0x01, 0x00][..]).unwrap();
+        let response = PbRpcResponse::decode(&[0xba, 0x01, 0x00][..]).unwrap();
+        assert!(request.payload.is_none());
+        assert!(response.payload.is_none());
+    }
 
     /// The response oneof numbers the client reads, from the reference
     /// server's own `RpcResponse` descriptor. 25 is skipped there, and a
@@ -645,10 +628,6 @@ mod terminal_rpc_tests {
         assert_eq!(
             tag_of(PbRpcResponsePayload::TerminalRenameSessionRsp(vec![])),
             (26, 2)
-        );
-        assert_eq!(
-            tag_of(PbRpcResponsePayload::DrawResp(Default::default())),
-            (23, 2)
         );
         assert_eq!(
             tag_of(PbRpcResponsePayload::UserEntitlementSyncRsp(

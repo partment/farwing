@@ -1,7 +1,6 @@
 //! Windows OS and GPU drivers. No account/session ownership in this layer.
 mod adapter_type;
 pub(crate) mod amf;
-pub(crate) mod annotation;
 pub(crate) mod assist_link;
 pub(crate) mod audio_thread;
 pub(crate) mod capture;

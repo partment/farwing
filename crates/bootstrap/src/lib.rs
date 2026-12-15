@@ -3,7 +3,7 @@ use anyhow::{Context, Result, ensure};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::os::windows::{
-    ffi::{OsStrExt, OsStringExt},
+    ffi::OsStrExt,
     fs::{MetadataExt, OpenOptionsExt},
 };
 use std::{
@@ -20,7 +20,6 @@ pub use cache::extract;
 pub use cache::{Runtime, collect};
 
 pub const READY_ENV: &str = "OPENUUYC_BOOT_READY";
-pub const ORIGIN_ENV: &str = "OPENUUYC_BOOT_ORIGIN";
 pub const IMAGE: &str = "OpenUUYC.exe";
 const RECORD: &str = "manifest.json";
 const MAX_IMAGE: u64 = 256 * 1024 * 1024;

@@ -46,7 +46,6 @@ pub(crate) use wire::{
     encode_read_only_feature_flags, encode_touch_input,
 };
 
-pub(crate) mod annotation;
 mod display_settings;
 mod display_topology;
 mod host_settings;
@@ -387,7 +386,6 @@ pub(crate) struct PbHandshakeStatus {
 }
 
 pub(crate) struct OutgoingControlMessage {
-    pub annotation_generation: Option<u64>,
     pub sequence: i64,
     pub payload: Vec<u8>,
     pub protocol: StreamControlProtocol,
@@ -462,8 +460,6 @@ struct StreamControlState {
     /// when it changes.
     clipboard_ready_reported: bool,
     remote_upgrade: Option<crate::features::remote_upgrade::RemoteUpgrade>,
-    annotation: annotation::Annotation,
-    annotation_extension: Option<u64>,
     custom_bitrate_limit: u32,
     features: Option<crate::account::feature_ability::FeaturePolicy>,
     remote_notice: Option<(Instant, &'static str)>,
@@ -561,8 +557,6 @@ impl StreamControlHandle {
             clipboard_files_allowed: true,
             clipboard_ready_reported: false,
             remote_upgrade: None,
-            annotation: Default::default(),
-            annotation_extension: None,
             custom_bitrate_limit: MAX_CUSTOM_BITRATE_MBPS,
             features: None,
             device_preferences: Default::default(),

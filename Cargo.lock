@@ -3611,15 +3611,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "object"
-version = "0.37.3"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "ff76201f031d8863c38aa7f905eca4f53abbfa15f609db4277d44cd8938f33fe"
-dependencies = [
- "memchr",
-]
-
-[[package]]
 name = "oid-registry"
 version = "0.7.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3691,13 +3682,11 @@ dependencies = [
  "ksni",
  "libc",
  "libloading",
- "object",
  "openuuyc-amf-sys",
  "openuuyc-bootstrap",
  "openuuyc-codec",
  "openuuyc-h264",
  "openuuyc-nvenc-sys",
- "openuuyc-plugin-api",
  "openuuyc-vkms",
  "openuuyc-vpl-sys",
  "opusic-c",
@@ -3805,14 +3794,6 @@ version = "0.1.0"
 [[package]]
 name = "openuuyc-nvenc-sys"
 version = "0.1.0"
-
-[[package]]
-name = "openuuyc-plugin-api"
-version = "0.1.0"
-dependencies = [
- "serde",
- "serde_json",
-]
 
 [[package]]
 name = "openuuyc-vkms"

@@ -14,13 +14,10 @@ impl StreamControlHandle {
         let mut state = lock(&self.shared);
         state.mouse_transport_connected = connected;
         if !connected {
-            state.restore_input_pending = state.device_preferences.control_enabled
-                && state.viewing_enabled
-                && !state.annotation.enabled
-                && !state.annotation.toggling();
+            state.restore_input_pending =
+                state.device_preferences.control_enabled && state.viewing_enabled;
             self.microphone.disconnect();
             self.clipboard.suspend();
-            state.annotation.disconnect();
             state.peer_mouse_relative = None;
             state.cursor_sync_needed = false;
             state.cursor_desired_capture = true;
@@ -152,9 +149,6 @@ impl StreamControlHandle {
             state.mouse.disable();
         } else {
             ensure_ready(&state)?;
-            if state.annotation.enabled || state.annotation.toggling() {
-                bail!("請先關閉標註，再開啟鍵盤與滑鼠控制");
-            }
             let (relative, _) = mouse_policy(&state, mode);
             state.mouse.enable(mode, relative)?;
         }
@@ -187,13 +181,6 @@ impl StreamControlHandle {
         if !recovering
             && (!state.restore_input_pending || !state.device_preferences.control_enabled)
         {
-            return Ok(());
-        }
-        if state.annotation.enabled || state.annotation.toggling() {
-            state.restore_input_pending = false;
-            if recovering {
-                state.mouse.disable();
-            }
             return Ok(());
         }
         if !state.viewing_enabled
@@ -255,7 +242,6 @@ impl StreamControlHandle {
         let result = self.send_locked(
             state,
             OutgoingControlMessage {
-                annotation_generation: None,
                 sequence,
                 payload,
                 protocol: active_protocol,

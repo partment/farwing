@@ -21,7 +21,6 @@ pub(super) async fn bind_channel(
     clipboard: crate::features::host::clipboard::Receiver,
     files: crate::features::host::files::Receiver,
     ports: crate::features::port_mapping::host::Receiver,
-    annotation: crate::features::host::annotation::Receiver,
     control_ingress: crate::transport::uu_kcp::ControlReceiver,
 ) {
     if cancel.is_cancelled() {
@@ -33,9 +32,6 @@ pub(super) async fn bind_channel(
     kcp.bind_stream(channel.id(), control);
     if !control && !text && !file {
         return;
-    }
-    if text {
-        annotation.bind(&channel);
     }
     if text || file {
         files.bind(&channel);
@@ -76,13 +72,9 @@ pub(super) async fn bind_channel(
     let closing_files = files.clone();
     let closing_clipboard = clipboard.clone();
     let closing_ports = ports.clone();
-    let closing_annotation = annotation.clone();
     channel.on_close(Box::new(move || {
         if let Some(channel) = close_channel.upgrade() {
             closing_files.close(&channel);
-            if text {
-                closing_annotation.close(&channel);
-            }
             if file {
                 closing_ports.close(&channel);
                 closing_clipboard.close_file(&channel);
@@ -122,7 +114,6 @@ pub(super) async fn bind_channel(
         Box::pin(async {})
     }));
     let opening_target = report_target.clone();
-    let opening_annotation = annotation.clone();
     let opening_input = input.clone();
     channel.on_open(Box::new(move || {
         Box::pin(async move {
@@ -148,20 +139,10 @@ pub(super) async fn bind_channel(
             });
             // KCP can beat DCEP/on_open. Release its queued first message only
             // after this channel's handshake state and response route exist.
-            if control {
-                opening_kcp.set_control_stream(channel.id(), true);
-            }
-            if text {
-                if let Some(hello) = opening_annotation.hello(&channel) {
-                    if let Err(error) = channel.send_text_bytes(&Bytes::from(hello)).await {
-                        tracing::debug!(%error,"annotation capability send failed");
-                    }
-                }
+            if !control {
                 return;
             }
-            if file {
-                return;
-            }
+            opening_kcp.set_control_stream(channel.id(), true);
             // PB readiness belongs to this channel, not the input executor.
             // Input continues to enforce its own binding/desktop readiness.
             tracing::info!(channel = channel.label(), "host business channel opened");
@@ -184,7 +165,6 @@ pub(super) async fn bind_channel(
         let audio = audio.clone();
         let files = files.clone();
         let ports = ports.clone();
-        let annotation = annotation.clone();
         let clipboard = clipboard.clone();
         Box::pin(async move {
             if cancel.is_cancelled() {
@@ -211,14 +191,6 @@ pub(super) async fn bind_channel(
                 };
                 if let Err(error) = result {
                     tracing::warn!(%error,"native drag packet rejected");
-                }
-                return;
-            }
-            if text && crate::protocol::annotation::is_packet(&message.data) {
-                if let Some(channel) = weak.upgrade() {
-                    if let Err(error) = annotation.receive(&channel, &message.data).await {
-                        tracing::warn!(%error,"native annotation packet rejected");
-                    }
                 }
                 return;
             }
@@ -264,14 +236,6 @@ pub(super) async fn bind_channel(
                 return;
             }
             if text {
-                match annotation.receive(&channel, &message.data).await {
-                    Ok(true) => return,
-                    Ok(false) => {}
-                    Err(error) => {
-                        tracing::warn!(%error, "host annotation request rejected");
-                        return;
-                    }
-                }
                 match clipboard.receive(clipboard_generation.unwrap(), &message.data) {
                     Ok(true) => return,
                     Ok(false) => {}
@@ -349,7 +313,6 @@ pub(super) async fn bind_channel(
                     }
                     if let Some(active) = responses.media_active {
                         audio.set_media_allowed(active);
-                        annotation.viewing(active);
                     } else if responses.resume_audio {
                         audio.set_media_allowed(true);
                     }

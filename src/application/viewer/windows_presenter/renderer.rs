@@ -1,5 +1,4 @@
 //! Video presentation resources, output mode and device recovery.
-use super::plugin_video;
 use super::shader::{OFFICIAL_SHARED_TEXTURE_CACHE_SIZE, VideoShaderRenderer, VideoTextureView};
 use super::swapchain::{
     create_swap_chain, is_device_lost, swap_chain_output_size, validate_visible_geometry,
@@ -11,8 +10,7 @@ use crate::platform::graphics::create_backbuffer;
 use crate::ui::gfx::nonzero_size;
 use anyhow::{Context, Result, bail};
 use std::collections::VecDeque;
-use std::sync::atomic::Ordering;
-use std::sync::{Arc, Mutex};
+use std::sync::Mutex;
 use std::time::{Duration, Instant};
 use windows::Win32::Foundation::{CloseHandle, HANDLE, HWND, WAIT_OBJECT_0, WAIT_TIMEOUT};
 use windows::Win32::Graphics::Direct3D11::*;
@@ -27,24 +25,11 @@ pub(super) struct D3D11Presenter {
     ready: bool,
     pub(super) hwnd: HWND,
     pub(super) hdr_output: bool,
-    pub(super) input_hdr: bool,
     pub(super) hdr_output_unavailable: bool,
     pub(super) output_monitor: isize,
     pub(super) output_monitor_hdr: bool,
     pub(super) output_hdr_checked: Option<Instant>,
-    pub(super) captures: plugin_video::Captures,
-    pub(super) plugin_state: Option<Arc<crate::plugins::ChainShared>>,
-    pub(super) effects: Option<plugin_video::Engine>,
-    pub(super) effect_revision: u64,
-    pub(super) effects_cache_revision: u64,
-    pub(super) nominal_fps: f64,
-    pub(super) effect_input: Option<plugin_video::Metadata>,
-    pub(super) effect_output: Option<plugin_video::Metadata>,
-    pub(super) effect_generated: bool,
-    pub(super) drew: bool,
     pub(super) submission_wait: Duration,
-    pub(super) analysis_at: Instant,
-    pub(super) analysis_new: bool,
     pub(super) device: ID3D11Device,
     adapter: u64,
     pub(super) context: ID3D11DeviceContext,
@@ -222,7 +207,6 @@ impl D3D11Presenter {
         Ok(Self {
             hwnd,
             hdr_output: false,
-            input_hdr: false,
             hdr_output_unavailable: false,
             output_monitor: 0,
             output_monitor_hdr: false,
@@ -245,19 +229,7 @@ impl D3D11Presenter {
             size,
             content_top: 0,
             display_audit: DisplayAudit::from_environment(),
-            captures: plugin_video::Captures::default(),
-            plugin_state: None,
-            effects: None,
-            effect_revision: 0,
-            effects_cache_revision: 0,
-            nominal_fps: 60.0,
-            effect_input: None,
-            effect_output: None,
-            effect_generated: false,
-            drew: false,
             submission_wait: Duration::ZERO,
-            analysis_at: Instant::now(),
-            analysis_new: false,
         })
     }
 
@@ -522,98 +494,6 @@ impl D3D11Presenter {
     ) -> Result<()> {
         let hdr = view.color.hdr_peak_nits.is_some();
         self.ensure_output_color(hdr)?;
-        if self.input_hdr != hdr {
-            // Effect/history surfaces carry different transfer functions across
-            // SDR/HDR. Never present an old gamma frame as linear HDR, or vice versa.
-            self.effects = None;
-            self.effect_revision = u64::MAX;
-            self.effects_cache_revision = 0;
-            self.captures = plugin_video::Captures::default();
-            self.input_hdr = hdr;
-        }
-        let state = self.plugin_state.clone();
-        if let Some(state) = &state {
-            let graph = state.graph.try_lock().ok().map(|g| g.clone());
-            if let Some(graph) = graph
-                && graph.revision != self.effect_revision
-            {
-                self.effect_revision = graph.revision;
-                let candidate = if graph.nodes.is_empty() {
-                    Ok(None)
-                } else {
-                    plugin_video::Engine::new(&self.device, &graph, self.nominal_fps).map(Some)
-                };
-                match candidate {
-                    Ok(engine) => {
-                        self.effects = engine;
-                        self.effects_cache_revision = 0;
-                        self.video_renderer.reset_input_cache();
-                        state.video_failed.store(0, Ordering::Release);
-                        state
-                            .applied_revision
-                            .store(graph.revision, Ordering::Release);
-                    }
-                    Err(error) => {
-                        *mutex_lock(&state.error) = Some(format!("GPU節點準備失敗：{error}"));
-                        state
-                            .failed_revision
-                            .store(graph.revision, Ordering::Release);
-                    }
-                }
-            }
-        }
-        let taps = state
-            .as_ref()
-            .and_then(|s| {
-                s.taps.try_lock().ok().map(|t| {
-                    t.iter()
-                        .filter(|t| {
-                            t.revision == s.applied_revision.load(Ordering::Acquire)
-                                && (t.source == 0
-                                    || s.video_failed.load(Ordering::Acquire) != t.revision)
-                        })
-                        .cloned()
-                        .collect::<Vec<_>>()
-                })
-            })
-            .unwrap_or_default();
-        if self.analysis_new {
-            self.captures.feed(
-                0,
-                &self.device,
-                &self.context,
-                texture,
-                view,
-                &taps,
-                self.analysis_at,
-                true,
-            );
-        }
-        if let Some(engine) = self.effects.as_mut() {
-            let result = if self.analysis_new {
-                engine.process(
-                    &self.device,
-                    &self.context,
-                    texture,
-                    view,
-                    self.analysis_at,
-                    self.effect_input,
-                    &mut self.captures,
-                    &taps,
-                )
-            } else {
-                Ok(())
-            };
-            if let Err(error) = result {
-                if let Some(state) = &state {
-                    state.fail(format!("視訊鏈已停止：{error}"));
-                }
-                self.effects = None;
-                self.video_renderer.reset_input_cache();
-            } else {
-                return self.draw_effect_output(view.color, !self.analysis_new);
-            }
-        }
         self.submission_wait = self.begin_frame()?;
         self.video_renderer.draw(
             &self.device,
@@ -625,50 +505,11 @@ impl D3D11Presenter {
             view,
             self.size,
             self.content_top,
-        )?;
-        self.drew = true;
-        self.effect_output = self.effect_input;
-        Ok(())
-    }
-    pub(super) fn draw_effect_output(&mut self, color: RenderColor, redraw: bool) -> Result<()> {
-        let Some(engine) = self.effects.as_mut() else {
-            return Ok(());
-        };
-        let Some(state) = &self.plugin_state else {
-            return Ok(());
-        };
-        if engine.cache_revision != self.effects_cache_revision {
-            self.video_renderer.reset_input_cache();
-            self.effects_cache_revision = engine.cache_revision;
-        }
-        let due = engine.take_due(&state.skipped);
-        let fresh = due.is_some();
-        let picture = due.or_else(|| if redraw { engine.last() } else { None });
-        if let Some(picture) = picture {
-            self.submission_wait = self.begin_frame()?;
-            self.video_renderer.draw(
-                &self.device,
-                &self.context,
-                self.render_target
-                    .as_ref()
-                    .context("effect presentation target")?,
-                &picture.target.texture,
-                plugin_video::view(&picture.target, color),
-                self.size,
-                self.content_top,
-            )?;
-            self.drew = true;
-            if fresh {
-                self.effect_output = picture.metadata;
-                self.effect_generated = picture.generated;
-            }
-        }
-        Ok(())
+        )
     }
 
     pub(super) fn present(&mut self) -> Result<()> {
-        // All source reads (including plugin taps) have been submitted. The
-        // keyed mutex orders those reads; Present only consumes the backbuffer.
+        // The keyed mutex orders source reads. Present only consumes the backbuffer.
         self.release_active_input_sync();
         let flags = if self.allow_tearing {
             DXGI_PRESENT_ALLOW_TEARING

@@ -518,7 +518,6 @@ impl StreamControlHandle {
         );
         self.outgoing
             .send(OutgoingControlMessage {
-                annotation_generation: None,
                 sequence,
                 payload: encode_capture_request(sequence, request),
                 protocol: protocol(state),

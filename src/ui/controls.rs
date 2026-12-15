@@ -1369,13 +1369,6 @@ pub fn setting_row(
     };
     (response, apply, cancel)
 }
-mod annotation;
-mod annotation_color;
-pub(crate) use annotation::{
-    AnnotationIcon, annotation_board, annotation_button, annotation_clear_dialog, annotation_color,
-    annotation_frame, annotation_header, annotation_tool_button, annotation_tool_frame,
-    annotation_width,
-};
 
 mod task_status;
 pub(crate) use task_status::task_button_progress;

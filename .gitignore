@@ -41,17 +41,6 @@ vendor/**/.cargo_vcs_info.json
 !.env.example
 secrets.json
 
-# Publish only the plugin SDK and the video-filter example.
-/plugins/*
-!/plugins/README.md
-!/plugins/sdk/
-!/plugins/effects/
-!/plugins/sdk/README.md
-!/plugins/effects/README.md
-!/plugins/examples/
-/plugins/examples/*
-!/plugins/examples/filters.graph.json
-
 # Signing secrets and local debugging/build output. Public .cer/.cat driver
 # packages under assets/drivers are deliberately versioned.
 *.pfx

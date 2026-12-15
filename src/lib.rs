@@ -13,7 +13,6 @@ pub mod protocol;
 pub mod session;
 pub mod transport;
 
-pub mod plugins;
 mod ui;
 
 /// 本机自测用：同一进程里既开观看又开终端，验证两者共用一条房间 socket。

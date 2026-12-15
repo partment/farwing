@@ -38,8 +38,7 @@ pub(super) fn show_compact_performance(
     ctx.request_repaint_after(Duration::from_millis(50));
     egui::Window::new("效能摘要")
         .id(egui::Id::new("performance-compact"))
-        // This HUD has no controls. In particular, it must not become the
-        // foreground layer used by the raw-mouse and annotation hit tests.
+        // Keep the HUD out of raw mouse hit testing.
         .interactable(false)
         .anchor(egui::Align2::RIGHT_BOTTOM, [-12.0, -44.0])
         .min_width(COMPACT_HUD_WIDTH)

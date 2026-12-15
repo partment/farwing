@@ -175,7 +175,6 @@ impl StreamControlHandle {
         state.next_sequence = state.next_sequence.wrapping_add(1);
         self.outgoing
             .send(OutgoingControlMessage {
-                annotation_generation: None,
                 sequence,
                 payload: encode_envelope(sequence, payload),
                 protocol: StreamControlProtocol::CaptureSetting,

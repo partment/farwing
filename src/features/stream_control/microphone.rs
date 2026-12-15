@@ -78,7 +78,6 @@ impl StreamControlHandle {
         if self
             .outgoing
             .send(OutgoingControlMessage {
-                annotation_generation: None,
                 sequence,
                 payload,
                 protocol: StreamControlProtocol::CaptureSetting,

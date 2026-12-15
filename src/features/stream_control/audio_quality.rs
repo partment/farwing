@@ -122,7 +122,6 @@ impl StreamControlHandle {
         let (done, sent) = tokio::sync::oneshot::channel();
         self.outgoing
             .send(OutgoingControlMessage {
-                annotation_generation: None,
                 sequence: 0,
                 payload: audio_control::encode(Message::Set {
                     request: id,

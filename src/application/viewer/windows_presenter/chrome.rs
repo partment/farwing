@@ -29,7 +29,6 @@ pub(in crate::application::viewer) struct PlayerTitleBar<'a> {
     pub(in crate::application::viewer) performance: &'a PerformanceMonitor,
     pub(in crate::application::viewer) stream_control: &'a StreamControlHandle,
     pub(in crate::application::viewer) stream_control_ui: &'a mut StreamControlUi,
-    pub(in crate::application::viewer) plugin_menu_open: &'a mut bool,
     pub(in crate::application::viewer) move_state: Option<&'a mut WindowMoveState>,
 }
 
@@ -251,51 +250,7 @@ pub(in crate::application::viewer) fn player_title_bar(
     );
     if quality_button.clicked() {
         bar.stream_control_ui.open = !bar.stream_control_ui.open;
-        if bar.stream_control_ui.open {
-            *bar.plugin_menu_open = false;
-        }
     }
-    if title_icon_button(
-        &mut actions,
-        TitleIcon::Plugins,
-        *bar.plugin_menu_open,
-        "外掛程式",
-    )
-    .clicked()
-    {
-        *bar.plugin_menu_open = !*bar.plugin_menu_open;
-        if *bar.plugin_menu_open {
-            bar.stream_control_ui.open = false;
-        }
-    }
-    let annotation = bar.stream_control.annotation_snapshot();
-    action.toggle_annotation = actions
-        .add_enabled_ui(
-            !annotation.toggling
-                && (annotation.enabled
-                    || annotation.supported
-                    || bar.stream_control.snapshot().ready
-                        && bar.stream_control.remote_upgrade().is_some()),
-            |ui| title_icon_button(ui, TitleIcon::Annotation, annotation.enabled, "標註"),
-        )
-        .inner
-        .on_disabled_hover_text("目前裝置暫時不支援標註，或仍在連線中")
-        .clicked();
-    action.one_to_one = actions
-        .add_enabled_ui(
-            !bar.window.is_maximized() && bar.window.fullscreen().is_none(),
-            |ui| {
-                title_icon_button(
-                    ui,
-                    TitleIcon::OneToOne,
-                    false,
-                    "1:1 實際像素（固定左上角，空間不足時等比縮小）",
-                )
-            },
-        )
-        .inner
-        .on_disabled_hover_text("請先還原視窗")
-        .clicked();
     let control = bar.stream_control.snapshot();
     let mic = bar.stream_control.microphone().snapshot();
     let mic_hint = if mic.pending {
@@ -437,9 +392,7 @@ pub(in crate::application::viewer) struct PlayerChromeAction {
     /// 标题栏最右边那个按钮：进出全屏都走它。
     pub(in crate::application::viewer) toggle_fullscreen: bool,
     pub(in crate::application::viewer) close: bool,
-    pub(in crate::application::viewer) one_to_one: bool,
     pub(in crate::application::viewer) toggle_mouse: bool,
-    pub(in crate::application::viewer) toggle_annotation: bool,
     pub(in crate::application::viewer) drag_window: bool,
 }
 
@@ -646,41 +599,6 @@ pub(in crate::application::viewer) fn fit_window_to_aspect(
         let _ = window.request_inner_size(desired);
     }
     window.set_outer_position(contained_position(work, window.outer_size(), center));
-}
-
-pub(in crate::application::viewer) fn resize_window_one_to_one(
-    window: &Window,
-    (video_width, video_height): (u32, u32),
-    pending_aspect_size: &mut Option<PhysicalSize<u32>>,
-) {
-    let title_height = title_bar_height_pixels(window);
-    let size = window.inner_size();
-    let (max_width, max_height) = match (monitor_work_area(window), window.outer_position()) {
-        (Some(work), Ok(origin)) => {
-            let outer = window.outer_size();
-            // Only grow to the right/bottom from the existing outer origin.
-            // Reserve non-client pixels as well; never move the window to fit.
-            (
-                (work.right.saturating_sub(origin.x).max(1) as u32)
-                    .saturating_sub(outer.width.saturating_sub(size.width))
-                    .max(1),
-                (work.bottom.saturating_sub(origin.y).max(1) as u32)
-                    .saturating_sub(outer.height.saturating_sub(size.height))
-                    .max(1),
-            )
-        }
-        _ => (size.width.max(1), size.height.max(1)),
-    };
-    let max_content_height = max_height.saturating_sub(title_height).max(1);
-    let scale = 1.0_f64
-        .min(max_width as f64 / video_width.max(1) as f64)
-        .min(max_content_height as f64 / video_height.max(1) as f64);
-    let target = PhysicalSize::new(
-        (video_width as f64 * scale).round().max(1.0) as u32,
-        (video_height as f64 * scale).round().max(1.0) as u32 + title_height,
-    );
-    *pending_aspect_size = Some(target);
-    let _ = window.request_inner_size(target);
 }
 
 pub(in crate::application::viewer) fn borderless_resize(

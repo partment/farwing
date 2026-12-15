@@ -56,6 +56,17 @@ pub(crate) struct Binding {
 }
 impl Binding {
     pub fn label(self) -> String {
+        let mut names = Vec::new();
+        for (bit, name) in [(1, "Ctrl"), (2, "Shift"), (4, "Alt"), (8, "Win")] {
+            if self.modifiers & bit != 0 {
+                names.push(name.to_owned());
+            }
+        }
+        names.push(self.key_name());
+        names.join(" + ")
+    }
+
+    fn key_name(self) -> String {
         if self.key >= 96 && self.key <= 111 || self.key >= 186 {
             #[cfg(windows)]
             let name = {
@@ -71,20 +82,25 @@ impl Binding {
             let name = crate::application::viewer::linux_keyboard::key_name(self.key)
                 .map(ToOwned::to_owned);
             if let Some(name) = name {
-                let mut names = Vec::new();
-                for (bit, name) in [(1, "Ctrl"), (2, "Shift"), (4, "Alt"), (8, "Win")] {
-                    if self.modifiers & bit != 0 {
-                        names.push(name.to_owned());
-                    }
-                }
-                names.push(name);
-                return names.join(" + ");
+                return name;
             }
         }
-        crate::plugins::hotkeys::label(&crate::plugins::hotkeys::Binding {
-            key: self.key,
-            modifiers: self.modifiers,
-        })
+        match self.key {
+            65..=90 | 48..=57 => char::from_u32(u32::from(self.key))
+                .unwrap_or('?')
+                .to_string(),
+            112..=135 => format!("F{}", self.key - 111),
+            8 => "Backspace".into(),
+            9 => "Tab".into(),
+            13 => "Enter".into(),
+            27 => "Esc".into(),
+            32 => "Space".into(),
+            37 => "←".into(),
+            38 => "↑".into(),
+            39 => "→".into(),
+            40 => "↓".into(),
+            _ => format!("Key {}", self.key),
+        }
     }
 }
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -581,7 +597,7 @@ impl Editor {
                         not(windows),
                         allow(unused_mut, reason = "Keypad disambiguation is Windows-only.")
                     )]
-                    if let Some(mut key) = vk.or_else(|| crate::plugins::hotkeys::key_code(key)) {
+                    if let Some(mut key) = vk.or_else(|| key_code(key)) {
                         // egui merges keypad digits into the corresponding textual key.
                         #[cfg(windows)]
                         if (48..=57).contains(&key)
@@ -806,6 +822,55 @@ const fn modifier_released(_key: i32) -> bool {
 #[cfg(windows)]
 fn modifier_released(key: i32) -> bool {
     unsafe { windows::Win32::UI::Input::KeyboardAndMouse::GetAsyncKeyState(key) >= 0 }
+}
+
+#[test]
+fn shortcut_keys_keep_their_virtual_codes_and_labels() {
+    for (key, code, label) in [
+        (egui::Key::F, 70, "F"),
+        (egui::Key::F12, 123, "F12"),
+        (egui::Key::ArrowLeft, 37, "←"),
+    ] {
+        assert_eq!(key_code(key), Some(code));
+        let binding = Binding {
+            key: code,
+            modifiers: 7,
+        };
+        assert_eq!(binding.label(), format!("Ctrl + Shift + Alt + {label}"));
+    }
+}
+
+fn key_code(key: egui::Key) -> Option<u16> {
+    let name = key.name();
+    if name.len() == 1 {
+        let b = name.as_bytes()[0].to_ascii_uppercase();
+        if b.is_ascii_alphanumeric() {
+            return Some(u16::from(b));
+        }
+    }
+    if let Some(f) = name.strip_prefix('F').and_then(|n| n.parse::<u16>().ok())
+        && (1..=24).contains(&f)
+    {
+        return Some(111 + f);
+    }
+    Some(match key {
+        egui::Key::ArrowLeft => 37,
+        egui::Key::ArrowUp => 38,
+        egui::Key::ArrowRight => 39,
+        egui::Key::ArrowDown => 40,
+        egui::Key::Escape => 27,
+        egui::Key::Tab => 9,
+        egui::Key::Backspace => 8,
+        egui::Key::Enter => 13,
+        egui::Key::Space => 32,
+        egui::Key::Insert => 45,
+        egui::Key::Delete => 46,
+        egui::Key::Home => 36,
+        egui::Key::End => 35,
+        egui::Key::PageUp => 33,
+        egui::Key::PageDown => 34,
+        _ => return None,
+    })
 }
 
 /// US-layout virtual keys for the printable characters egui names.

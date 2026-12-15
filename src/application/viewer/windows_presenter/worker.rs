@@ -1,5 +1,4 @@
 //! Render-thread ownership, commands, frame delivery and shutdown.
-use super::plugin_video;
 use super::renderer::D3D11Presenter;
 use super::swapchain::is_device_lost;
 use crate::application::viewer::{
@@ -25,7 +24,6 @@ pub(in crate::application::viewer) enum RenderCommand {
 }
 
 pub(in crate::application::viewer) struct RenderWorker {
-    pub(in crate::application::viewer) plugins: crate::plugins::Controller,
     pub(in crate::application::viewer) frame_wake: crate::application::viewer::FrameWake,
     pub(in crate::application::viewer) commands: std_mpsc::Sender<RenderCommand>,
     pub(in crate::application::viewer) wake: std::thread::Thread,
@@ -46,8 +44,6 @@ impl RenderWorker {
         let screen_id = session.screen_id();
         let stream_control = session.stream_control.clone();
         let initial_display_aspect = stream_control.display_aspect(session.track_index);
-        let plugins = crate::plugins::Controller::new(context.clone());
-        let plugin_state = plugins.shared.clone();
         let frame_queue = Arc::clone(&session.frame_queue);
         let performance = session.performance.clone();
         let worker_shutdown = Arc::clone(&session.shutdown);
@@ -95,12 +91,6 @@ impl RenderWorker {
                     }
                     if occluded || size.width == 0 || size.height == 0 {
                         current_frame = None;
-                        if let Some(p) = presenter.as_mut() {
-                            if let Some(effects) = p.effects.as_mut() {
-                                effects.clear_history();
-                            }
-                            p.captures = plugin_video::Captures::default();
-                        }
                         let dropped = {
                             let mut queue = mutex_lock(&frame_queue);
                             let count = usize::from(queue.take().is_some());
@@ -114,10 +104,6 @@ impl RenderWorker {
                         std::thread::park();
                         continue;
                     }
-                    let chain_changed = presenter.as_ref().is_some_and(|p| {
-                        p.effect_revision != plugin_state.revision.load(Ordering::Acquire)
-                    });
-                    redraw |= chain_changed;
                     if let Some(p) = presenter.as_mut() {
                         match p.resize(size).and_then(|()| p.ready()) {
                             Ok(true) => {},
@@ -177,24 +163,17 @@ impl RenderWorker {
                         }
                         let result = (|| {
                             let p = presenter.as_mut().expect("presenter initialized");
-                            p.plugin_state = Some(plugin_state.clone());
-                            if p.effect_revision != plugin_state.revision.load(Ordering::Acquire) {
-                                let fps = performance.snapshot().receive_fps;
-                                p.nominal_fps = if fps >= 15.0 { fps } else { 60.0 };
-                            }
                             p.video_renderer.set_display_aspect(display_aspect);
-                            p.analysis_at = frame.received_at;
-                            p.analysis_new = is_new_submission || chain_changed;
                             p.resize(size).map_err(VideoRenderError::prepare)?;
                             render_thread_frame(p, frame, &performance, is_new_submission)
                         })();
                         match result {
                             Ok(()) => {
-                                if is_new_submission && presenter.as_ref().is_some_and(|p| p.drew) {
+                                if is_new_submission {
                                     stream_control
                                         .topology_frame_presented(screen_id, frame.received_at);
                                 }
-                                if first_present && presenter.as_ref().is_some_and(|p| p.drew) {
+                                if first_present {
                                     first_present = false;
                                     worker_first_presented.store(true, Ordering::Release);
                                     first_frame_repaint.request_repaint();
@@ -230,18 +209,7 @@ impl RenderWorker {
                     }
                     redraw = false;
                     if mutex_lock(&frame_queue).is_none() {
-                        if let Some(due) = presenter
-                            .as_ref()
-                            .and_then(|p| p.effects.as_ref())
-                            .and_then(|e| e.next_due())
-                        {
-                            std::thread::park_timeout(
-                                due.saturating_duration_since(Instant::now()),
-                            );
-                            redraw = true;
-                        } else {
-                            std::thread::park();
-                        }
+                        std::thread::park();
                     }
                 }
                 // GPU resources and retained samples go away before the child HWND.
@@ -258,11 +226,9 @@ impl RenderWorker {
             })
             .context("create Video Render thread")?;
         let wake = thread.thread().clone();
-        *mutex_lock(&plugins.shared.wake) = Some(wake.clone());
         session.frame_wake.install_render_thread(wake.clone());
         wake.unpark();
         Ok(Self {
-            plugins,
             frame_wake: session.frame_wake.clone(),
             commands,
             wake,
@@ -319,72 +285,46 @@ pub(in crate::application::viewer) fn render_thread_frame(
     performance: &PerformanceMonitor,
     is_new_submission: bool,
 ) -> std::result::Result<(), VideoRenderError> {
-    presenter.submission_wait = Duration::ZERO;
-    let wait = Duration::ZERO;
     let started = Instant::now();
-    presenter.drew = false;
-    presenter.effect_output = None;
-    presenter.effect_generated = false;
-    presenter.effect_input = is_new_submission.then_some(plugin_video::Metadata {
-        received_at: frame.received_at,
-        timing: RenderedFrameTiming {
-            is_new_picture: frame.is_new_picture,
-            width: frame.width,
-            height: frame.height,
-            decoded_at: frame.decoded_at,
-            local: Duration::ZERO,
-            assembly: frame.assembly_delay,
-            input_queue: frame.input_queue_delay,
-            decode_pipeline: frame.decode_pipeline_delay,
-            surface_transfer: Duration::ZERO,
-            present_wait: wait,
-            render_queue: frame.decoded_at.elapsed(),
-            sender_capture_at: frame.sender_timing.capture_at,
-            sender_capture: frame.sender_timing.capture_delay,
-            sender_encode: frame.sender_timing.encode_delay,
-            sender_pacer: frame.sender_timing.pacer_delay,
-            sender_total: frame.sender_timing.sending_delay,
-            transport: frame.sender_timing.transport_delay,
-        },
-    });
-    let result = if !presenter.analysis_new && presenter.effects.is_some() {
-        presenter.draw_effect_output(frame.color, true)
-    } else {
-        match &frame.surface {
-            RenderSurface::D3D11(surface) => presenter.draw_video(
-                surface,
-                frame.width,
-                frame.height,
-                frame.rotation,
-                frame.color,
-            ),
-            RenderSurface::CpuRgba8(pixels) => {
-                presenter.draw_cpu_video(pixels, frame.width, frame.height, frame.rotation)
-            }
+    match &frame.surface {
+        RenderSurface::D3D11(surface) => presenter.draw_video(
+            surface,
+            frame.width,
+            frame.height,
+            frame.rotation,
+            frame.color,
+        ),
+        RenderSurface::CpuRgba8(pixels) => {
+            presenter.draw_cpu_video(pixels, frame.width, frame.height, frame.rotation)
         }
-    };
-    result.map_err(VideoRenderError::prepare)?;
-    if !presenter.drew {
-        presenter.release_active_input_sync();
-        return Ok(());
     }
+    .map_err(VideoRenderError::prepare)?;
     let wait = presenter.submission_wait;
     let transfer = started.elapsed().saturating_sub(wait);
     presenter.present().map_err(|error| VideoRenderError {
         release_resources: is_device_lost(&error),
         error,
     })?;
-    if presenter.effect_generated {
-        if let Some(state) = &presenter.plugin_state {
-            state.generated.fetch_add(1, Ordering::Relaxed);
-        }
-    } else if let Some(mut metadata) = presenter.effect_output {
-        metadata.timing.local = metadata.received_at.elapsed();
-        metadata.timing.surface_transfer = transfer;
-        metadata.timing.present_wait = wait;
-        metadata.timing.render_queue =
-            started.saturating_duration_since(metadata.timing.decoded_at);
-        performance.record_rendered_frame(metadata.timing);
+    if is_new_submission {
+        performance.record_rendered_frame(RenderedFrameTiming {
+            is_new_picture: frame.is_new_picture,
+            width: frame.width,
+            height: frame.height,
+            decoded_at: frame.decoded_at,
+            local: frame.received_at.elapsed(),
+            assembly: frame.assembly_delay,
+            input_queue: frame.input_queue_delay,
+            decode_pipeline: frame.decode_pipeline_delay,
+            surface_transfer: transfer,
+            present_wait: wait,
+            render_queue: started.saturating_duration_since(frame.decoded_at),
+            sender_capture_at: frame.sender_timing.capture_at,
+            sender_capture: frame.sender_timing.capture_delay,
+            sender_encode: frame.sender_timing.encode_delay,
+            sender_pacer: frame.sender_timing.pacer_delay,
+            sender_total: frame.sender_timing.sending_delay,
+            transport: frame.sender_timing.transport_delay,
+        });
     }
     Ok(())
 }

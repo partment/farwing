@@ -25,7 +25,6 @@ pub(crate) use audio_view::AudioView;
 mod screens;
 mod stream_menu;
 
-mod annotation;
 pub(crate) mod connection_tabs;
 mod display_transition;
 mod fullscreen_chrome;

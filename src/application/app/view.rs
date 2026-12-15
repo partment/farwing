@@ -48,7 +48,6 @@ enum Page {
     Shortcuts,
     Notifications,
     Logs,
-    Plugins,
     TerminalSessions,
     About,
 }
@@ -65,7 +64,6 @@ impl Page {
             Self::Shortcuts => "快速鍵設定",
             Self::Notifications => "通知設定",
             Self::Logs => "記錄設定",
-            Self::Plugins => "外掛程式管理",
             Self::TerminalSessions => "終端機工作階段",
             Self::About => "關於",
         }
@@ -102,8 +100,6 @@ pub(super) struct CenterUi {
     /// 上一次给终端服务续期的时刻；面板开着时每两秒一次。
     pub(super) terminal_last_touch: Option<Instant>,
     pub(super) shortcuts: crate::application::viewer_shortcuts::Editor,
-
-    plugins: crate::plugins::Manager,
 }
 
 struct DeviceEdit {
@@ -172,7 +168,6 @@ enum Icon {
     Edit,
     Logout,
     Logs,
-    Plugins,
     Keyboard,
     Bell,
     Diagnostics,
@@ -233,9 +228,6 @@ fn paint_icon(p: &egui::Painter, rect: egui::Rect, icon: Icon, color: Color32) {
                 s,
             ));
             p.line_segment([q(1.0, 3.0), q(5.0, 3.0)], s);
-        }
-        Icon::Plugins => {
-            crate::plugins::paint_plugin_icon(p, rect, color);
         }
         Icon::Logs => {
             p.rect_stroke(
@@ -724,8 +716,6 @@ impl DeviceCenterApp {
                     self.notifications_page(ui);
                 } else if self.center_ui.page == Page::Logs {
                     self.logs_page(ui);
-                } else if self.center_ui.page == Page::Plugins {
-                    self.center_ui.plugins.show(ui);
                 } else if self.center_ui.page == Page::About {
                     self.about_page(ui);
                 } else if self.center_ui.page == Page::Management {
@@ -1001,15 +991,6 @@ impl DeviceCenterApp {
             self.center_ui.page == Page::Notifications,
         ) {
             self.center_ui.page = Page::Notifications;
-        }
-        if nav_item(
-            ui,
-            Icon::Plugins,
-            "外掛程式管理",
-            None,
-            self.center_ui.page == Page::Plugins,
-        ) {
-            self.center_ui.page = Page::Plugins;
         }
         if nav_item(
             ui,

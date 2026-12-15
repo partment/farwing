@@ -315,7 +315,7 @@ impl crate::ui::App for Maintenance {
                             ui.checkbox(&mut self.removal.remove_audio_driver, "同時解除安裝 OpenUUYC 虛擬音效卡" );
                             ui.checkbox(&mut self.removal.remove_data, "同時刪除本機 OpenUUYC 資料");
                             if self.removal.remove_data {
-                                ui.label(egui::RichText::new("刪除登入資訊、設定、外掛程式、快取和記錄，下次使用需重新登入。").color(theme::AMBER));
+                                ui.label(egui::RichText::new("刪除登入資訊、設定、快取和記錄，下次使用需重新登入。").color(theme::AMBER));
                             }
                         } else if ui.link("開啟已安裝版本").clicked() {
                             self.open_installed(ui.ctx());

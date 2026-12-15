@@ -683,7 +683,6 @@ impl Router {
             }
             let edge = key.edge;
             if key.route == Route::Local {
-                crate::plugins::hotkeys::key_event(0, edge.key, edge.down);
                 let i = usize::from(edge.key);
                 self.dispatch_down[i] = edge.down;
                 self.sampled[i] = false;
@@ -942,7 +941,7 @@ impl Router {
         }
         if was_isolated {
             // Repeats inherited from the previous owner must not execute a
-            // newly bound local shortcut/plugin either. UP only ends quarantine.
+            // newly bound local shortcut either. UP only ends quarantine.
             self.blocked[index] = down;
             self.finish_neutral();
             return was_consumed;
@@ -1016,12 +1015,6 @@ impl Router {
                 self.blocked[index] = false;
             }
             return true;
-        }
-        if let Some(target) = &self.target {
-            if crate::plugins::hotkeys::key_event(target.owner, vk, down) {
-                self.consumed[index] = down;
-                return true;
-            }
         }
         if self.finish_neutral() {
             self.blocked[index] = down;

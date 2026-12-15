@@ -254,8 +254,6 @@ impl DataChannels {
                     if local_channel && let Some(channel)=drag_channel.upgrade() {
                         if let Err(error) = stream_control.drag_drop().receive(&channel, &message.data, label == "FILE_DATA_CHANNEL") { tracing::warn!(%error,"invalid native drag message"); }
                     }
-                } else if label == "TEXT_DATA_CHANNEL" && crate::protocol::annotation::is_packet(&message.data) {
-                    if let Err(error)=stream_control.handle_native_annotation(&message.data) {tracing::warn!(%error,"invalid native annotation message");}
                 } else if matches!(label.as_str(), "TEXT_DATA_CHANNEL" | "FILE_DATA_CHANNEL") && !message.data.starts_with(b"{")
                     && stream_control.file_transfer().receive(&message.data).await.unwrap_or_else(|error| {
                         tracing::warn!(%error,"invalid file transfer message"); false
@@ -329,8 +327,6 @@ pub(super) async fn send_official_control_messages(
     const PB_CONNECT_MAX_ATTEMPTS: u32 = 30;
     let notifications = stream_control.protocol_notifications();
     let mut generation = None;
-    let mut annotation_tick = tokio::time::interval(Duration::from_millis(16));
-    annotation_tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
     let mut attempts = 0_u32;
     let mut timer: Option<tokio::time::Interval> = None;
     loop {
@@ -358,7 +354,6 @@ pub(super) async fn send_official_control_messages(
         }
         tokio::select! {
             _ = &mut changed => continue,
-            _ = annotation_tick.tick() => stream_control.annotation_tick(),
             _ = async {
                 if let Some(timer) = timer.as_mut() { timer.tick().await; }
                 else { std::future::pending::<()>().await; }
@@ -386,10 +381,6 @@ pub(super) async fn send_official_control_messages(
             message = messages.recv() => {
                 let Some(mut message) = message else { break; };
                 if message.completion.as_ref().is_some_and(|done| done.is_closed()) { continue; }
-                if let Some(generation) = message.annotation_generation {
-                    if !stream_control.annotation_message_current(message.sequence, generation) { continue; }
-                }
-                let is_annotation = message.annotation_generation.is_some();
                 let payload = Bytes::from(message.payload);
                 let is_screen_request = message.completion.is_some();
                 let sent = text_channel.send_text_bytes(&payload);
@@ -401,14 +392,12 @@ pub(super) async fn send_official_control_messages(
                 match result {
                     Ok(bytes) => {
                         if let Some(done) = message.completion { let _ = done.send(Ok(())); }
-                        if is_annotation { tracing::debug!(sequence = message.sequence, bytes, "annotation request sent"); }
-                        else { tracing::info!(sequence = message.sequence, bytes, is_screen_request, protocol = message.protocol.label(), "viewing control request sent"); }
+                        tracing::info!(sequence = message.sequence, bytes, is_screen_request, protocol = message.protocol.label(), "viewing control request sent");
                     }
                     Err(error) => {
                         let description = error.to_string();
                         if let Some(done) = message.completion { let _ = done.send(Err(description.clone())); }
-                        if is_annotation { stream_control.annotation_send_failed(message.sequence, &description); }
-                        else if !is_screen_request { stream_control.mark_send_failed(message.sequence, &description); }
+                        if !is_screen_request { stream_control.mark_send_failed(message.sequence, &description); }
                         tracing::warn!(sequence = message.sequence, %error, "runtime viewer request send failed");
                     }
                 }
@@ -467,7 +456,6 @@ pub(super) async fn send_remote_input(
         let fast = std_mutex_lock(&motion)
             .upgrade()
             .filter(|c| c.ready_state() == RTCDataChannelState::Open);
-        let timeout = event.event.send_timeout();
         let send = async {
             let release = event.event.release();
             if !release {
@@ -557,7 +545,7 @@ pub(super) async fn send_remote_input(
         let result = tokio::select! {
             biased;
             _ = mouse.epoch_cancelled(epoch) => Err(anyhow::anyhow!("滑鼠連線代次已變更")),
-            result = tokio::time::timeout(timeout,send) => result
+            result = tokio::time::timeout(Duration::from_secs(1), send) => result
                 .map_err(|_| { timed_out = true; match kcp.send_failure_reason() {
                     Some(reason) => anyhow::anyhow!("鍵盤與滑鼠輸入傳送逾時：{reason}"),
                     None => anyhow::anyhow!("鍵盤與滑鼠輸入傳送逾時"),
@@ -585,10 +573,8 @@ pub(super) async fn send_remote_input(
             let kind = match event.event {
                 InputEvent::Key { .. } => "keyboard",
                 InputEvent::CapsLock { .. } => "keyboard_lock_state",
-                InputEvent::Button { .. } | InputEvent::AssistButton { .. } => "button",
-                InputEvent::Relative { .. }
-                | InputEvent::Absolute { .. }
-                | InputEvent::Correction { .. } => "movement",
+                InputEvent::Button { .. } => "button",
+                InputEvent::Relative { .. } | InputEvent::Absolute { .. } => "movement",
                 InputEvent::Wheel { .. } => "wheel",
                 InputEvent::Touch { .. } => "touch",
                 InputEvent::Heartbeat => "keyboard_heartbeat",

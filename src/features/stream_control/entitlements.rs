@@ -133,7 +133,6 @@ impl StreamControlHandle {
             };
             self.outgoing
                 .send(OutgoingControlMessage {
-                    annotation_generation: None,
                     sequence,
                     payload: wire::encode_envelope(
                         sequence,

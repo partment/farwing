@@ -405,8 +405,6 @@ impl Session {
                     == Some(1);
                 let diagnostics_extension =
                     streamer.get("openuuyc_diagnostics").and_then(Value::as_u64) == Some(1);
-                let annotation_extension =
-                    streamer.get("openuuyc_annotation").and_then(Value::as_u64) == Some(1);
                 let display_geometry = streamer
                     .get("openuuyc_display_geometry")
                     .and_then(Value::as_u64)
@@ -611,7 +609,6 @@ impl Session {
                             ),
                             deferred,
                             audio_control,
-                            annotation_extension,
                             display_geometry,
                             diagnostics_extension,
                             drag_extension,

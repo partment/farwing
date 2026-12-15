@@ -39,16 +39,6 @@ impl DisplayAspect {
             Self::UltraWide => Some((21, 9)),
         }
     }
-    pub fn size(video: (u32, u32), ratio: Option<(u32, u32)>) -> (u32, u32) {
-        match ratio {
-            Some((w, h)) if w > 0 && h > 0 => (
-                ((u64::from(video.1) * u64::from(w) + u64::from(h) / 2) / u64::from(h))
-                    .clamp(1, u64::from(u32::MAX)) as u32,
-                video.1,
-            ),
-            _ => video,
-        }
-    }
 }
 
 pub(crate) fn dimensions(quality: i32) -> (u32, u32) {

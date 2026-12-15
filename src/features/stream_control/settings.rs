@@ -212,7 +212,6 @@ impl StreamControlHandle {
             state.last_error = None;
             state.last_notice = None;
             let outgoing = OutgoingControlMessage {
-                annotation_generation: None,
                 sequence,
                 payload,
                 protocol: active_protocol,
@@ -385,7 +384,6 @@ pub(super) fn prepare_initial_capture_sync(
         "official initial capture-setting snapshot prepared"
     );
     Ok(Some(OutgoingControlMessage {
-        annotation_generation: None,
         sequence,
         payload,
         protocol: active_protocol,
