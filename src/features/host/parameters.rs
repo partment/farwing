@@ -196,14 +196,42 @@ pub(super) fn capture_fps(requested: u32, target: u32, budget: u32) -> u32 {
         return requested;
     }
     ((requested as f64 * (budget as f64 / target as f64).sqrt()).round() as u32)
-        .clamp(requested.min(12), requested)
+        // Keep the clock valid even when there is no media allocation.
+        // The capture worker skips encoding below MIN_ENCODER_RATE.
+        .max(1)
+        .min(requested)
+}
+
+// Apply once to the effective target after display, codec and account limits.
+pub(super) fn smooth_fps_floor(target: u32) -> u32 {
+    target.div_ceil(2).max(30).min(target)
 }
 
 #[test]
-fn capture_limit_recovers_without_changing_low_user_framerates() {
+fn smooth_fps_floor_rounds_up_and_never_exceeds_the_target() {
+    for (target, floor) in [
+        (8, 8),
+        (24, 24),
+        (30, 30),
+        (45, 30),
+        (60, 30),
+        (61, 31),
+        (75, 38),
+        (90, 45),
+        (120, 60),
+        (144, 72),
+    ] {
+        assert_eq!(smooth_fps_floor(target), floor);
+    }
+}
+#[test]
+fn capture_limit_follows_delivery_and_recovers_to_the_original_target() {
     assert_eq!(capture_fps(90, 8_000_000, 2_000_000), 45);
     assert_eq!(capture_fps(90, 8_000_000, 8_000_000), 90);
-    assert_eq!(capture_fps(8, 8_000_000, 120_000), 8);
+    assert_eq!(capture_fps(60, 8_000_000, 120_000), 7);
+    assert_eq!(capture_fps(8, 8_000_000, 120_000), 1);
+    assert_eq!(capture_fps(8, 8_000_000, 8_000_000), 8);
+    assert_eq!(capture_fps(144, 8_000_000, 0), 1);
 }
 pub(crate) struct AutoQuality {
     current: i32,

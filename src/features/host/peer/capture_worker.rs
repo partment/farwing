@@ -29,6 +29,56 @@ fn need_keyframe(flag: &AtomicBool, reason: &'static str) {
     flag.store(true, Ordering::Release);
 }
 
+// Accumulate repeat deadlines so rounding each capture wait to whole
+// milliseconds cannot turn a 60 FPS idle target into one frame every 24 ms.
+fn repeat_deadline(last: Instant, previous_tick: Option<Instant>, fps: u32) -> Instant {
+    let period = Duration::from_secs_f64(1.0 / f64::from(fps));
+    let tick = previous_tick
+        .filter(|&at| at <= last && last.duration_since(at) < period)
+        .unwrap_or(last);
+    tick + period
+}
+
+fn capture_wait_ms(now: Instant, repeat_at: Option<Instant>, limit: u32) -> u32 {
+    let Some(deadline) = repeat_at else {
+        return limit;
+    };
+    deadline
+        .saturating_duration_since(now)
+        .as_nanos()
+        .div_ceil(1_000_000)
+        .clamp(1, u128::from(limit)) as u32
+}
+
+#[test]
+fn idle_capture_waits_follow_fractional_deadlines_without_catch_up_bursts() {
+    let start = Instant::now();
+    for (target, idle) in [(30, 30), (60, 30), (90, 45), (120, 60), (144, 72)] {
+        let limit = (1000.0 / f64::from(target)).round() as u32;
+        let mut last = start;
+        let mut tick = None;
+        for i in 0..idle {
+            let due = repeat_deadline(last, tick, idle);
+            let mut now = last + Duration::from_micros(300 + i as u64 * 10);
+            while now < due {
+                let ms = capture_wait_ms(now, Some(due), limit);
+                assert!((1..=limit).contains(&ms));
+                now += Duration::from_millis(u64::from(ms));
+            }
+            tick = Some(due);
+            last = now;
+        }
+        assert!((last.duration_since(start).as_secs_f64() - 1.0).abs() < 0.0011);
+        let stalled = last + Duration::from_secs(2);
+        assert_eq!(capture_wait_ms(stalled, tick, limit), 1);
+        assert_eq!(capture_wait_ms(stalled, None, limit), limit);
+        assert_eq!(
+            repeat_deadline(stalled, tick, idle),
+            stalled + Duration::from_secs_f64(1.0 / f64::from(idle))
+        );
+    }
+}
+
 pub(super) fn capture_loop(
     mut screen: capture::Screen,
     handle: Lease,
@@ -87,6 +137,7 @@ pub(super) fn capture_loop(
     // 目标帧率低于刷新率时的下一个放行时刻，按周期累加而不是按上一帧加固定
     // 时长，否则 144Hz 屏上的 60fps 会被卡成 48fps。
     let mut next_frame_at = None::<Instant>;
+    let mut last_repeat_tick = None;
 
     let mut effective_config: Option<((VideoConfig, MediaPolicy), VideoConfig)> = None;
     while !cancel.is_cancelled() && handle.requested() {
@@ -476,9 +527,18 @@ pub(super) fn capture_loop(
                 }
             }
         }
-        let capture_fps = transport.capture_fps(wanted.fps);
+        let (capture_fps, idle_fps) = transport.capture_rates(wanted.fps, wanted.background_track);
         transport.fps(capture_fps);
-        let wait_ms = ((1000.0 / f64::from(capture_fps)).round() as u32).max(1);
+        // Recheck the link even if its temporary allowance falls to a few FPS.
+        let wait_ms = ((1000.0 / f64::from(capture_fps)).round() as u32).clamp(1, 100);
+        if let Some(last) = last_frame {
+            let period = Duration::from_secs_f64(1.0 / f64::from(capture_fps));
+            // A slow link may have scheduled the next frame far in the future.
+            // On recovery, restore the current cadence immediately.
+            if next_frame_at.is_some_and(|at| at > last + period) {
+                next_frame_at = Some(last + period);
+            }
+        }
         let capture_started = Instant::now();
         // AcquireNextFrame already blocks until the next desktop present (or
         // this timeout). Sleeping to a separate deadline first makes the loop
@@ -661,8 +721,11 @@ pub(super) fn capture_loop(
                 continue;
             }
         }
+        let repeat_at = last_frame
+            .filter(|_| cached.is_some())
+            .map(|at| repeat_deadline(at, last_repeat_tick, idle_fps));
         let captured = desktop.as_mut().context("缺少擷取源")?.next(
-            wait_ms,
+            capture_wait_ms(Instant::now(), repeat_at, wait_ms),
             wanted.quality,
             wanted.cursor_capture,
             wanted.color.is_hdr(),
@@ -742,12 +805,11 @@ pub(super) fn capture_loop(
                 let Some(mut frame) = cached.clone() else {
                     continue;
                 };
-                if last_frame.is_some_and(|at| {
-                    at.elapsed() < Duration::from_secs_f64(1.0 / f64::from(capture_fps.min(30)))
-                }) {
+                let now = Instant::now();
+                if repeat_at.is_some_and(|at| now < at) {
                     continue;
                 }
-                frame.captured = Instant::now();
+                frame.captured = now;
                 frame.is_new = false;
                 frame
             }
@@ -1173,6 +1235,7 @@ pub(super) fn capture_loop(
             need_keyframe(&keyframe, "force_retry");
         }
         last_frame = Some(frame.captured);
+        last_repeat_tick = if frame.is_new { None } else { repeat_at };
         if !encoded.is_empty() {
             let diagnostics = super::super::ActiveEncoding {
                 preferred_gpu: negotiated.preference().0,

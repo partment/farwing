@@ -651,9 +651,8 @@ impl Transport {
         }
         self.0.feedback_wake.notify_waiters();
     }
-    pub(crate) fn capture_fps(&self, requested: u32) -> u32 {
-        let controller = lock(&self.0.controller);
-        super::parameters::capture_fps(requested, controller.target, controller.send_budget())
+    pub(super) fn capture_rates(&self, fps: u32, background: bool) -> (u32, u32) {
+        lock(&self.0.controller).capture_rates(fps, background)
     }
     pub(crate) fn media_rate(&self) -> u32 {
         let controller = lock(&self.0.controller);
@@ -801,11 +800,7 @@ impl Transport {
             tokio::select! { _=self.0.cancel.cancelled()=>break, _=interval.tick()=>{} }
             let mut controller = lock(&self.0.controller);
             controller.tick(self.0.queued.load(Ordering::Relaxed) as usize);
-            if controller.link_pressure()
-                || controller.burst_loss()
-                || controller.feedback_stalled()
-                || controller.send_budget() < controller.target
-            {
+            if controller.impaired() {
                 let bytes = super::allocation::bulk_window(
                     controller.send_budget(),
                     controller.rtt.ms().max(0) as u64,

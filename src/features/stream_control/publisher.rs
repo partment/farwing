@@ -971,7 +971,7 @@ fn official_fps_survives_capture_settings_and_respects_each_track() -> Result<()
         let mut video = prepared.config;
         assert_eq!(video.fps, initial);
         assert_eq!(video.bitrate_override_bps, None);
-        video.background_fps = Some(10);
+        video.background_track = true;
         video.refresh_fps();
         receive(
             &message,
@@ -981,8 +981,10 @@ fn official_fps_survives_capture_settings_and_respects_each_track() -> Result<()
             &prepared.negotiated,
         )?;
         assert_eq!((video.requested_fps, video.fps_limit), (60, 45));
-        assert_eq!(video.fps, 10);
-        video.background_fps = None;
+        assert_eq!(video.fps, after);
+        assert_eq!(video.output_fps(144), after.div_ceil(2).max(30).min(after));
+        assert_eq!(video.output_fps(60), after.min(30));
+        video.background_track = false;
         video.refresh_fps();
         assert_eq!(video.output_fps(75), after.min(75));
         assert_eq!(video.output_fps(240), after);

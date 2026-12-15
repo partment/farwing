@@ -337,13 +337,35 @@ impl Controller {
         });
         self.apply(update);
     }
+    // Use the same delivery signals for frame pacing, capture and bulk transfers.
+    pub(super) fn impaired(&self) -> bool {
+        self.burst_loss()
+            || self.feedback_stalled()
+            || self.send_budget() < self.target
+            || self.link_pressure()
+    }
+
+    /// New frames and cached repeats respectively. The encoder's configured
+    /// rate stays stable when congestion comes and goes.
+    pub(super) fn capture_rates(&self, fps: u32, background: bool) -> (u32, u32) {
+        use super::parameters::{capture_fps, smooth_fps_floor};
+        if self.impaired() {
+            let requested = if background { fps.min(10) } else { fps };
+            let active = capture_fps(requested, self.target, self.send_budget());
+            return (active, active.min(30));
+        }
+        // The background encoder already runs at the floor for its screen.
+        let idle = if background {
+            fps
+        } else {
+            smooth_fps_floor(fps)
+        };
+        (fps, idle)
+    }
     // Bytes per second and bytes per burst. Queue age cannot create bandwidth.
     pub fn pacing_limits(&self) -> (f64, f64) {
         let budget = self.send_budget();
-        let impaired = self.burst_loss()
-            || self.feedback_stalled()
-            || budget < self.target
-            || self.link_pressure();
+        let impaired = self.impaired();
         let rate = if impaired {
             f64::from(budget.max(120_000)) * 1.10 / 8.0
         } else {
@@ -712,6 +734,57 @@ mod tests {
         c.origin -= std::time::Duration::from_secs(2);
         assert!(!c.random_loss());
     }
+    #[test]
+    fn smooth_fps_floor_yields_to_congestion_and_returns_on_recovery() {
+        let mut controller = Controller::new(Bounds {
+            reservation: 300_000,
+            maximum: 8_000_000,
+            initial: 8_000_000,
+            probe: 0,
+        });
+        let mut config = crate::features::host::VideoConfig {
+            fps: 144,
+            ..Default::default()
+        };
+        let rates = |c: &Controller, v: &crate::features::host::VideoConfig| {
+            c.capture_rates(v.output_fps(144), v.background_track)
+        };
+        assert_eq!(rates(&controller, &config), (144, 72));
+        config.background_track = true;
+        assert_eq!(rates(&controller, &config), (72, 72));
+
+        // Simulate a short burst of loss before the bandwidth estimate changes.
+        let now = controller.now().us();
+        for seq in 0..3 {
+            controller
+                .delivery
+                .observe(seq, now, None, 1000, now, controller.target);
+        }
+        assert_eq!(rates(&controller, &config), (10, 10));
+        config.background_track = false;
+        assert_eq!(rates(&controller, &config), (144, 30));
+        controller.origin -= std::time::Duration::from_secs(1);
+        assert_eq!(rates(&controller, &config), (144, 72));
+
+        // A sustained slowdown permits the active stream to fall below 30.
+        let mut arrival = now;
+        for seq in 3..=2400 {
+            let sent = now + seq * 1000;
+            arrival += if seq < 610 { 40_000 } else { 1000 };
+            controller
+                .delivery
+                .observe(seq, sent, Some(arrival), 1000, arrival, controller.target);
+            if seq == 600 {
+                let (active, idle) = rates(&controller, &config);
+                assert!(active < 30 && idle <= active);
+                config.background_track = true;
+                assert!(rates(&controller, &config).0 < 10);
+                config.background_track = false;
+            }
+        }
+        assert_eq!(rates(&controller, &config), (144, 72));
+    }
+
     #[test]
     fn pacing_limits_keyframes_even_when_the_sender_queue_is_large() {
         let mut c = Controller::new(Bounds {

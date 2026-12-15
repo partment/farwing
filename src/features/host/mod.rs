@@ -67,7 +67,7 @@ pub(crate) struct VideoConfig {
     pub fps_limit: u32,
     /// Preserve both controller fields above for reconnects and capture changes.
     pub fps_override: Option<FrameRateOverride>,
-    pub background_fps: Option<u32>,
+    pub background_track: bool,
     pub bitrate: u32,
     /// Local ceiling, independent of the controller's mutable capture settings.
     pub bitrate_override_bps: Option<u32>,
@@ -94,7 +94,7 @@ impl Default for VideoConfig {
             requested_fps: 30,
             fps_limit: 144,
             fps_override: None,
-            background_fps: None,
+            background_track: false,
             bitrate: 8_000_000,
             bitrate_override_bps: None,
             quality: 2,
@@ -121,13 +121,16 @@ impl VideoConfig {
             self.requested_fps.min(self.fps_limit),
             FrameRateOverride::ceiling,
         );
-        self.fps = ceiling
-            .min(self.maximum_fps)
-            .min(self.background_fps.unwrap_or(u32::MAX));
+        self.fps = ceiling.min(self.maximum_fps);
     }
 
     pub(super) fn output_fps(&self, refresh_hz: u32) -> u32 {
-        self.fps.min(refresh_hz).max(1)
+        let target = self.fps.min(refresh_hz).max(1);
+        if self.background_track {
+            parameters::smooth_fps_floor(target)
+        } else {
+            target
+        }
     }
 }
 

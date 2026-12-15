@@ -28,13 +28,6 @@ use webrtc::{
 
 pub(crate) const TRACK_COUNT: usize = 5;
 
-/// 没被主控看着、也没有被显式要过的那几路，用低帧持续发送。
-///
-/// 官方 macOS 主控把一块屏拖成独立窗口时不会告诉被控端，切页签也只换本地渲染
-/// 轨道（见 `prefill` 的注释）；靠「切了再拉起来」会黑一下，靠「全都满帧」又要
-/// 多花一份编码。低帧常发是那条中间线：编码量和码率都按帧率比例掉。
-const AWAY_FPS: u32 = 10;
-
 #[derive(Clone, Copy, Debug)]
 pub(super) enum ModeList {
     Enumerate,
@@ -407,7 +400,7 @@ impl Screens {
     pub(crate) fn set_media_default(&mut self, config: VideoConfig) {
         self.base = config;
         // The background throttle belongs to this track, never to a new screen.
-        self.base.background_fps = None;
+        self.base.background_track = false;
         self.base.refresh_fps();
     }
     pub(crate) fn handshake_source(&self) -> Option<capture::Screen> {
@@ -756,11 +749,8 @@ impl Screens {
         }
         Ok(())
     }
-    /// 把每块屏铺到一路已登记的轨道上，最后把「主控正在看的那块」放进唯一的
-    /// 满帧档（`tune` 会把其余几路压到 `AWAY_FPS`）。
-    ///
-    /// 铺完每块屏都是 `sending = true`：主控切过去的那一刻它已经在收画面，不会
-    /// 先黑一下再等输入事件把采集拉起来。
+    /// 預先啟用各螢幕的影像軌，讓主控端切換分頁時能立即顯示畫面。
+    /// 目前觀看的螢幕使用目標幀率，其餘螢幕依網路狀態降幀。
     async fn prefill(&mut self) {
         let current = self.reports.current.load(Ordering::Acquire);
         let screens: Vec<i32> = lock(&self.reports.catalog)
@@ -807,17 +797,17 @@ impl Screens {
             self.tune(Some(index));
         }
     }
-    /// `full` 那一路用会话的满帧，其余在采的路用 `AWAY_FPS`。
+    /// 保留背景狀態，等各螢幕確認實際可用的幀率後再計算下限。
     fn tune(&self, full: Option<usize>) {
         for (index, slot) in self.slots.iter().enumerate() {
-            let background = (Some(index) != full && !slot.pinned).then_some(AWAY_FPS);
+            let background = Some(index) != full && !slot.pinned;
             let mut config = lock(&slot.config);
             let sending = self.registered.contains(&index) && slot.screen.is_some();
-            if config.background_fps != background
+            if config.background_track != background
                 || config.fps_limit != self.base.fps_limit
                 || config.sending != sending
             {
-                config.background_fps = background;
+                config.background_track = background;
                 config.fps_limit = self.base.fps_limit;
                 config.refresh_fps();
                 config.sending = sending;
