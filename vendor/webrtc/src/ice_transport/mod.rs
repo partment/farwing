@@ -95,7 +95,15 @@ impl RTCIceTransport {
         None
     }
 
-    pub(crate) async fn selected_pair_rtt(&self) -> Option<std::time::Duration> {
+    /// Query the selected socket only on path changes, never per packet.
+    pub async fn selected_udp_send_buffer_size(&self) -> Option<usize> {
+        self.gatherer
+            .get_agent()
+            .await?
+            .get_selected_candidate_pair()?
+            .udp_send_buffer_size()
+    }
+    pub async fn selected_pair_rtt(&self) -> Option<std::time::Duration> {
         self.gatherer
             .get_agent()
             .await?

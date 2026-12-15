@@ -51,6 +51,7 @@ pub(super) struct NackEntry {
     pub(super) sent_at: Option<Instant>,
     pub(super) retries: u8,
     startup_probe: bool,
+    tail: bool,
     pub(super) retries_because_of_sequence: u8,
     pub(super) retries_because_of_rtt: u8,
 }
@@ -135,6 +136,8 @@ pub(super) struct NackRequester {
     pub(super) keyframes: Vec<u16>,
     pub(super) recovered: Vec<u16>,
     pub(super) final_lost_packets: u64,
+    tail: Option<(u16, u16, Instant)>,
+    unfinished: Option<(u16, Instant)>,
 }
 
 impl NackRequester {
@@ -147,6 +150,8 @@ impl NackRequester {
             keyframes: Vec::new(),
             recovered: Vec::new(),
             final_lost_packets: 0,
+            tail: None,
+            unfinished: None,
         }
     }
 
@@ -184,13 +189,9 @@ impl NackRequester {
                 nack_count: 0,
             };
         }
-        if sequence_number == self.newest_sequence_number {
-            return NackReceiveResult {
-                batch: NackBatch::default(),
-                nack_count: 0,
-            };
-        }
-        if sequence_ahead_of(self.newest_sequence_number, sequence_number) {
+        if sequence_number == self.newest_sequence_number
+            || sequence_ahead_of(self.newest_sequence_number, sequence_number)
+        {
             let nack_count = self
                 .entries
                 .remove(&sequence_number)
@@ -227,8 +228,64 @@ impl NackRequester {
         }
     }
 
+    /// A legacy stream only tells us that a picture started. Do not guess a
+    /// sequence number. Give late primaries and FEC time to complete it first.
+    pub(super) fn watch_picture(&mut self, seq: u16, marker: bool, now: Instant) {
+        if seq == self.newest_sequence_number {
+            self.unfinished = (!marker).then_some((seq, now));
+            self.tail = None;
+        } else if marker && sequence_ahead_of(seq, self.newest_sequence_number) {
+            self.unfinished = None;
+        }
+    }
+    /// Only arm from a validated, negotiated fragment count on the newest
+    /// primary packet. Never infer a missing tail from silence alone.
+    pub(super) fn expect_tail(&mut self, seq: u16, remaining: u16, now: Instant) {
+        if seq == self.newest_sequence_number {
+            self.tail = (1..=32)
+                .contains(&remaining)
+                .then_some((seq, remaining, now));
+        }
+    }
+
     pub(super) fn process(&mut self) -> NackBatch {
-        self.get_batch(NackFilter::Time, Instant::now())
+        self.poll_at(Instant::now())
+    }
+
+    fn poll_at(&mut self, now: Instant) -> NackBatch {
+        let silence = (self.rtt / 2).clamp(Duration::from_millis(10), Duration::from_millis(24));
+        if let Some((seq, remaining, at)) = self.tail
+            && now.saturating_duration_since(at) >= silence
+        {
+            self.tail = None;
+            if self.newest_sequence_number == seq
+                && self.entries.len() + usize::from(remaining) <= RTP_MAX_NACK_PACKETS
+            {
+                let start = seq.wrapping_add(1);
+                let last = seq.wrapping_add(remaining);
+                self.add_missing(start, last.wrapping_add(1), false);
+                // Move the edge once so ordinary gap discovery cannot
+                // reinsert a tail that a late original or RTX filled.
+                self.newest_sequence_number = last;
+                for offset in 0..remaining {
+                    if let Some(entry) = self.entries.get_mut(&start.wrapping_add(offset)) {
+                        entry.tail = true;
+                    }
+                }
+            }
+        }
+        let mut batch = self.get_batch(NackFilter::Time, now);
+        let stall = self
+            .rtt
+            .saturating_mul(3)
+            .clamp(Duration::from_millis(250), Duration::from_millis(900));
+        if let Some((seq, at)) = self.unfinished
+            && now.saturating_duration_since(at) >= stall
+        {
+            self.unfinished = None;
+            batch.request_keyframe |= seq == self.newest_sequence_number;
+        }
+        batch
     }
 
     pub(super) fn reset_after_pause(&mut self) {
@@ -296,6 +353,7 @@ impl NackRequester {
                     sent_at: None,
                     retries: 0,
                     startup_probe,
+                    tail: false,
                     retries_because_of_sequence: 0,
                     retries_because_of_rtt: 0,
                 });
@@ -332,8 +390,10 @@ impl NackRequester {
         self.entries.retain(|_, entry| {
             // Leave one RTT for the final repair. Guessed pre-window packets
             // need not ever have existed, so they cannot prove a broken chain.
-            let exhausted = entry.retries >= RTP_NACK_MAX_RETRIES;
-            let retry_delay = if exhausted {
+            let exhausted = entry.retries >= if entry.tail { 2 } else { RTP_NACK_MAX_RETRIES };
+            let retry_delay = if entry.tail {
+                rtt.clamp(Duration::from_millis(30), Duration::from_millis(250))
+            } else if exhausted {
                 rtt
             } else {
                 nack_retry_delay(rtt, entry.retries)
@@ -515,6 +575,60 @@ pub(super) async fn send_transport_layer_nack(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn legacy_stall_requests_one_refresh_and_never_guesses_a_sequence() {
+        let mut n = NackRequester::new();
+        let t = Instant::now();
+        n.on_received(5, true, false);
+        n.watch_picture(5, false, t);
+        assert!(!n.poll_at(t + Duration::from_millis(240)).request_keyframe);
+        let batch = n.poll_at(t + Duration::from_millis(260));
+        assert!(batch.request_keyframe && batch.sequences.is_empty());
+        assert!(!n.poll_at(t + Duration::from_secs(1)).request_keyframe);
+        n.on_received(6, false, false);
+        n.watch_picture(6, false, t);
+        n.on_received(7, false, true);
+        n.watch_picture(7, true, t);
+        assert!(!n.poll_at(t + Duration::from_secs(2)).request_keyframe);
+    }
+
+    #[test]
+    fn tail_repair_wraps_skips_fec_and_accepts_late_marker() {
+        let t = Instant::now();
+        let mut n = NackRequester::new();
+        n.on_received(65534, true, false);
+        n.expect_tail(65534, 2, t);
+        n.on_received(65535, false, true);
+        assert!(n.poll_at(t + Duration::from_millis(9)).sequences.is_empty());
+        assert_eq!(n.poll_at(t + Duration::from_millis(25)).sequences, vec![0]);
+        assert_eq!(n.on_received(0, false, true).nack_count, 1);
+        assert!(n.on_received(1, false, false).batch.sequences.is_empty());
+        assert_eq!(n.outstanding(), 0);
+    }
+
+    #[test]
+    fn tail_stops_after_one_retry_and_is_cancelled_by_pause_or_normal_progress() {
+        let t = Instant::now();
+        let mut n = NackRequester::new();
+        n.on_received(50, true, false);
+        n.expect_tail(50, 1, t);
+        n.on_received(51, false, false);
+        assert!(
+            n.poll_at(t + Duration::from_millis(50))
+                .sequences
+                .is_empty()
+        );
+        n.expect_tail(51, 1, t);
+        for ms in [60, 120] {
+            assert_eq!(n.poll_at(t + Duration::from_millis(ms)).sequences, vec![52]);
+        }
+        assert!(n.poll_at(t + Duration::from_millis(180)).request_keyframe);
+        n.on_received(53, true, false);
+        n.expect_tail(53, 3, t);
+        n.reset_after_pause();
+        assert!(n.poll_at(t + Duration::from_secs(1)).sequences.is_empty());
+    }
 
     #[test]
     fn burst_exhaustion_requests_one_refresh_unless_already_repaired() {

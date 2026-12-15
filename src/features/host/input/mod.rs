@@ -223,6 +223,7 @@ struct Shared {
     geometry: Box<dyn Fn() -> Geometry + Send + Sync>,
 
     policy: wire::Policy,
+    input_epoch: Arc<std::sync::atomic::AtomicU64>,
     configuration: tokio::sync::watch::Sender<Arc<config::Configuration>>,
     mouse_policy: tokio::sync::watch::Sender<config::MousePolicy>,
     /// 主控最近一次把指针指向哪块屏。单流会话的唯一换屏信号：Apple 端切屏
@@ -245,6 +246,7 @@ impl Session {
         cancel: CancellationToken,
         connected: Arc<AtomicBool>,
         policy: wire::Policy,
+        input_epoch: Arc<std::sync::atomic::AtomicU64>,
         geometry: impl Fn() -> Geometry + Send + Sync + 'static,
     ) -> Result<Self> {
         let (tx, rx) = mpsc::sync_channel(1);
@@ -256,6 +258,7 @@ impl Session {
             geometry: Box::new(geometry),
 
             policy,
+            input_epoch,
             configuration: tokio::sync::watch::channel(Arc::new(Default::default())).0,
             mouse_policy: tokio::sync::watch::channel(Default::default()).0,
             observed_screen: tokio::sync::watch::channel(None).0,
@@ -452,6 +455,13 @@ impl Receiver {
         }
         if !gate.position_current(position, &item.geometry) {
             return;
+        }
+        // Only count accepted interactions. Periodic state sync and keepalives
+        // must not wake a still desktop. No event contents cross into video.
+        if !matches!(item.event, wire::Event::Heartbeat | wire::Event::Sync(_)) {
+            self.shared
+                .input_epoch
+                .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         }
         gate.discard_old_motion(&item.geometry);
         if gate

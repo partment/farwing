@@ -28,7 +28,9 @@ impl Packet for RawPacket {
 
     /// destination_ssrc returns an array of SSRC values that this packet refers to.
     fn destination_ssrc(&self) -> Vec<u32> {
-        vec![]
+        crate::playout::Workload::parse(self)
+            .map(|(media, _)| vec![media])
+            .unwrap_or_default()
     }
 
     fn raw_size(&self) -> usize {

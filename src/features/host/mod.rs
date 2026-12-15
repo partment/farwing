@@ -1,5 +1,6 @@
 //! Local controlled-device services; access policy and media sessions have separate owners.
 mod access;
+mod adaptation;
 mod allocation;
 pub(crate) mod assist;
 pub(crate) mod audio;

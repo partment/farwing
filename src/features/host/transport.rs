@@ -389,6 +389,8 @@ struct Network {
     bulk: Arc<webrtc::data_channel::BulkWindow>,
     pacer: tokio::sync::Mutex<Pacer>,
     rtt_us: AtomicU64,
+    udp_capacity: AtomicU64,
+    input_epoch: Arc<AtomicU64>,
     closed: AtomicBool,
     cancel: CancellationToken,
     lease: Lease,
@@ -419,6 +421,8 @@ struct Shared {
     tcc_id: AtomicU64,
     timing_ids: Mutex<[u8; 4]>,
     budget: Mutex<Budget>,
+    receiver: Mutex<super::adaptation::ReceiverLimit>,
+    recovery: Mutex<super::adaptation::Recovery>,
     fec: Mutex<Option<super::fec::Sender>>,
     fec_blocks: Mutex<VecDeque<(Bound, super::fec::Block, Packet, Instant, u64)>>,
     fec_wake: tokio::sync::Notify,
@@ -480,6 +484,8 @@ impl Transport {
                 rate: f64::from(rate) * 1.6 / 8.0,
             }),
             rtt_us: AtomicU64::new(0),
+            udp_capacity: AtomicU64::new(0),
+            input_epoch: Arc::default(),
             closed: AtomicBool::new(false),
             cancel,
             lease,
@@ -533,6 +539,8 @@ impl Transport {
             tcc_id: AtomicU64::new(0),
             timing_ids: Mutex::new([0; 4]),
             budget: Mutex::new(Budget::default()),
+            receiver: Mutex::default(),
+            recovery: Mutex::default(),
             fec: Mutex::new(None),
             fec_blocks: Mutex::new(VecDeque::new()),
             fec_wake: tokio::sync::Notify::new(),
@@ -632,6 +640,8 @@ impl Transport {
     }
     pub(crate) fn invalidate(&self) {
         self.0.format_epoch.fetch_add(1, Ordering::AcqRel);
+        *lock(&self.0.receiver) = Default::default();
+        *lock(&self.0.recovery) = Default::default();
         {
             let mut h = lock(&self.0.history);
             h.format = None;
@@ -651,9 +661,35 @@ impl Transport {
         }
         self.0.feedback_wake.notify_waiters();
     }
+    pub(crate) fn input_epoch(&self) -> &Arc<AtomicU64> {
+        &self.0.input_epoch
+    }
+    pub(crate) fn receiver_load(&self, load: webrtc::rtcp::playout::Workload) {
+        let fps = self.0.fps.load(Ordering::Relaxed) as u32;
+        lock(&self.0.receiver).observe(Instant::now(), fps, load);
+    }
+    pub(crate) fn request_recovery(&self) -> bool {
+        lock(&self.0.recovery).request(Instant::now())
+    }
+    pub(crate) fn recovery_due(&self) -> bool {
+        lock(&self.0.recovery).poll(Instant::now())
+    }
+    pub(crate) fn keyframe_sent(&self, bytes: usize) {
+        let rtt = Duration::from_micros(self.0.rtt_us.load(Ordering::Relaxed));
+        let rate = self.media_rate();
+        lock(&self.0.recovery).sent(Instant::now(), bytes, rate, rtt);
+    }
+    pub(crate) fn udp_capacity(&self, value: Option<usize>) {
+        self.0
+            .udp_capacity
+            .store(value.unwrap_or_default() as u64, Ordering::Relaxed);
+    }
     pub(crate) fn capture_fps(&self, requested: u32) -> u32 {
         let controller = lock(&self.0.controller);
-        super::parameters::capture_fps(requested, controller.target, controller.send_budget())
+        let fps =
+            super::parameters::capture_fps(requested, controller.target, controller.send_budget());
+        drop(controller);
+        lock(&self.0.receiver).limit(Instant::now(), fps)
     }
     pub(crate) fn media_rate(&self) -> u32 {
         let controller = lock(&self.0.controller);
@@ -778,9 +814,12 @@ impl Transport {
     }
     pub(crate) fn route_changed(&self, udp_lan: bool) {
         lock(&self.0.controller).route_changed(udp_lan);
+        self.udp_capacity(None);
         lock(&self.0.automatic).reset_samples();
         for stream in self.streams() {
             lock(&stream.0.budget).reset(true);
+            *lock(&stream.0.receiver) = Default::default();
+            *lock(&stream.0.recovery) = Default::default();
             lock(&stream.0.fec_blocks).clear();
             if let Some(fec) = lock(&stream.0.fec).as_mut() {
                 fec.clear();
@@ -1000,6 +1039,11 @@ impl Transport {
                 continue;
             }
             let (rate, burst) = lock(&self.0.controller).pacing_limits();
+            let burst = super::adaptation::burst_limit(
+                burst,
+                self.0.udp_capacity.load(Ordering::Relaxed),
+                self.0.queued.load(Ordering::Relaxed),
+            );
             let mut pacer = self.0.pacer.lock().await;
             let now = Instant::now();
             pacer.debt =

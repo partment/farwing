@@ -1,5 +1,5 @@
-//! Authenticated RTCP requests: target filtering, FIR deduplication, then the
-//! sender's request interval. Local frame controls bypass this network gate.
+//! Filter authenticated RTCP targets and duplicate FIR requests.
+//! Per-stream recovery scheduling runs after this protocol check.
 use std::{
     collections::HashMap,
     time::{Duration, Instant},
@@ -16,14 +16,12 @@ use webrtc::rtcp::{
 pub(super) struct Feedback {
     primary: Option<u32>,
     fir: HashMap<u32, (u8, Instant)>,
-    requested: Option<Instant>,
 }
 impl Feedback {
     pub fn accept(&mut self, packet: &dyn Packet, primary: u32, now: Instant) -> bool {
         if self.primary != Some(primary) {
             self.primary = Some(primary);
             self.fir.clear();
-            self.requested = None;
         }
         if let Some(bye) = packet.as_any().downcast_ref::<Goodbye>() {
             // T5239DA removes the departing feedback sender's FIR sequence.
@@ -60,14 +58,6 @@ impl Feedback {
         } else {
             false
         };
-        if !valid
-            || self
-                .requested
-                .is_some_and(|at| now.saturating_duration_since(at) < Duration::from_millis(600))
-        {
-            return false;
-        }
-        self.requested = Some(now);
-        true
+        valid
     }
 }

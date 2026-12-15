@@ -159,6 +159,20 @@ impl Worker {
                 };
                 let params = sender.get_parameters().await;
                 for report in reports {
+                    if let Some(raw) = report
+                        .as_any()
+                        .downcast_ref::<webrtc::rtcp::raw_packet::RawPacket>()
+                        && let Some((ssrc, load)) = webrtc::rtcp::playout::Workload::parse(raw)
+                        && params.encodings.iter().any(|e| e.ssrc == ssrc)
+                        && params
+                            .rtp_parameters
+                            .header_extensions
+                            .iter()
+                            .any(|e| e.uri == webrtc::rtcp::playout::EXTENSION)
+                    {
+                        feedback_transport.receiver_load(load);
+                        continue;
+                    }
                     if let Some(nack)=report.as_any().downcast_ref::<webrtc::rtcp::transport_feedbacks::transport_layer_nack::TransportLayerNack>() {feedback_transport.nack(nack);}
                     let reports = report
                         .as_any()
@@ -193,6 +207,7 @@ impl Worker {
                     }
                     if params.encodings.first().is_some_and(|encoding| {
                         keyframes.accept(report.as_ref(), encoding.ssrc, Instant::now())
+                            && feedback_transport.request_recovery()
                     }) {
                         request_keyframe.store(true, Ordering::Release);
                     }
@@ -365,17 +380,15 @@ impl Worker {
                 let count = payloads.len();
                 let mut complete = count > 0;
                 let packetized_at = Instant::now();
-                let mut queued = transport.queued_frame(
-                    payloads
-                        .iter()
-                        .enumerate()
-                        .map(|(i, p)| {
-                            transport.wire_size(
-                                p.len() + if i + 1 == count { header } else { base_header },
-                            )
-                        })
-                        .sum(),
-                );
+                let frame_bytes: usize = payloads
+                    .iter()
+                    .enumerate()
+                    .map(|(i, p)| {
+                        transport
+                            .wire_size(p.len() + if i + 1 == count { header } else { base_header })
+                    })
+                    .sum();
+                let mut queued = transport.queued_frame(frame_bytes);
                 for (index, payload) in payloads.into_iter().enumerate() {
                     if send_cancel.is_cancelled() || !send_handle.requested() {
                         break;
@@ -400,6 +413,10 @@ impl Worker {
                     };
                     for ext in &extensions {
                         let value = match ext.uri.as_str() {
+                            webrtc::rtcp::playout::EXTENSION => {
+                                webrtc::rtcp::playout::fragment(index, count)
+                                    .map(|v| Bytes::copy_from_slice(&v))
+                            }
                             "http://www.webrtc.org/experiments/rtp-hdrext/abs-send-time"
                             | "urn:ietf:params:rtp-hdrext:toffset" => {
                                 Some(Bytes::from_static(&[0, 0, 0]))
@@ -503,6 +520,7 @@ impl Worker {
                 if complete && !send_cancel.is_cancelled() && send_handle.requested() {
                     if frame.keyframe {
                         awaiting_keyframe = false;
+                        transport.keyframe_sent(frame_bytes);
                     }
                     if !sent_first_frame.swap(true, Ordering::AcqRel) {
                         tracing::info!(
