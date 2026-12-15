@@ -1,5 +1,7 @@
 #import <AppKit/AppKit.h>
 #import <CoreAudio/CoreAudio.h>
+#import <CoreAudio/AudioHardwareTapping.h>
+#import <CoreAudio/CATapDescription.h>
 #include <dlfcn.h>
 #include <stdatomic.h>
 #include <stdbool.h>
@@ -172,7 +174,35 @@ static OSStatus speakerMuted(AudioDeviceID device, bool *muted) {
     return status;
 }
 
-int32_t fw_speaker_default(char *uid, size_t capacity, bool *muted) {
+// A fixed-level HDMI/DisplayPort sink has no writable master mute. Return
+// its output stream count so the caller can silence only that device.
+static OSStatus speakerControl(AudioDeviceID device, bool *muted, UInt32 *tapStreams) {
+    *muted = false;
+    *tapStreams = 0;
+    if (AudioObjectHasProperty(device, &mute)) {
+        Boolean writable = false;
+        OSStatus status = AudioObjectIsPropertySettable(device, &mute, &writable);
+        if (status != noErr && status != kAudioHardwareUnknownPropertyError)
+            return status;
+        if (writable) {
+            status = speakerMuted(device, muted);
+            if (status != kAudioHardwareUnknownPropertyError)
+                return status;
+        }
+    }
+    AudioObjectPropertyAddress address = {kAudioDevicePropertyStreams, kAudioDevicePropertyScopeOutput,
+                                          kAudioObjectPropertyElementMain};
+    UInt32 size = 0;
+    OSStatus status = AudioObjectGetPropertyDataSize(device, &address, 0, NULL, &size);
+    if (status)
+        return status;
+    if (!size || size % sizeof(AudioStreamID))
+        return kAudioHardwareBadPropertySizeError;
+    *tapStreams = size / sizeof(AudioStreamID);
+    return noErr;
+}
+
+int32_t fw_speaker_default(char *uid, size_t capacity, bool *muted, UInt32 *tapStreams) {
     @autoreleasepool {
         AudioDeviceID device = kAudioObjectUnknown;
         UInt32 size = sizeof(device);
@@ -180,7 +210,7 @@ int32_t fw_speaker_default(char *uid, size_t capacity, bool *muted) {
             AudioObjectGetPropertyData(kAudioObjectSystemObject, &defaultOutput, 0, NULL, &size, &device);
         if (status || device == kAudioObjectUnknown)
             return status;
-        status = speakerMuted(device, muted);
+        status = speakerControl(device, muted, tapStreams);
         if (status)
             return status;
         AudioObjectPropertyAddress address = {kAudioDevicePropertyDeviceUID,
@@ -197,6 +227,45 @@ int32_t fw_speaker_default(char *uid, size_t capacity, bool *muted) {
         CFRelease(name);
         return valid ? noErr : kAudioHardwareBadPropertySizeError;
     }
+}
+
+// CATapMuted suppresses playback without a reader. CATapMutedWhenTapped
+// would require an active IOProc. ScreenCaptureKit still owns remote audio.
+int32_t fw_speaker_tap(const char *uid, UInt32 stream, AudioObjectID *tap) {
+    if (@available(macOS 14.2, *)) {
+        @autoreleasepool {
+            NSString *device = [NSString stringWithUTF8String:uid];
+            if (!device.length)
+                return kAudioHardwareBadDeviceError;
+            CATapDescription *desc = [[CATapDescription alloc] initExcludingProcesses:@[]
+                                                                          andDeviceUID:device
+                                                                            withStream:stream];
+            if (!desc)
+                return kAudioHardwareUnsupportedOperationError;
+            desc.name = @"OpenUUYC 遠端電腦靜音";
+            desc.privateTap = YES;
+            desc.muteBehavior = CATapMuted;
+            return AudioHardwareCreateProcessTap(desc, tap);
+        }
+    }
+    return kAudioHardwareUnsupportedOperationError;
+}
+
+bool fw_speaker_tap_active(AudioObjectID tap) {
+    if (@available(macOS 14.2, *)) {
+        AudioObjectPropertyAddress address = {kAudioTapPropertyFormat, kAudioObjectPropertyScopeGlobal,
+                                              kAudioObjectPropertyElementMain};
+        return AudioObjectHasProperty(tap, &address);
+    }
+    return false;
+}
+
+int32_t fw_speaker_untap(AudioObjectID tap) {
+    if (@available(macOS 14.2, *)) {
+        OSStatus status = AudioHardwareDestroyProcessTap(tap);
+        return status == kAudioHardwareBadObjectError ? noErr : status;
+    }
+    return kAudioHardwareUnsupportedOperationError;
 }
 
 int32_t fw_speaker_mute(const char *uid, bool muted) {

@@ -11,14 +11,16 @@ use super::lock;
 use anyhow::{Context, Result};
 use std::{collections::BTreeSet, io::Write, path::PathBuf, sync::Mutex};
 
+#[cfg(target_os = "macos")]
+use crate::platform::macos::privacy::Speaker;
 #[cfg(all(target_os = "macos", not(test)))]
 use crate::platform::macos::privacy::{
-    default_speaker, lock_screen, set_speaker_mute, speaker_changes,
+    OutputTap, default_speaker, lock_screen, set_speaker_mute, speaker_changes,
 };
 #[cfg(windows)]
 use crate::platform::windows::virtual_audio::{default_speaker, set_speaker_mute};
 #[cfg(all(target_os = "macos", test))]
-use isolated::{default_speaker, lock_screen, set_speaker_mute, speaker_changes};
+use isolated::{OutputTap, default_speaker, lock_screen, set_speaker_mute, speaker_changes};
 
 #[cfg(target_os = "linux")]
 fn default_speaker() -> Result<Option<(String, bool)>> {
@@ -81,6 +83,8 @@ struct State {
     holders: usize,
     #[cfg(any(windows, target_os = "macos"))]
     watcher: Option<std::sync::mpsc::Sender<()>>,
+    #[cfg(target_os = "macos")]
+    output_taps: Option<(String, Vec<OutputTap>)>,
     mute_failed: bool,
     /// 进行中的被控连接，不含远程协助。
     controlled: usize,
@@ -91,6 +95,8 @@ static STATE: Mutex<State> = Mutex::new(State {
     holders: 0,
     #[cfg(any(windows, target_os = "macos"))]
     watcher: None,
+    #[cfg(target_os = "macos")]
+    output_taps: None,
     mute_failed: false,
     controlled: 0,
 });
@@ -109,7 +115,7 @@ impl Hold {
                 .spawn(move || follow_speaker(rx))?;
             state.watcher = Some(tx);
         }
-        if let Err(error) = mute() {
+        if let Err(error) = mute(&mut state) {
             state.mute_failed = true;
             if state.holders == 0 {
                 #[cfg(any(windows, target_os = "macos"))]
@@ -136,6 +142,8 @@ impl Drop for Hold {
         if state.holders == 0 {
             #[cfg(any(windows, target_os = "macos"))]
             state.watcher.take();
+            #[cfg(target_os = "macos")]
+            state.output_taps.take();
             state.mute_failed = false;
             if let Err(error) = restore() {
                 tracing::warn!(%error, "host speaker mute not restored; retried on next start");
@@ -239,7 +247,7 @@ fn follow_speaker(stop: std::sync::mpsc::Receiver<()>) {
             if state.holders == 0 || matches!(stop.try_recv(), Err(TryRecvError::Disconnected)) {
                 return;
             }
-            let result = mute();
+            let result = mute(&mut state);
             if !state.mute_failed
                 && let Err(error) = &result
             {
@@ -257,8 +265,33 @@ fn follow_speaker(stop: std::sync::mpsc::Receiver<()>) {
     }
 }
 
-fn mute() -> Result<()> {
-    let (device, muted) = default_speaker()?.context("沒有可靜音的播放裝置")?;
+fn mute(_state: &mut State) -> Result<()> {
+    let speaker = default_speaker()?.context("沒有可靜音的播放裝置")?;
+    #[cfg(not(target_os = "macos"))]
+    let (device, muted) = speaker;
+    #[cfg(target_os = "macos")]
+    let (device, muted) = match speaker {
+        Speaker::Hardware { uid, muted } => {
+            _state.output_taps.take();
+            (uid, muted)
+        }
+        Speaker::Fixed { uid, streams } => {
+            if _state.output_taps.as_ref().is_some_and(|(current, taps)| {
+                current == &uid
+                    && taps.len() == streams as usize
+                    && taps.iter().all(OutputTap::active)
+            }) {
+                return Ok(());
+            }
+            _state.output_taps.take();
+            // A failed stream drops every tap already created for this device.
+            let taps = (0..streams)
+                .map(|index| OutputTap::new(&uid, index))
+                .collect::<Result<Vec<_>>>()?;
+            _state.output_taps = Some((uid, taps));
+            return Ok(());
+        }
+    };
     if muted {
         return Ok(());
     }
@@ -353,9 +386,34 @@ mod isolated {
         LOCKS.fetch_add(1, SeqCst);
         Ok(())
     }
-    pub(super) fn default_speaker() -> Result<Option<(String, bool)>> {
+    static TAPS: AtomicUsize = AtomicUsize::new(0);
+    pub(super) struct OutputTap;
+    impl OutputTap {
+        pub(super) fn new(uid: &str, index: u32) -> Result<Self> {
+            anyhow::ensure!(uid != "4" || index == 0, "simulated stream failure");
+            TAPS.fetch_add(1, SeqCst);
+            Ok(Self)
+        }
+        pub(super) fn active(&self) -> bool {
+            true
+        }
+    }
+    impl Drop for OutputTap {
+        fn drop(&mut self) {
+            TAPS.fetch_sub(1, SeqCst);
+        }
+    }
+    pub(super) fn default_speaker() -> Result<Option<Speaker>> {
         let device = DEFAULT.load(SeqCst);
-        Ok(Some((device.to_string(), lock(&MUTED)[device])))
+        let uid = device.to_string();
+        Ok(Some(if device >= 3 {
+            Speaker::Fixed { uid, streams: 2 }
+        } else {
+            Speaker::Hardware {
+                uid,
+                muted: lock(&MUTED)[device],
+            }
+        }))
     }
     pub(super) fn set_speaker_mute(uid: &str, muted: bool) -> Result<()> {
         lock(&MUTED)[uid.parse::<usize>()?] = muted;
@@ -403,9 +461,32 @@ mod isolated {
         drop(Controlled::new());
         assert_eq!(LOCKS.load(SeqCst), 1);
         // Simulate a crash after the restore record was flushed.
-        mute()?;
+        mute(&mut lock(&STATE))?;
         recover()?;
         assert_eq!(*lock(&MUTED), [false, true, false]);
+        // HDMI has no hardware mute. A partial failure must leave no tap
+        // or hardware recovery record, and a second holder shares the taps.
+        DEFAULT.store(4, SeqCst);
+        assert!(Hold::new().is_err());
+        assert_eq!(TAPS.load(SeqCst), 0);
+        DEFAULT.store(3, SeqCst);
+        let first = Hold::new()?;
+        let second = Hold::new()?;
+        assert_eq!(TAPS.load(SeqCst), 2);
+        assert!(load()?.restore.is_empty());
+        drop(first);
+        assert_eq!(TAPS.load(SeqCst), 2);
+        DEFAULT.store(0, SeqCst);
+        mute(&mut lock(&STATE))?;
+        assert_eq!(TAPS.load(SeqCst), 0);
+        assert!(lock(&MUTED)[0]);
+        DEFAULT.store(3, SeqCst);
+        mute(&mut lock(&STATE))?;
+        assert_eq!(TAPS.load(SeqCst), 2);
+        drop(second);
+        assert_eq!(TAPS.load(SeqCst), 0);
+        assert_eq!(*lock(&MUTED), [false, true, false]);
+        assert!(load()?.restore.is_empty());
         std::fs::remove_file(path()?)?;
         Ok(())
     }

@@ -28,6 +28,9 @@ fn main() {
             native.file(path);
         }
         native.compile("mac_desktop");
+        // CPAL also references the macOS 14.2 process-tap symbols, without
+        // weak imports. Keep them optional in the final macOS 13 executable.
+        println!("cargo:rustc-link-arg=-Wl,-weak_framework,CoreAudio");
         for framework in [
             "AppKit",
             "QuartzCore",

@@ -193,11 +193,8 @@ pub fn custom_bitrate_choices(limit: u32) -> Vec<u32> {
 }
 
 pub(crate) fn normalize_custom_bitrate(value: u32) -> u32 {
-    custom_bitrate_choices(MAX_CUSTOM_BITRATE_MBPS)
-        .into_iter()
-        .rev()
-        .find(|n| *n <= value)
-        .unwrap_or(1)
+    // Slider stops are shortcuts. Keep single-Mbps adjustments across reconnects.
+    value.clamp(1, MAX_CUSTOM_BITRATE_MBPS)
 }
 
 /// User-facing state survives a room replacement, unlike PB sequence numbers,
@@ -765,12 +762,13 @@ impl StreamControlHandle {
         } else {
             None
         };
+        let custom_bitrate_limit = entitlements::custom_bitrate_menu_limit(&state);
         StreamControlSnapshot {
             hdr_supported: state.peer_capture_setting >= 6 && state.capability.is_some(),
             hdr_unavailable: format_proposal(&state, None, Some(true))
                 .err()
                 .map(|e| e.to_string()),
-            custom_bitrate_limit: entitlements::custom_bitrate_limit(&state),
+            custom_bitrate_limit,
             auto_quality_label: format!(
                 "自動（{}）",
                 quality_name(state.baseline.auto_frame_quality)
@@ -818,11 +816,18 @@ impl StreamControlHandle {
                 })
                 .collect(),
             protocol: active_protocol,
-            custom_bitrate_supported: custom_bitrate_supported(&state)
-                && feature_supported(
-                    &state,
-                    crate::account::feature_ability::Feature::CustomBitrate,
-                ),
+            // The official catalog omits Mac hosts. OpenUUYC implements the
+            // same RPC on macOS and advertises its own media capabilities.
+            custom_bitrate_supported: custom_bitrate_limit > 0
+                && custom_bitrate_supported(&state)
+                && (state
+                    .capability
+                    .as_ref()
+                    .is_some_and(|cap| cap.openuuyc_host)
+                    || feature_supported(
+                        &state,
+                        crate::account::feature_ability::Feature::CustomBitrate,
+                    )),
             mouse_modes_supported: feature_supported(
                 &state,
                 crate::account::feature_ability::Feature::SmartMouse,

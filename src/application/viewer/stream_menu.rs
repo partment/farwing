@@ -487,11 +487,27 @@ fn bitrate_editor(ui: &mut egui::Ui, value: &mut u32, multi_screen: bool, limit:
             if multi_screen {
                 "同一上限分別套用到各螢幕。實際位元率隨內容和頻寬變化，音訊與重傳另計。"
             } else {
-                "使用UU的自訂位元率設定。實際流量隨畫面內容和網路變化。"
+                "拖曳滑桿快速選擇，或用加減按鈕每次調整 1 Mbps。實際位元率會隨畫面內容和網路變化。"
             },
         );
         ui.with_layout(egui::Layout::right_to_left(Align::Center), |ui| {
-            ui.label(format!("{value}/{limit} Mbps"));
+            if ui
+                .add_enabled(*value < limit, egui::Button::new("＋"))
+                .on_hover_text("增加 1 Mbps")
+                .clicked()
+            {
+                *value += 1;
+                changed = true;
+            }
+            ui.label(format!("{value} Mbps"));
+            if ui
+                .add_enabled(*value > 1, egui::Button::new("－"))
+                .on_hover_text("減少 1 Mbps")
+                .clicked()
+            {
+                *value -= 1;
+                changed = true;
+            }
         });
     });
     ui.add_space(6.0);
@@ -522,7 +538,7 @@ fn bitrate_editor(ui: &mut egui::Ui, value: &mut u32, multi_screen: bool, limit:
         );
         ui.with_layout(egui::Layout::right_to_left(Align::Center), |ui| {
             ui.label(
-                RichText::new(limit.to_string())
+                RichText::new(format!("上限 {limit} Mbps"))
                     .size(crate::ui::theme::MICRO)
                     .color(MUTED),
             );
@@ -754,12 +770,11 @@ pub(super) fn show_stream_control_window(
                                     (
                                         StreamQuality::Custom,
                                         "自訂位元率",
-                                        format!(
-                                            "{} Mbps",
-                                            settings
-                                                .custom_bitrate_mbps
-                                                .min(snapshot.custom_bitrate_limit)
-                                        ),
+                                        if snapshot.custom_bitrate_limit == 0 {
+                                            "帳號未開放".into()
+                                        } else {
+                                            format!("{} Mbps", settings.custom_bitrate_mbps.min(snapshot.custom_bitrate_limit))
+                                        },
                                     ),
                                 ] {
                                     let more = matches!(quality, StreamQuality::Custom);
@@ -792,7 +807,11 @@ pub(super) fn show_stream_control_window(
                                         }
                                     }
                                     if more && !snapshot.custom_bitrate_supported {
-                                        response.on_hover_text("此被控端不支援自訂位元率");
+                                        response.on_hover_text(if snapshot.custom_bitrate_limit == 0 {
+                                            "目前帳號未開放自訂位元率"
+                                        } else {
+                                            "此被控端不支援自訂位元率"
+                                        });
                                     }
                                 }
                                 #[cfg(target_os = "macos")]
@@ -1384,6 +1403,13 @@ crate::ui::controls::observe_notice(ui.ctx(), "audio-output-disconnected", "音�
                         );
                     }
                     Page::Custom => {
+                        if !snapshot.custom_bitrate_supported {
+                            state.page = Page::Quality;
+                            state.dirty = false;
+                            settings = snapshot.settings;
+                            return;
+                        }
+                        settings.custom_bitrate_mbps = settings.custom_bitrate_mbps.min(snapshot.custom_bitrate_limit);
                         ui.add_enabled_ui(snapshot.ready, |ui| {
                             state.dirty |= bitrate_editor(
                                 ui,

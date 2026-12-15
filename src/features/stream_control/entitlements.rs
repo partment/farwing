@@ -206,6 +206,35 @@ pub(super) fn custom_bitrate_limit(state: &StreamControlState) -> u32 {
     }
 }
 
+// Reflect the current account ceiling in the editor without changing the
+// saved preference or the independent checks on both ends of a connection.
+pub(super) fn custom_bitrate_menu_limit(state: &StreamControlState) -> u32 {
+    if local_media_settings(state) {
+        return MAX_CUSTOM_BITRATE_MBPS;
+    }
+    let limit = state.custom_bitrate_limit;
+    let Some(table) = media_entitlements(state) else {
+        return limit;
+    };
+    let feature = "screen_custom_bitrate";
+    if table.allows(
+        feature,
+        Some(serde_json::json!(u64::from(limit) * 1_000_000)),
+    ) {
+        return limit;
+    }
+    match table
+        .snapshot
+        .current(feature)
+        .map(|p| &p.limit["max_bitrate"])
+    {
+        Some(serde_json::Value::Number(n)) => {
+            (n.as_u64().unwrap_or_default() / 1_000_000).min(u64::from(limit)) as u32
+        }
+        Some(serde_json::Value::Bool(false)) => 0,
+        _ => limit,
+    }
+}
 fn media_entitlements(state: &StreamControlState) -> Option<Arc<Entitlements>> {
     state
         .entitlements
@@ -540,6 +569,67 @@ mod tests {
             );
         }
         Ok((handle, outgoing))
+    }
+
+    #[test]
+    fn custom_bitrate_on_openuuyc_mac_uses_negotiated_capture_settings() -> Result<()> {
+        use super::super::wire::PbRpcRequestPayload;
+        use prost::Message as _;
+
+        let (handle, mut outgoing) = ready_lan_viewer()?;
+        let catalog = crate::account::feature_ability::FeatureCatalog::default();
+        handle.set_feature_policy(catalog.policy(4, "4.48.1.5606"));
+        assert!(!handle.snapshot().custom_bitrate_supported);
+        {
+            let mut state = lock(&handle.shared);
+            state.capability.as_mut().unwrap().openuuyc_host = true;
+            state.peer_capture_setting = 3;
+        }
+        assert!(!handle.snapshot().custom_bitrate_supported);
+        lock(&handle.shared).peer_capture_setting = 6;
+        let snapshot = handle.snapshot();
+        assert!(snapshot.ready && snapshot.custom_bitrate_supported);
+        let setting = StreamControlSettings {
+            quality: StreamQuality::Custom,
+            custom_bitrate_mbps: 37,
+            ..snapshot.settings
+        };
+        handle.apply(setting)?;
+        let packet = outgoing.try_recv()?;
+        let Some(PbPayload::RpcRequest(data)) =
+            PbControlMessage::decode(packet.payload.as_slice())?.payload
+        else {
+            panic!("expected RPC")
+        };
+        let Some(PbRpcRequestPayload::CaptureSetting(request)) =
+            PbRpcRequest::decode(data.as_slice())?.payload
+        else {
+            panic!("expected capture settings")
+        };
+        assert_eq!(
+            (request.frame_quality, request.max_custom_bitrate),
+            (6, 37_000_000)
+        );
+        finish_request(
+            &mut lock(&handle.shared),
+            packet.sequence,
+            Vec::new(),
+            Vec::new(),
+        );
+        let profile = ConnectionMediaOptions::default().resolve(LocalDisplayInfo::FALLBACK)?;
+        let restored = StreamControlPreferences::from_saved(
+            LoadedStreamControl {
+                settings: Some(handle.preferences().settings),
+                auto_frame_quality: VIDEO_QUALITY_GENERAL,
+            },
+            profile,
+        );
+        assert_eq!(restored.initial_capture_quality()?.2, 37_000_000);
+        handle.set_media_route(false, false);
+        assert!(handle.snapshot().custom_bitrate_supported);
+        assert_eq!(handle.snapshot().custom_bitrate_limit, 8);
+        assert!(handle.apply(setting).is_err());
+        Ok(())
     }
 
     #[test]
