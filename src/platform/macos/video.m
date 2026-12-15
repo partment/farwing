@@ -184,13 +184,14 @@ void fw_encoder_free(VTCompressionSessionRef session) {
     VTCompressionSessionInvalidate(session);
     CFRelease(session);
 }
-VTCompressionSessionRef fw_encoder_new(bool hevc, uint32_t width, uint32_t height, uint32_t bps,
-                                       uint32_t fps, bool nv12) {
+static VTCompressionSessionRef openEncoder(bool hevc, uint32_t width, uint32_t height, uint32_t bps,
+                                            uint32_t fps, bool nv12, bool lowLatency) {
     @autoreleasepool {
-        NSDictionary *spec = @{
-            (__bridge NSString *)
-            kVTVideoEncoderSpecification_RequireHardwareAcceleratedVideoEncoder : @YES
-        };
+        NSMutableDictionary *spec = [@{
+            (__bridge NSString *)kVTVideoEncoderSpecification_RequireHardwareAcceleratedVideoEncoder : @YES
+        } mutableCopy];
+        if (lowLatency)
+            spec[(__bridge NSString *)kVTVideoEncoderSpecification_EnableLowLatencyRateControl] = @YES;
         NSDictionary *attrs = @{
             (__bridge NSString *)kCVPixelBufferPixelFormatTypeKey :
                 @(nv12 ? kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange : kCVPixelFormatType_32BGRA),
@@ -239,6 +240,21 @@ VTCompressionSessionRef fw_encoder_new(bool hevc, uint32_t width, uint32_t heigh
         }
         return session;
     }
+}
+
+VTCompressionSessionRef fw_encoder_new(bool hevc, uint32_t width, uint32_t height, uint32_t bps,
+                                      uint32_t fps, bool nv12) {
+    // On large H.264 desktops lookahead can hold an entire extra frame.
+    // Request native low-latency output. Older encoders may reject the
+    // specification or the existing rate/keyframe constraints.
+    // At 4K the low-latency AVC session can open above 60 fps but
+    // reject every input. Use the regular encoder for those rates.
+    if (!hevc && fps <= 60 && (uint64_t)width * height >= 3840u * 2160u) {
+        VTCompressionSessionRef fast = openEncoder(false, width, height, bps, fps, nv12, true);
+        if (fast)
+            return fast;
+    }
+    return openEncoder(hevc, width, height, bps, fps, nv12, false);
 }
 
 // The protocol uses Annex B. VideoToolbox emits a big-endian NAL length prefix.

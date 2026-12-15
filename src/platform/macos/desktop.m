@@ -18,6 +18,34 @@ typedef struct {
     uint32_t width, height, hz, scale, primary;
 } FWDisplay;
 
+// A variable-refresh mode can have no fixed Core Graphics frequency.
+// Only ask AppKit about the matching live screen, never the fastest other mode.
+static uint32_t screenRefresh(uint32_t display) {
+    @autoreleasepool {
+        __block NSInteger rate = 0;
+        void (^resolve)(void) = ^{
+            for (NSScreen *screen in NSScreen.screens) {
+                if ([screen.deviceDescription[@"NSScreenNumber"] unsignedIntValue] == display) {
+                    rate = screen.maximumFramesPerSecond;
+                    break;
+                }
+            }
+        };
+        if (NSThread.isMainThread) {
+            resolve();
+        } else {
+            // A worker can outlive the AppKit run loop at shutdown.
+            dispatch_semaphore_t ready = dispatch_semaphore_create(0);
+            dispatch_async(dispatch_get_main_queue(), ^{
+                resolve();
+                dispatch_semaphore_signal(ready);
+            });
+            if (dispatch_semaphore_wait(ready, dispatch_time(DISPATCH_TIME_NOW, 50 * NSEC_PER_MSEC)))
+                return 60;
+        }
+        return rate > 0 ? (uint32_t)rate : 60;
+    }
+}
 int fw_displays(FWDisplay *out, uint32_t capacity) {
     CGDirectDisplayID list[32];
     uint32_t n = 0;
@@ -50,7 +78,7 @@ int fw_displays(FWDisplay *out, uint32_t capacity) {
                                    r.origin.y,
                                    r.size.width,
                                    r.size.height,
-                                   hz >= 1 ? round(hz) : 60,
+                                   hz >= 1 ? round(hz) : screenRefresh(d),
                                    round(scale * 100),
                                    CGDisplayIsMain(d)};
     }

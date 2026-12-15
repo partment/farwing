@@ -41,7 +41,7 @@ bool fw_display_placeholder(uint32_t display) {
            CGDisplayVendorNumber(display) == 0x756e6b6e && CGDisplayModelNumber(display) == 0x76697274;
 }
 
-static bool applyModes(id<FWVirtual> display, bool retina) {
+static bool applyModes(id<FWVirtual> display, bool retina, uint32_t hz) {
     id<FWSettings> settings = [NSClassFromString(@"CGVirtualDisplaySettings") new];
     Class modeClass = NSClassFromString(@"CGVirtualDisplayMode");
     if (!settings || !modeClass)
@@ -52,7 +52,7 @@ static bool applyModes(id<FWVirtual> display, bool retina) {
         uint32_t w = n.unsignedIntValue / divisor;
         id<FWMode> mode = [(id<FWMode>)[modeClass alloc] initWithWidth:w
                                                                 height:w * 9 / 16
-                                                           refreshRate:60.0];
+                                                           refreshRate:hz];
         if (!mode)
             return false;
         [modes addObject:mode];
@@ -84,8 +84,7 @@ void *fw_headless_create(uint32_t original, uint32_t *created) {
             [descriptor setWhitePoint:CGPointMake(0.3127, 0.329)];
             id<FWVirtual> display = [(id<FWVirtual>)[NSClassFromString(@"CGVirtualDisplay") alloc]
                 initWithDescriptor:descriptor];
-            if (!display || ![display displayID] ||
-                (!applyModes(display, true) && !applyModes(display, false)))
+            if (!display || ![display displayID])
                 return NULL;
             *created = [display displayID];
             return (__bridge_retained void *)display;
@@ -94,10 +93,10 @@ void *fw_headless_create(uint32_t original, uint32_t *created) {
         }
     }
 }
-bool fw_headless_standard(void *handle) {
+bool fw_headless_configure(void *handle, bool retina, uint32_t hz) {
     @autoreleasepool {
         @try {
-            return applyModes((__bridge id<FWVirtual>)handle, false);
+            return applyModes((__bridge id<FWVirtual>)handle, retina, hz);
         } @catch (NSException *exception) {
             return false;
         }
@@ -123,7 +122,8 @@ static FWDisplayMode modeInfo(CGDisplayModeRef mode, bool rotated) {
     size_t width = CGDisplayModeGetPixelWidth(mode), height = CGDisplayModeGetPixelHeight(mode);
     size_t logical = CGDisplayModeGetWidth(mode);
     double hz = CGDisplayModeGetRefreshRate(mode);
-    return (FWDisplayMode){rotated ? height : width, rotated ? width : height, hz >= 1 ? round(hz) : 60,
+    // Keep variable refresh unspecified. Only the active NSScreen can supply its ceiling.
+    return (FWDisplayMode){rotated ? height : width, rotated ? width : height, hz >= 1 ? round(hz) : 0,
                            logical ? round(100.0 * width / logical) : 0,
                            CGDisplayModeGetIODisplayModeID(mode)};
 }

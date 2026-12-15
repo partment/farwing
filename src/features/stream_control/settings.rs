@@ -763,10 +763,9 @@ pub(super) fn apply_capture_setting_response(
                     _ => failures.push(format_pb_error(error)),
                 }
             }
-            CAPTURE_RESULT_FPS_ADJUSTED => notices.push(format!(
-                "遠端螢幕的更新率低於設定值，串流影格率已調整為 {}。",
-                format_pb_error(error)
-            )),
+            CAPTURE_RESULT_FPS_ADJUSTED => {
+                notices.push("遠端螢幕的更新率較低，串流影格率會以螢幕更新率為上限。".into());
+            }
             _ => failures.push(format_pb_error(error)),
         }
     }

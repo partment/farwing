@@ -814,7 +814,7 @@ pub(super) fn show_stream_control_window(
                                 ui.add_space(crate::ui::theme::MENU_GROUP_GAP);
                                 ui.horizontal(|ui| {
                                     ui.label(
-                                        RichText::new("影格率上限")
+                                        RichText::new("影格率上限 (FPS)")
                                             .size(crate::ui::theme::TINY)
                                             .color(MUTED),
                                     )
@@ -828,7 +828,11 @@ pub(super) fn show_stream_control_window(
                                         egui::Layout::right_to_left(Align::Center),
                                         |ui| {
                                             ui.label(
-                                                RichText::new("FPS")
+                                                RichText::new(snapshot.screens.iter()
+                                                    .find(|s| s.id == screen_id && s.refresh_hz > 0)
+                                                    .map_or_else(|| format!("本機 {} Hz", snapshot.local_display.refresh_hz), |s| {
+                                                        format!("遠端 {} Hz · 本機 {} Hz", s.refresh_hz, snapshot.local_display.refresh_hz)
+                                                    }))
                                                     .size(crate::ui::theme::MICRO)
                                                     .color(MUTED),
                                             );

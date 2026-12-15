@@ -128,10 +128,14 @@ fn nv12_motion_resumes_after_idle_and_decodes_after_forced_refresh() {
         let mut expected = std::collections::VecDeque::new();
         for tick in (0..120i64).step_by(2).chain(120..180) {
             let index = usize::from(tick >= 120 && tick % 2 != 0);
-            let pts = tick * 10_000_000 / 60;
+            let pts = if tick < 120 {
+                tick * 10_000_000 / 60
+            } else {
+                20_000_000 + (tick - 120) * 10_000_000 / 144
+            };
             let refresh = matches!(tick, 0 | 151);
             if tick == 120 {
-                rate.fps = 60;
+                rate.fps = 144;
             }
             if tick == 130 {
                 rate.target = 1_500_000;
@@ -467,6 +471,17 @@ fn retina_capture_can_send_4k_at_original_quality() {
                     crate::media::video_format::parse_stream_format(codec.media(), &frames[0].data)
                         .unwrap();
                 assert_eq!((format.visible_width, format.visible_height), (w, h));
+                if codec == Codec::H264 {
+                    use openuuyc_codec::syntax::h264::{nal::parse_nal_unit, sps::Sps};
+                    let sps = &frames[0].data[4..];
+                    let end = sps.windows(4).position(|b| b == [0, 0, 0, 1]).unwrap();
+                    let unit = parse_nal_unit(&sps[..end]).unwrap();
+                    let sps = Sps::parse(&unit.rbsp).unwrap();
+                    let restriction = sps.vui.and_then(|v| v.bitstream_restriction);
+                    if let Some(limit) = restriction {
+                        assert_eq!(limit.max_num_reorder_frames, 0);
+                    }
+                }
             }
         }
         assert_eq!(keys, 1);
@@ -559,5 +574,28 @@ fn retina_capture_can_send_4k_at_original_quality() {
                     .is_none()
             );
         });
+        // Some Apple AVC sessions prepare successfully at 4K/144 but
+        // reject the first actual frame. Check output, not just creation.
+        let high_rate = Rate { fps: 144, ..rate };
+        let mut high = Encoder::hardware_format(
+            Backend::VideoToolbox,
+            &Device,
+            (w, h),
+            Format {
+                codec,
+                ..Format::AVC
+            },
+            high_rate,
+            Color::Sdr,
+        )
+        .unwrap();
+        for i in 0..3 {
+            let packet = high
+                .encode(&images[i], i as i64 * 10_000_000 / 144, i == 0)
+                .unwrap();
+            assert_eq!(packet.len(), 1);
+            assert!(!packet[0].data.is_empty());
+        }
+        drop(high);
     }
 }

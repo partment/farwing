@@ -229,7 +229,8 @@ void *fw_capture_open(uint32_t displayID, uint32_t width, uint32_t height, bool 
             // ScreenCaptureKit retains a small surface pool, not a FIFO.
             // The callback above holds only the newest unconsumed image.
             cfg.queueDepth = audioOnly ? 3 : 6;
-            cfg.minimumFrameInterval = CMTimeMake(1, audioOnly ? 1 : 60);
+            // Follow the native display clock. The host paces lower negotiated frame rates.
+            cfg.minimumFrameInterval = audioOnly ? CMTimeMake(1, 1) : kCMTimeZero;
             cfg.showsCursor = cursor;
             cfg.pixelFormat =
                 nv12 ? kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange : kCVPixelFormatType_32BGRA;

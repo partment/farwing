@@ -869,6 +869,23 @@ pub(crate) fn receive(
 }
 
 #[test]
+fn explicit_144_fps_follows_the_source_and_receiver_limits() {
+    let mut video = config(Some(&CaptureParams {
+        fps: FPS_144,
+        fps_count: 144,
+        ..Default::default()
+    }));
+    for hz in [60, 90, 120, 144, 240] {
+        assert_eq!(video.output_fps(hz), hz.min(144));
+    }
+    video.fps_limit = 120;
+    video.refresh_fps();
+    assert_eq!(video.output_fps(144), 120);
+    video.requested_fps = 30;
+    video.refresh_fps();
+    assert_eq!(video.output_fps(144), 30);
+}
+#[test]
 fn official_fps_survives_capture_settings_and_respects_each_track() -> Result<()> {
     use crate::features::host::{EncodingSettings, FrameRateOverride, desktop};
     use crate::media::encoding::{Backend, Capability, Format};

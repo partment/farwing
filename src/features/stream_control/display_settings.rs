@@ -589,7 +589,7 @@ fn mac_resolution_catalog_round_trip() {
         left: 0,
         top: 0,
         primary: true,
-        fps: 60,
+        fps: 144,
         dpi_scale: Some(200),
         hdr: false,
         adapter: 0,
@@ -616,7 +616,7 @@ fn mac_resolution_catalog_round_trip() {
             .map(|&(width, height)| Mode {
                 width,
                 height,
-                hz: 60,
+                hz: initial.fps,
             })
             .collect(),
     };
@@ -647,6 +647,7 @@ fn mac_resolution_catalog_round_trip() {
         assert_eq!(sources.current_screen_id, 7);
         let screen = &sources.screens[0];
         assert_eq!((screen.id, screen.video_track_index), (7, 0));
+        assert_eq!(screen.fps, 144);
         let display = RemoteDisplayInfo::from_screen(screen).unwrap();
         assert_eq!(
             display

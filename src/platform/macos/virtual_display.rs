@@ -38,7 +38,7 @@ pub(crate) fn availability() -> Availability {
 unsafe extern "C" {
     fn fw_display_placeholder(id: u32) -> bool;
     fn fw_headless_create(id: u32, created: *mut u32) -> *mut c_void;
-    fn fw_headless_standard(handle: *mut c_void) -> bool;
+    fn fw_headless_configure(handle: *mut c_void, retina: bool, hz: u32) -> bool;
     fn fw_headless_release(handle: *mut c_void);
 }
 
@@ -74,10 +74,12 @@ impl Drop for Desktop {
 
 // Some macOS releases omit smaller HiDPI modes. Keep the verified
 // 4K desktop as long as the controller can switch back to 1080p.
-fn has_desktop_modes(modes: &[Mode]) -> bool {
-    [(1920, 1080), (3840, 2160)]
-        .iter()
-        .all(|size| modes.iter().any(|mode| (mode.width, mode.height) == *size))
+fn has_desktop_modes(modes: &[Mode], hz: u32) -> bool {
+    [(1920, 1080), (3840, 2160)].iter().all(|size| {
+        modes
+            .iter()
+            .any(|mode| (mode.width, mode.height) == *size && mode.hz >= hz)
+    })
 }
 
 pub(crate) struct Session {
@@ -105,9 +107,12 @@ impl Session {
             .context("macOS 無法建立暫時的 4K 桌面")?;
         let display = Arc::new(Desktop { handle, id });
         let name = id.to_string();
-        for retina in [true, false] {
-            if !retina && !unsafe { fw_headless_standard(handle.as_ptr()) } {
-                break;
+        // WindowServer may accept a configuration but publish the old mode
+        // for a few refreshes. Prefer 144 Hz at both scales before falling back.
+        for (hz, retina) in [(144, true), (144, false), (60, true), (60, false)] {
+            ensure!(active(), "顯示操作已取消");
+            if !unsafe { fw_headless_configure(handle.as_ptr(), retina, hz) } {
+                continue;
             }
             let until = Instant::now() + Duration::from_millis(1500);
             while Instant::now() < until {
@@ -116,7 +121,7 @@ impl Session {
                     && let Some(screen) =
                         screens.iter().find(|s| s.device_name == name && s.primary)
                     && let Ok(modes) = super::display::topology::modes(&name)
-                    && has_desktop_modes(&modes)
+                    && has_desktop_modes(&modes, hz)
                 {
                     if (screen.width, screen.height) != (3840, 2160) {
                         let target = super::display::topology::Topology::query(true)?
@@ -130,9 +135,20 @@ impl Session {
                         }
                         continue;
                     }
+                    if screen.fps < hz {
+                        std::thread::sleep(Duration::from_millis(30));
+                        continue;
+                    }
+                    if screen.fps < 144 {
+                        tracing::warn!(
+                            refresh_hz = screen.fps,
+                            "144 Hz unavailable on the Mac virtual display"
+                        );
+                    }
                     tracing::info!(
                         display = id,
                         retina,
+                        refresh_hz = screen.fps,
                         ?modes,
                         "prepared headless Mac desktop"
                     );
@@ -170,7 +186,7 @@ impl Session {
 
 #[test]
 fn mac_headless_accepts_4k_without_720p_but_requires_a_return_mode() {
-    let modes = [
+    let mut modes = [
         Mode {
             width: 1920,
             height: 1080,
@@ -182,7 +198,12 @@ fn mac_headless_accepts_4k_without_720p_but_requires_a_return_mode() {
             hz: 60,
         },
     ];
-    assert!(has_desktop_modes(&modes));
-    assert!(!has_desktop_modes(&modes[..1]));
-    assert!(!has_desktop_modes(&modes[1..]));
+    assert!(has_desktop_modes(&modes, 60));
+    assert!(!has_desktop_modes(&modes, 144));
+    modes[1].hz = 144;
+    assert!(!has_desktop_modes(&modes, 144));
+    modes[0].hz = 144;
+    assert!(has_desktop_modes(&modes, 144));
+    assert!(!has_desktop_modes(&modes[..1], 144));
+    assert!(!has_desktop_modes(&modes[1..], 144));
 }

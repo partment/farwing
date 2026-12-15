@@ -185,8 +185,8 @@ impl SavedTopology {
             }
             let Some(target) = native_modes(display)?.into_iter().find(|m| {
                 m.mode == mode
-                    && (m.width, m.height, m.hz)
-                        == (saved.width, saved.height, saved.refresh_numerator)
+                    && (m.width, m.height) == (saved.width, saved.height)
+                    && (m.hz == 0 || m.hz == saved.refresh_numerator)
             }) else {
                 missing.push(saved.identity.clone());
                 continue;
