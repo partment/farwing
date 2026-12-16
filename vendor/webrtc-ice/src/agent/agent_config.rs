@@ -31,8 +31,8 @@ pub(crate) const DEFAULT_SRFLX_ACCEPTANCE_MIN_WAIT: Duration = Duration::from_mi
 /// Wait time before nominating a prflx candidate.
 pub(crate) const DEFAULT_PRFLX_ACCEPTANCE_MIN_WAIT: Duration = Duration::from_millis(1000);
 
-/// Wait time before nominating a relay candidate.
-pub(crate) const DEFAULT_RELAY_ACCEPTANCE_MIN_WAIT: Duration = Duration::from_millis(2000);
+/// UU normally selects immediately. Callers can opt into a direct-first window.
+pub(crate) const DEFAULT_RELAY_ACCEPTANCE_MIN_WAIT: Duration = Duration::ZERO;
 
 /// Max binding request before considering a pair failed.
 pub(crate) const DEFAULT_MAX_BINDING_REQUESTS: u16 = 7;
@@ -168,6 +168,9 @@ pub struct AgentConfig {
 
     /// Opt this agent out of the process-wide SOCKS5 egress.
     pub disable_socks5_egress: bool,
+
+    /// Do not promote unknown inbound addresses to peer-reflexive candidates.
+    pub require_signaled_remote: bool,
 
     /// Include loopback addresses in the candidate list.
     pub include_loopback: bool,

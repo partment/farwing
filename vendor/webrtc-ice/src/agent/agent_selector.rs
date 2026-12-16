@@ -250,6 +250,19 @@ impl AgentInternal {
         pair.write_state.load(Ordering::Relaxed)
     }
 
+    // Keep probing TURN during the initial direct checks. Do not delay recovery
+    // once a path has worked, or a session that explicitly requires TURN.
+    fn uu_defer_relay(&self, pair: &CandidatePair) -> bool {
+        !self.relay_acceptance_min_wait.is_zero()
+            && !self.relay_only_gathering.load(Ordering::Acquire)
+            && !self.ever_writable.load(Ordering::Relaxed)
+            && self
+                .checks_started
+                .get()
+                .is_some_and(|t| t.elapsed() < self.relay_acceptance_min_wait)
+            && (pair.local_candidate().candidate_type() == CandidateType::Relay
+                || pair.remote.candidate_type() == CandidateType::Relay)
+    }
     fn uu_ready_to_send(&self, pair: &CandidatePair) -> bool {
         !pair.send_blocked.load(Ordering::Acquire)
             && !pair.pruned.load(Ordering::Relaxed)
@@ -622,7 +635,7 @@ impl AgentInternal {
         proposed: &Arc<CandidatePair>,
         selected: Option<&Arc<CandidatePair>>,
     ) -> bool {
-        if !self.uu_ready_to_send(proposed) {
+        if !self.uu_ready_to_send(proposed) || self.uu_defer_relay(proposed) {
             return false;
         }
         let Some(current) = selected else {
@@ -695,7 +708,7 @@ impl AgentInternal {
         // SortConnectionsAndUpdateState (0x18020B52A) switches before pruning.
         pairs.sort_by(|a, b| self.uu_pair_sort_cmp(b, a));
         let selected = self.agent_conn.get_selected_pair();
-        if let Some(best) = pairs.first().filter(|pair| self.uu_ready_to_send(pair)) {
+        if let Some(best) = pairs.iter().find(|pair| !self.uu_defer_relay(pair)) {
             if self.uu_should_switch_connection(best, selected.as_ref()) {
                 log::info!("UU selected connection after sort: {best}");
                 self.set_selected_pair(Some(Arc::clone(best))).await;
@@ -1152,6 +1165,48 @@ mod tests {
         pair
     }
 
+    #[tokio::test]
+    async fn initial_relay_wait_allows_direct_probes_and_skips_recovery() {
+        let direct = ready_udp_pair(
+            "1 1 udp 2130706431 192.168.1.2 5000 typ host",
+            "2 1 udp 2130706431 192.168.1.3 5001 typ host",
+        );
+        let relay = "3 1 udp 16777215 198.51.100.3 5000 typ relay raddr 192.168.1.2 rport 5000";
+        let host = "4 1 udp 2130706431 192.168.1.4 5001 typ host";
+        let local = ready_udp_pair(relay, host);
+        let remote = ready_udp_pair(host, relay);
+        let agent = Agent::new(AgentConfig {
+            relay_acceptance_min_wait: Some(Duration::from_secs(1)),
+            ..Default::default()
+        })
+        .await
+        .unwrap();
+        let ice = &agent.internal;
+        ice.checks_started.set(std::time::Instant::now()).unwrap();
+        assert!(ice.uu_should_switch_connection(&direct, None));
+        assert!(!ice.uu_should_switch_connection(&local, None));
+        assert!(!ice.uu_should_switch_connection(&remote, None));
+        agent.set_gathering_configuration(vec![CandidateType::Relay], vec![]);
+        assert!(ice.uu_should_switch_connection(&local, None));
+        agent.set_gathering_configuration(vec![], vec![]);
+        ice.ever_writable.store(true, Ordering::Relaxed);
+        assert!(ice.uu_should_switch_connection(&remote, None));
+        agent.close().await.unwrap();
+
+        let elapsed = Agent::new(AgentConfig {
+            relay_acceptance_min_wait: Some(Duration::from_millis(1)),
+            ..Default::default()
+        })
+        .await
+        .unwrap();
+        elapsed
+            .internal
+            .checks_started
+            .set(std::time::Instant::now() - Duration::from_secs(1))
+            .unwrap();
+        assert!(elapsed.internal.uu_should_switch_connection(&local, None));
+        elapsed.close().await.unwrap();
+    }
     #[tokio::test]
     async fn healthy_udp_lan_wins_until_it_stops_receiving() {
         let agent = Agent::new(AgentConfig::default()).await.unwrap();

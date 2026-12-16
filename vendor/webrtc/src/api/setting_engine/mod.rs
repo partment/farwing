@@ -49,6 +49,7 @@ pub struct Candidates {
     pub vpn_preference: u32,
     pub presume_writable_when_fully_relayed: bool,
     pub continual_gathering: bool,
+    pub require_signaled_remote: bool,
 }
 
 #[derive(Default, Clone)]
@@ -184,6 +185,11 @@ impl SettingEngine {
         self.candidates.ice_lite = lite;
     }
 
+    /// Reject unknown inbound addresses instead of learning peer-reflexive
+    /// candidates. Used when only the signaled direct endpoints are permitted.
+    pub fn set_require_signaled_remote(&mut self, required: bool) {
+        self.candidates.require_signaled_remote = required;
+    }
     /// set_network_types configures what types of candidate networks are supported
     /// during local and server reflexive gathering.
     pub fn set_network_types(&mut self, candidate_types: Vec<NetworkType>) {

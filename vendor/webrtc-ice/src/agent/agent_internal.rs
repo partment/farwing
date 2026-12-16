@@ -211,6 +211,7 @@ pub struct AgentInternal {
     pub(crate) last_ping_sent_nanos: AtomicU64,
     pub(crate) ever_had_pair: AtomicBool,
     pub(crate) ever_writable: AtomicBool,
+    pub(super) checks_started: std::sync::OnceLock<std::time::Instant>,
 
     pub(crate) started_ch_tx: Mutex<Option<broadcast::Sender<()>>>,
 
@@ -232,6 +233,7 @@ pub struct AgentInternal {
     // the following variables won't be changed after init_with_defaults()
     pub(crate) insecure_skip_verify: bool,
     pub(crate) socks5_egress: bool,
+    pub(super) require_signaled_remote: bool,
     pub(crate) max_binding_requests: u16,
     pub(crate) max_outstanding_pings: Option<u16>,
     pub(crate) host_acceptance_min_wait: Duration,
@@ -313,8 +315,10 @@ impl AgentInternal {
             last_ping_sent_nanos: AtomicU64::new(0),
             ever_had_pair: AtomicBool::new(false),
             ever_writable: AtomicBool::new(false),
+            checks_started: std::sync::OnceLock::new(),
             insecure_skip_verify: config.insecure_skip_verify,
             socks5_egress: !config.disable_socks5_egress,
+            require_signaled_remote: config.require_signaled_remote,
 
             started_ch_tx: Mutex::new(Some(started_ch_tx)),
 
@@ -445,6 +449,7 @@ impl AgentInternal {
             let _serial = self.controller_serial.lock().await;
             self.is_controlling.store(is_controlling, Ordering::SeqCst);
             self.ice_role_assigned.store(true, Ordering::Release);
+            let _ = self.checks_started.set(std::time::Instant::now());
             // UU Connection::priority (1A38D0) reads its Port's current role,
             // not the role that happened to be set when a pair was created.
             for pair in self.agent_conn.checklist.lock().await.iter() {
@@ -1772,6 +1777,11 @@ impl AgentInternal {
                     .cloned();
             }
             if remote_candidate.is_none() {
+                // A TURN allocation can send a check from a filtered relay address.
+                // Wait for a signaled endpoint before responding in strict mode.
+                if self.require_signaled_remote {
+                    return;
+                }
                 let mut priority = PriorityAttr::default();
                 if priority.get_from(m).is_err() {
                     self.send_binding_error(m, local, remote, 400, "Bad Request", &[])
