@@ -184,6 +184,8 @@ pub(crate) struct UiPresenter {
     /// The YUV to RGB rows for an NV12 frame; `None` when the frame is RGBA.
     transform: Option<[[f32; 4]; 3]>,
     pending_output: Option<RendererOutput>,
+    video_overlay: Option<crate::ui::gfx::content::Content>,
+    paint_jobs: Vec<egui::ClippedPrimitive>,
     size: PhysicalSize<u32>,
     configured: bool,
 }
@@ -213,6 +215,8 @@ impl UiPresenter {
             placement: None,
             transform: None,
             pending_output: None,
+            video_overlay: None,
+            paint_jobs: Vec::new(),
             size,
             configured: true,
         })
@@ -222,6 +226,8 @@ impl UiPresenter {
     pub(crate) fn detach(&mut self) {
         self.surface = None;
         self.configured = false;
+        self.video_overlay = None;
+        self.paint_jobs.clear();
     }
 
     /// 托盘再打开时的窗口接上：同一个设备、同一套表面格式，绘制资源原样用。
@@ -306,6 +312,7 @@ impl UiPresenter {
         self.config.height = size.height;
         configure_surface(surface, &self.device, &self.config);
         self.size = size;
+        self.video_overlay = None;
         self.configured = true;
         Ok(())
     }
@@ -351,7 +358,20 @@ impl UiPresenter {
             }
         };
         let pixels_per_point = output.pixels_per_point;
-        let jobs = context.tessellate(output.shapes, pixels_per_point);
+        // Decoded pixels are drawn in their own pass below the UI. Reuse
+        // egui's meshes and GPU buffers only when every overlay shape matches.
+        let zoom = context.zoom_factor();
+        let reuse = self.placement.is_some()
+            && self
+                .video_overlay
+                .as_ref()
+                .is_some_and(|last| last.matches(&output, zoom, transparent));
+        if !reuse {
+            self.video_overlay = (self.placement.is_some()
+                && output.textures_delta.free.is_empty())
+            .then(|| crate::ui::gfx::content::Content::new(&output, zoom, transparent));
+            self.paint_jobs = context.tessellate(output.shapes, pixels_per_point);
+        }
         let descriptor = egui_wgpu::ScreenDescriptor {
             size_in_pixels: [self.config.width, self.config.height],
             pixels_per_point,
@@ -367,13 +387,17 @@ impl UiPresenter {
             .create_command_encoder(&wgpu::CommandEncoderDescriptor {
                 label: Some("openuuyc-ui"),
             });
-        let user_buffers = self.renderer.update_buffers(
-            &self.device,
-            &self.queue,
-            &mut encoder,
-            &jobs,
-            &descriptor,
-        );
+        let user_buffers = if reuse {
+            Vec::new()
+        } else {
+            self.renderer.update_buffers(
+                &self.device,
+                &self.queue,
+                &mut encoder,
+                &self.paint_jobs,
+                &descriptor,
+            )
+        };
         let view = frame
             .texture
             .create_view(&wgpu::TextureViewDescriptor::default());
@@ -410,7 +434,8 @@ impl UiPresenter {
                     self.transform.unwrap_or_default(),
                 );
             }
-            self.renderer.render(&mut pass, &jobs, &descriptor);
+            self.renderer
+                .render(&mut pass, &self.paint_jobs, &descriptor);
         }
         self.queue
             .submit(user_buffers.into_iter().chain(Some(encoder.finish())));
@@ -421,6 +446,9 @@ impl UiPresenter {
         // Every delta has been handed to the renderer; epaint asserts on drop
         // if any is still pending.
         output.textures_delta.clear();
+        if self.video_overlay.is_none() {
+            self.paint_jobs.clear();
+        }
         self.queue.present(frame);
         // Nothing else reclaims what a finished submission held. Each frame's
         // `write_texture` takes a staging buffer from the device, and neither
@@ -449,9 +477,7 @@ impl UiPresenter {
         // Same merge rule as egui::FullOutput::append: only the newest shapes,
         // but all required texture/font changes.
         if let Some(pending) = &mut self.pending_output {
-            pending.textures_delta.append(output.textures_delta);
-            pending.shapes = output.shapes;
-            pending.pixels_per_point = output.pixels_per_point;
+            crate::ui::gfx::content::merge(pending, output);
         } else {
             self.pending_output = Some(output);
         }

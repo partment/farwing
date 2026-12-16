@@ -411,6 +411,10 @@ impl Session {
                     == Some(1);
                 let drag_extension =
                     streamer.get("openuuyc_drag_drop").and_then(Value::as_u64) == Some(1);
+                let sparse_repeats = streamer
+                    .get("openuuyc_sparse_repeats")
+                    .and_then(Value::as_u64)
+                    == Some(1);
                 let interleaved_fec = streamer
                     .get("openuuyc_interleaved_fec")
                     .and_then(Value::as_u64)
@@ -613,6 +617,7 @@ impl Session {
                             diagnostics_extension,
                             drag_extension,
                             interleaved_fec,
+                            sparse_repeats,
                             input_sync,
                             bulk,
                             configuration_client.controlling_features(),

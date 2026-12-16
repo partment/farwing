@@ -126,9 +126,10 @@ impl Pipe {
         op: &mut OVERLAPPED,
         deadline: Instant,
         permitted: &impl Fn() -> bool,
+        cancel_check_ms: u32,
     ) -> Result<u32> {
         loop {
-            let wait = unsafe { WaitForSingleObject(op.hEvent, 5) };
+            let wait = unsafe { WaitForSingleObject(op.hEvent, cancel_check_ms) };
             if wait == WAIT_OBJECT_0 {
                 let mut count = 0;
                 unsafe {
@@ -161,6 +162,9 @@ impl Pipe {
                     &mut op,
                     Instant::now() + Duration::from_secs(86400),
                     &permitted,
+                    // A connection signals the event immediately. Only an
+                    // idle listener needs this poll, for shutdown.
+                    50,
                 )
                 .map(|_| ()),
             Err(e) => Err(e.into()),
@@ -298,7 +302,7 @@ impl Pipe {
             match result {
                 Ok(()) => {}
                 Err(e) if e.code() == ERROR_IO_PENDING.to_hresult() => {
-                    count = self.pending(&mut op, deadline, permitted)?
+                    count = self.pending(&mut op, deadline, permitted, 5)?
                 }
                 Err(e) => return Err(e.into()),
             }

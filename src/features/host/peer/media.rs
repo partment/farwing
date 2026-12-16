@@ -1,6 +1,6 @@
 //! One media stream's capture, encoder, RTP, RTCP and cancellation owners.
 use super::capture_worker::capture_loop;
-use super::{Published, maximum_header, video_timestamp};
+use super::{Published, header_sizes, video_timestamp};
 use crate::features::host::{Lease, VideoConfig, capture, encoder, lock};
 use anyhow::Result;
 use bytes::Bytes;
@@ -71,7 +71,8 @@ impl Worker {
         let extension_sender = sender.clone();
         let capture_clock = timeline.started;
         let origin = timeline.origin;
-        let report_sender = sender.clone();
+        let report_track = track.clone();
+        let feedback_track = track.clone();
         let report_connection = Arc::downgrade(&connection);
         let report_cancel = cancel.clone();
         let report_handle = handle.clone();
@@ -110,12 +111,11 @@ impl Worker {
                 let Some(connection) = report_connection.upgrade() else {
                     break;
                 };
-                let parameters = report_sender.get_parameters().await;
-                let Some(encoding) = parameters.encodings.first() else {
+                let Some(ssrc) = report_track.ssrc() else {
                     continue;
                 };
                 let report = SenderReport {
-                    ssrc: encoding.ssrc,
+                    ssrc,
                     ntp_time: webrtc::rtp::extension::abs_send_time_extension::unix2ntp(
                         anchor.1 + anchor.0.elapsed(),
                     ),
@@ -129,7 +129,7 @@ impl Worker {
                 };
                 let sdes = SourceDescription {
                     chunks: vec![SourceDescriptionChunk {
-                        source: encoding.ssrc,
+                        source: ssrc,
                         items: vec![SourceDescriptionItem {
                             sdes_type: SdesType::SdesCname,
                             text: Bytes::from(format!("video_{index}")),
@@ -157,7 +157,7 @@ impl Worker {
                     }
                     Err(_) => break,
                 };
-                let params = sender.get_parameters().await;
+                let ssrc = feedback_track.ssrc();
                 for report in reports {
                     if let Some(nack)=report.as_any().downcast_ref::<webrtc::rtcp::transport_feedbacks::transport_layer_nack::TransportLayerNack>() {feedback_transport.nack(nack);}
                     let reports = report
@@ -172,9 +172,7 @@ impl Worker {
                         });
                     if let Some(reports) = reports {
                         for report in reports {
-                            if !params.encodings.iter().any(|e| e.ssrc == report.ssrc)
-                                || report.last_sender_report == 0
-                            {
+                            if ssrc != Some(report.ssrc) || report.last_sender_report == 0 {
                                 continue;
                             }
                             let now = (webrtc::rtp::extension::abs_send_time_extension::unix2ntp(
@@ -191,9 +189,9 @@ impl Worker {
                             }
                         }
                     }
-                    if params.encodings.first().is_some_and(|encoding| {
-                        keyframes.accept(report.as_ref(), encoding.ssrc, Instant::now())
-                    }) {
+                    if ssrc
+                        .is_some_and(|ssrc| keyframes.accept(report.as_ref(), ssrc, Instant::now()))
+                    {
                         request_keyframe.store(true, Ordering::Release);
                     }
                 }
@@ -283,6 +281,8 @@ impl Worker {
             let mut payloader = H264Payloader::default();
             let sequence = timeline.sequence.clone();
             let mut awaiting_keyframe = false;
+            let mut parameters_for = None;
+            let mut extensions = Vec::new();
             loop {
                 let value = tokio::select! {_ = send_cancel.cancelled()=>break,v=frames.recv()=>v};
                 let Some(frame) = value else { break };
@@ -319,30 +319,36 @@ impl Worker {
                 if !send_handle.requested() {
                     break;
                 }
-                let parameters = extension_sender.get_parameters().await.rtp_parameters;
-                transport.negotiated_codecs(&parameters.codecs);
-                let extensions = parameters.header_extensions;
+                let Some(binding) = track.binding() else {
+                    awaiting_keyframe = true;
+                    sending_keyframe.store(true, Ordering::Release);
+                    continue;
+                };
+                let Some(payload_type) = binding.payload_type(frame.format) else {
+                    awaiting_keyframe = true;
+                    sending_keyframe.store(true, Ordering::Release);
+                    continue;
+                };
+                let revision = transport.negotiation();
+                if !parameters_for.as_ref().is_some_and(|(old, version)| {
+                    *version == revision && Arc::ptr_eq(old, &binding)
+                }) {
+                    let params = extension_sender.get_parameters().await.rtp_parameters;
+                    transport.negotiated_codecs(&params.codecs);
+                    extensions = params.header_extensions;
+                    parameters_for = Some((binding.clone(), revision));
+                }
                 let color =
                     Bytes::from(crate::features::host::format::color_extension(frame.color));
-                let headers:Vec<_>=extensions.iter().filter(|e|frame.timing.is_some() || !matches!(e.uri.as_str(),
-                    "http://www.webrtc.org/experiments/rtp-hdrext/video-timing"|"http://www.webrtc.org/experiments/rtp-hdrext/video-frame-sending-delay")).cloned().collect();
-                let base: Vec<_> = headers
-                    .iter()
-                    .filter(|e| {
-                        !matches!(
-                            e.uri.as_str(),
-                            "http://www.webrtc.org/experiments/rtp-hdrext/color-space"
-                                | "http://www.webrtc.org/experiments/rtp-hdrext/video-timing"
-                        )
-                    })
-                    .cloned()
-                    .collect();
-                let repair:Vec<_>=extensions.iter().filter(|e|matches!(e.uri.as_str(),"urn:ietf:params:rtp-hdrext:sdes:mid"|"http://www.ietf.org/id/draft-holmer-rmcat-transport-wide-cc-extensions-01")).cloned().collect();
                 let mixed = color.len() > 16 || extensions.iter().any(|e| e.id > 14);
-                let mid_len = track.mid_len();
-                let header = maximum_header(&headers, mid_len, color.len(), mixed);
-                let base_header = maximum_header(&base, mid_len, color.len(), mixed);
-                let repair_header = maximum_header(&repair, mid_len, color.len(), mixed);
+                let mid_len = binding.mid_len();
+                let (header, base_header, repair_header) = header_sizes(
+                    &extensions,
+                    mid_len,
+                    color.len(),
+                    mixed,
+                    frame.timing.is_some(),
+                );
                 let mtu = transport.payload_limit(header, repair_header);
                 let payloads = match frame.format.codec {
                     crate::features::host::format::Codec::H264 => payloader
@@ -366,32 +372,19 @@ impl Worker {
                 let count = payloads.len();
                 let mut complete = count > 0;
                 let packetized_at = Instant::now();
-                let mut queued = transport.queued_frame(
-                    payloads
-                        .iter()
-                        .enumerate()
-                        .map(|(i, p)| {
-                            transport.wire_size(
-                                p.len() + if i + 1 == count { header } else { base_header },
-                            )
-                        })
-                        .sum(),
-                );
-                for (index, payload) in payloads.into_iter().enumerate() {
-                    if send_cancel.is_cancelled() || !send_handle.requested() {
-                        break;
-                    }
-                    let mut packet = Packet {
-                        header: Header {
-                            version: 2,
-                            extension: mixed,
-                            extension_profile: if mixed { 0x1000 } else { 0 },
-                            sequence_number: sequence.fetch_add(1, Ordering::Relaxed),
-                            timestamp: video_timestamp(origin, frame.timestamp_100ns as u64),
-                            marker: index + 1 == count,
-                            ..Default::default()
-                        },
-                        payload,
+                // The pacer stamps send-time extensions on its own copy. Only
+                // the last fragment carries the color and per-frame timing data.
+                let make_header = |marker: bool| {
+                    let mut header = Header {
+                        version: 2,
+                        ssrc: binding.ssrc(),
+                        payload_type,
+                        extension: mixed,
+                        extension_profile: if mixed { 0x1000 } else { 0 },
+                        extensions: Vec::with_capacity(extensions.len()),
+                        timestamp: video_timestamp(origin, frame.timestamp_100ns as u64),
+                        marker,
+                        ..Default::default()
                     };
                     for ext in &extensions {
                         let value = match ext.uri.as_str() {
@@ -405,7 +398,7 @@ impl Worker {
                                 Some(Bytes::from_static(&[0, 0]))
                             }
                             "http://www.webrtc.org/experiments/rtp-hdrext/video-timing"
-                                if index + 1 == count && frame.timing.is_some() =>
+                                if marker && frame.timing.is_some() =>
                             {
                                 let timing = frame.timing.unwrap();
                                 let mut value = [0u8; 13];
@@ -439,19 +432,50 @@ impl Worker {
                                 Some(Bytes::from_static(&[0, 0, 0]))
                             }
                             "http://www.webrtc.org/experiments/rtp-hdrext/color-space"
-                                if index + 1 == count =>
+                                if marker =>
                             {
                                 Some(color.clone())
                             }
                             _ => None,
                         };
                         if let Some(value) = value {
-                            if let Err(error) = packet.header.set_extension(ext.id as u8, value) {
+                            if let Err(error) = header.set_extension(ext.id as u8, value) {
                                 tracing::warn!(%error,"host extension encoding failed");
                             }
                         }
                     }
-                    match tokio::select! { _=send_cancel.cancelled()=>break, result=track.write(frame.format, &mut packet)=>result }
+                    header
+                };
+                let mut packet = Packet::default();
+                let mut queued = transport.queued_frame(
+                    payloads
+                        .iter()
+                        .enumerate()
+                        .map(|(i, p)| {
+                            transport.wire_size(
+                                p.len() + if i + 1 == count { header } else { base_header },
+                            )
+                        })
+                        .sum(),
+                );
+                for (index, payload) in payloads.into_iter().enumerate() {
+                    if send_cancel.is_cancelled() || !send_handle.requested() {
+                        break;
+                    }
+                    if index == 0 || index + 1 == count {
+                        packet.header = make_header(index + 1 == count);
+                        if let Some((id, mid)) = &binding.mid
+                            && let Err(error) = packet.header.set_extension(*id, mid.clone())
+                        {
+                            send_handle.fail(format!("畫面傳送失敗：{error}"));
+                            send_cancel.cancel();
+                            complete = false;
+                            break;
+                        }
+                    }
+                    packet.payload = payload;
+                    packet.header.sequence_number = sequence.fetch_add(1, Ordering::Relaxed);
+                    match tokio::select! { _=send_cancel.cancelled()=>break, result=track.write(&binding, &packet)=>result }
                     {
                         Ok(0) => {
                             // Unbound during renegotiation: the encoder has

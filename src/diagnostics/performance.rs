@@ -879,9 +879,11 @@ impl PerformanceMonitor {
     }
 
     pub(crate) fn record_fec_recovered(&self, recovered_packets: usize) {
-        self.inner
-            .fec_packets_recovered
-            .fetch_add(recovered_packets as u64, Ordering::Relaxed);
+        if recovered_packets != 0 {
+            self.inner
+                .fec_packets_recovered
+                .fetch_add(recovered_packets as u64, Ordering::Relaxed);
+        }
     }
 
     pub(crate) fn record_predecode_drops(&self, frames: usize) {

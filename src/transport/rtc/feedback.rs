@@ -98,6 +98,9 @@ impl RtcpFeedbackBuffer {
     }
 
     pub(super) async fn flush(&mut self, connection: &RTCPeerConnection, media_ssrc: u32) {
+        if !self.request_keyframe && self.nack_sequences.is_empty() {
+            return;
+        }
         let now = Instant::now();
         if self.keyframe_due(now) {
             // 同时发 PLI 与 FIR：部分 host（macOS）只对 FIR 生成关键帧。
@@ -217,6 +220,13 @@ impl NackRequester {
         }
 
         let missing_start = self.newest_sequence_number.wrapping_add(1);
+        if missing_start == sequence_number && self.entries.is_empty() {
+            self.newest_sequence_number = sequence_number;
+            return NackReceiveResult {
+                batch: NackBatch::default(),
+                nack_count: 0,
+            };
+        }
         let request_keyframe = self.add_missing(missing_start, sequence_number, false);
         self.newest_sequence_number = sequence_number;
         let mut batch = self.get_batch(NackFilter::Sequence, now);
@@ -515,6 +525,23 @@ pub(super) async fn send_transport_layer_nack(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn contiguous_packets_wrap_without_suppressing_the_next_gap() {
+        let mut nacks = NackRequester::new();
+        for sequence in [65534, 65535, 0, 1] {
+            let result = nacks.on_received(sequence, sequence == 65534, false);
+            assert!(result.batch.sequences.is_empty());
+            assert_eq!(nacks.newest_sequence_number, sequence);
+        }
+        assert_eq!(nacks.on_received(3, false, false).batch.sequences, [2]);
+        assert_eq!(nacks.outstanding(), 1);
+        nacks.on_received(4, false, false);
+        assert_eq!(nacks.outstanding(), 1);
+        assert_eq!(nacks.on_received(2, false, true).nack_count, 1);
+        assert_eq!(nacks.outstanding(), 0);
+        assert_eq!(nacks.newest_sequence_number, 4);
+    }
 
     #[test]
     fn burst_exhaustion_requests_one_refresh_unless_already_repaired() {

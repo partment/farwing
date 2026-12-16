@@ -468,17 +468,21 @@ impl PacketBuffer {
                 }
                 let end = sequence_number.wrapping_add(1);
                 let mut validate = start;
+                let mut frame_size = 0;
                 while validate != end {
-                    if self.buffer[validate as usize % self.buffer.len()]
-                        .as_ref()
-                        .is_some_and(|entry| entry.packet.nalus.len() > 9)
-                    {
-                        return frames;
+                    if let Some(entry) = &self.buffer[validate as usize % self.buffer.len()] {
+                        if entry.packet.nalus.len() > 9 {
+                            return frames;
+                        }
+                        frame_size += entry.packet.payload.len();
+                        if entry.packet.codec == VideoCodecKind::Av1 {
+                            frame_size += 4;
+                        }
                     }
                     validate = validate.wrapping_add(1);
                 }
                 let mut cursor = start;
-                let mut data = Vec::new();
+                let mut data = Vec::with_capacity(frame_size);
                 let mut sps = false;
                 let mut pps = false;
                 let mut idr = false;
@@ -550,6 +554,11 @@ impl PacketBuffer {
                             current.max(packet.packet.received_at)
                         }),
                     );
+                    // AV1 assembly consumes length-prefixed RTP payloads.
+                    // Write the length directly into the single frame buffer.
+                    if packet.packet.codec == VideoCodecKind::Av1 {
+                        data.extend_from_slice(&(packet.packet.payload.len() as u32).to_le_bytes());
+                    }
                     data.extend_from_slice(&packet.packet.payload);
                     cursor = cursor.wrapping_add(1);
                 }
@@ -729,6 +738,58 @@ mod tests {
                 .frames,
         );
         frames
+    }
+
+    #[test]
+    fn shared_fragments_reassemble_across_sequence_wrap() {
+        use super::super::depacketize::{depacketize_av1, depacketize_h264, depacketize_h265};
+
+        fn check(
+            parse: fn(&Packet, Instant) -> Option<ParsedVideoPacket>,
+            first: &[u8],
+            last: &[u8],
+            expected: &[u8],
+        ) {
+            let mut buffer = PacketBuffer::new();
+            for (sequence_number, payload) in [(u16::MAX, first), (0, last)] {
+                let fragment = Packet {
+                    header: Header {
+                        sequence_number,
+                        timestamp: 9000,
+                        marker: sequence_number == 0,
+                        ..Default::default()
+                    },
+                    payload: bytes::Bytes::copy_from_slice(payload),
+                };
+                let parsed = parse(&fragment, Instant::now()).unwrap();
+                drop(fragment);
+                let result = buffer.insert(parsed);
+                if sequence_number == 0 {
+                    assert_eq!(result.frames.len(), 1);
+                    assert_eq!(result.frames[0].data, expected);
+                } else {
+                    assert!(result.frames.is_empty());
+                }
+            }
+        }
+        check(
+            depacketize_h264,
+            &[0x7c, 0x81, 0xaa],
+            &[0x7c, 0x41, 0xbb],
+            &[0, 0, 0, 1, 0x61, 0xaa, 0xbb],
+        );
+        check(
+            depacketize_h265,
+            &[0x62, 1, 0x81, 0xaa],
+            &[0x62, 1, 0x41, 0xbb],
+            &[0, 0, 0, 1, 2, 1, 0xaa, 0xbb],
+        );
+        check(
+            depacketize_av1,
+            &[0x50, 0x30, 0xaa],
+            &[0x90, 0xbb],
+            &[0x32, 2, 0xaa, 0xbb],
+        );
     }
 
     #[test]

@@ -97,6 +97,7 @@ fn build_control_frames_with_id(
         "openuuyc_diagnostics": if purpose == ControlPurpose::Terminal { 0 } else { 1 },
         "openuuyc_drag_drop": 1,
         "openuuyc_interleaved_fec": 1,
+        "openuuyc_sparse_repeats": 1,
         "openuuyc_input_sync": 1,
         "device_capability": decoder_support
     });
@@ -309,6 +310,35 @@ mod tests {
     use crate::features::stream_control::{LoadedStreamControl, StreamControlPreferences, StreamQuality, publisher::ConnectOptions};
     use crate::media::{ConnectionMediaOptions, LocalDisplayInfo};
     use prost::Message;
+
+    #[test]
+    fn viewer_advertises_sparse_repeats_in_streamer_data() -> Result<()> {
+        let frames = build_control_frames(
+            "0123456789abcdef",
+            7,
+            &DeviceCapability {
+                video_codec_capability: vec![CodecCapability {
+                    width: 1920,
+                    height: 1080,
+                    bit_depth: 8,
+                    ..Default::default()
+                }],
+                ..Default::default()
+            },
+            ConnectionMediaOptions::default().resolve(LocalDisplayInfo::FALLBACK)?,
+            ControlConnectType::Normal,
+            None,
+            ControlPurpose::Viewing,
+            None,
+            None,
+        )?;
+        let event: serde_json::Value =
+            serde_json::from_str(frames.header.strip_prefix("451-7").unwrap())?;
+        let streamer: serde_json::Value =
+            serde_json::from_str(event[1]["streamer_data"].as_str().unwrap())?;
+        assert_eq!(streamer["openuuyc_sparse_repeats"].as_u64(), Some(1));
+        Ok(())
+    }
 
     #[test]
     fn every_connection_reports_the_local_controller_type() -> Result<()> {

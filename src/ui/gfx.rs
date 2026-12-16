@@ -3,6 +3,8 @@
 use std::time::{Duration, Instant};
 use winit::dpi::PhysicalSize;
 
+pub(crate) mod content;
+
 // The platform layer owns the presenter and its device; the shell only needs
 // their names.
 #[cfg(windows)]

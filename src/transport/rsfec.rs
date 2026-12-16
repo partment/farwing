@@ -257,12 +257,13 @@ impl RsFecReceiver {
         // A duplicate does not retry a block or replace its retained source.
         if !self.media_packets.contains_key(&sequence_number) && raw_rtp.len() <= MAX_SHARD_SIZE - 2
         {
-            let normalized = zero_mutable_extensions(raw_rtp, &self.mutable_extensions)
+            let mut shard = Arc::new([0u8; MAX_SHARD_SIZE]);
+            let bytes = Arc::get_mut(&mut shard).unwrap();
+            bytes[..2].copy_from_slice(&(raw_rtp.len() as u16).to_be_bytes());
+            let rtp = &mut bytes[2..2 + raw_rtp.len()];
+            rtp.copy_from_slice(raw_rtp);
+            zero_mutable_extensions(rtp, &self.mutable_extensions)
                 .ok_or_else(|| anyhow::anyhow!("invalid RSFEC source RTP header"))?;
-            let mut shard = [0u8; MAX_SHARD_SIZE];
-            shard[..2].copy_from_slice(&(normalized.len() as u16).to_be_bytes());
-            shard[2..2 + normalized.len()].copy_from_slice(&normalized);
-            let shard = Arc::new(shard);
             self.media_packets
                 .insert(sequence_number, Arc::clone(&shard));
             insert_sequence_ordered(&mut self.media_order, sequence_number);
@@ -454,6 +455,14 @@ impl RsFecReceiver {
 }
 
 fn insert_sequence_ordered(order: &mut VecDeque<u16>, sequence: u16) {
+    // In-order arrivals (including 65535 -> 0) append in constant time.
+    if order
+        .back()
+        .is_none_or(|&last| sequence.wrapping_sub(last) <= 1)
+    {
+        order.push_back(sequence);
+        return;
+    }
     let position = order
         .iter()
         .position(|&value| (sequence.wrapping_sub(value) as i16) < 0)
@@ -465,15 +474,18 @@ fn sequence_distance(left: u16, right: u16) -> u16 {
 }
 
 pub(crate) fn zero_mutable_extensions(
-    raw_rtp: &[u8],
+    raw_rtp: &mut [u8],
     mutable_extensions: &HashMap<u8, usize>,
-) -> Option<Vec<u8>> {
+) -> Option<()> {
     if raw_rtp.len() < 12 || raw_rtp[0] >> 6 != 2 {
         return None;
     }
     let extension_offset = 12_usize.checked_add(usize::from(raw_rtp[0] & 0x0f) * 4)?;
-    if raw_rtp.len() < extension_offset || raw_rtp[0] & 0x10 == 0 {
-        return Some(raw_rtp.to_vec());
+    if raw_rtp.len() < extension_offset {
+        return None;
+    }
+    if raw_rtp[0] & 0x10 == 0 {
+        return Some(());
     }
     if raw_rtp.len() < extension_offset + 4 {
         return None;
@@ -489,7 +501,7 @@ pub(crate) fn zero_mutable_extensions(
     if raw_rtp.len() < data_end {
         return None;
     }
-    let mut normalized = raw_rtp.to_vec();
+    let normalized = raw_rtp;
     let mut cursor = data_start;
     if profile == 0xbede {
         while cursor < data_end {
@@ -532,7 +544,7 @@ pub(crate) fn zero_mutable_extensions(
             cursor += length;
         }
     }
-    Some(normalized)
+    Some(())
 }
 
 fn same_block(left: &RsFecHeader, right: &RsFecHeader) -> bool {

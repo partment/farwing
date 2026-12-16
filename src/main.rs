@@ -483,7 +483,7 @@ fn main() -> Result<()> {
             if let Some(transport) = transport {
                 options.transport = transport;
             }
-            tokio::runtime::Runtime::new()?.block_on(connect_device(
+            openuuyc::session::viewer_runtime()?.block_on(connect_device(
                 device,
                 options,
                 device_id,

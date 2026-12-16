@@ -618,19 +618,22 @@ impl Desktop {
                 };
             }
             Backend::X11(grab) => loop {
-                if let Err(error) = grab.grab(&self.screen, cursor) {
-                    break Err(error);
-                }
-                let size = output(self.screen.width, self.screen.height, quality, maximum);
-                let image = scale(grab.pixels(), (self.screen.width, self.screen.height), size);
-                // X11 cannot say whether anything changed; compare.
-                if self.last_size != size
-                    || self
-                        .last
-                        .as_deref()
-                        .is_none_or(|last| last.as_slice() != image.as_slice())
-                {
-                    break Ok(Some((size, image)));
+                let force = self.last.is_none() || self.last_size != wanted;
+                match grab.grab(&self.screen, cursor, force) {
+                    Err(error) => break Err(error),
+                    Ok(false) => {}
+                    Ok(true) => {
+                        let image = scale(
+                            grab.pixels(),
+                            (self.screen.width, self.screen.height),
+                            wanted,
+                        );
+                        // Damage may be on a different monitor, or leave the
+                        // scaled pixels identical. Preserve exact change detection.
+                        if force || self.last.as_deref() != Some(&image) {
+                            break Ok(Some((wanted, image)));
+                        }
+                    }
                 }
                 let now = Instant::now();
                 if now >= deadline {
@@ -743,22 +746,22 @@ struct Column {
 fn scale(source: &[u8], from: (u32, u32), to: (u32, u32)) -> Vec<u8> {
     let (source_width, source_height) = (from.0 as usize, from.1 as usize);
     let (width, height) = (to.0 as usize, to.1 as usize);
-    let mut out = vec![0u8; width * height * 4];
     if width <= source_width
         && height <= source_height
         && (source_width - width) <= 1
         && (source_height - height) <= 1
     {
+        // Read and normalize each pixel in one pass. The source's unused X
+        // byte is undefined, so comparing raw buffers would report false changes.
+        let mut pixels = Vec::with_capacity(width * height);
         for y in 0..height {
             let start = y * source_width * 4;
-            let line = &mut out[y * width * 4..(y + 1) * width * 4];
-            line.copy_from_slice(&source[start..start + width * 4]);
-            for pixel in line.chunks_exact_mut(4) {
-                pixel[3] = 0xff;
-            }
+            let (row, _) = source[start..start + width * 4].as_chunks::<4>();
+            pixels.extend(row.iter().map(|&[b, g, r, _]| [b, g, r, 255]));
         }
-        return out;
+        return pixels.into_flattened();
     }
+    let mut out = vec![0u8; width * height * 4];
     let step_x = ((source_width as u64) << 16) / width as u64;
     let step_y = ((source_height as u64) << 16) / height as u64;
     let mut columns = Vec::with_capacity(width);

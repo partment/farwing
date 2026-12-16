@@ -61,7 +61,7 @@ impl Stream {
     /// Read reads and decrypts full RTP packet from the nextConn
     pub async fn read(&self, buf: &mut [u8]) -> Result<usize> {
         if self.is_rtp {
-            Ok(self.read_datagram(buf).await?.0)
+            Ok(self.read_datagram(buf).await?.0.len())
         } else {
             Ok(self.buffer.read(buf, None).await?)
         }
@@ -87,7 +87,7 @@ impl Stream {
         Ok(bytes.len())
     }
 
-    async fn read_datagram(&self, buf: &mut [u8]) -> Result<(usize, Instant)> {
+    async fn read_datagram(&self, buf: &mut [u8]) -> Result<(Bytes, Instant)> {
         loop {
             let ready = self.rtp_ready.notified();
             tokio::pin!(ready);
@@ -97,12 +97,13 @@ impl Stream {
                 let mut queue = self.rtp.lock().await;
                 if let Some((bytes, arrival)) = queue.packets.pop_front() {
                     queue.bytes -= bytes.len() + 2;
+                    drop(queue);
                     let copied = bytes.len().min(buf.len());
                     buf[..copied].copy_from_slice(&bytes[..copied]);
                     if copied != bytes.len() {
                         return Err(util::Error::ErrBufferShort.into());
                     }
-                    return Ok((copied, arrival));
+                    return Ok((bytes, arrival));
                 }
                 if queue.closed {
                     return Err(util::Error::ErrBufferClosed.into());
@@ -125,9 +126,10 @@ impl Stream {
             return Err(Error::InvalidRtpStream);
         }
 
-        let (n, arrival) = self.read_datagram(buf).await?;
-        let mut b = &buf[..n];
-        let pkt = rtp::packet::Packet::unmarshal(&mut b)?;
+        // Parse the shared datagram so extensions and payload can use slices.
+        // read_datagram still fills the caller's buffer and reports short reads.
+        let (mut bytes, arrival) = self.read_datagram(buf).await?;
+        let pkt = rtp::packet::Packet::unmarshal(&mut bytes)?;
 
         Ok((pkt, arrival))
     }

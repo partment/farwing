@@ -158,7 +158,7 @@ impl ParameterTracker {
         &mut self,
         nalus: &mut Vec<NaluInfo>,
         first: bool,
-        payload: &mut Vec<u8>,
+        payload: &mut bytes::Bytes,
     ) -> Result<Option<VideoFormatSignature>, &'static str> {
         // 先记录带内 SPS/PPS。部分 host（macOS）用单独的单 NAL 包下发参数集，
         // 关键帧本身不再携带；libwebrtc 接收端同样会把先收到的参数集拼到
@@ -219,8 +219,8 @@ impl ParameterTracker {
             output.extend_from_slice(sps);
             output.extend_from_slice(&[0, 0, 0, 1]);
             output.extend_from_slice(pps);
-            output.append(payload);
-            *payload = output;
+            output.extend_from_slice(payload);
+            *payload = output.into();
             if nalus.len() + 2 <= 10 {
                 let mut sps_info = NaluInfo::unknown(7);
                 sps_info.sps = sps_id;

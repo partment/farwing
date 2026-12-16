@@ -29,6 +29,35 @@ fn need_keyframe(flag: &AtomicBool, reason: &'static str) {
     flag.store(true, Ordering::Release);
 }
 
+// Only *cached* frames are eligible for a slower heartbeat. Keep the
+// normal cadence while a desktop settles so the encoder can refine text.
+// The receiver keeps the last image on screen until the next real change.
+fn repeat_rate(fps: u32, supported: bool, quiet: Duration, keyframe: bool) -> u32 {
+    if supported && !keyframe && quiet >= Duration::from_millis(500) {
+        fps.min(5)
+    } else {
+        fps
+    }
+}
+
+#[test]
+fn sparse_repeats_preserve_motion_recovery_and_legacy_peers() {
+    for fps in [1, 4, 15, 30, 60, 72, 144] {
+        let long = Duration::from_secs(10);
+        assert_eq!(repeat_rate(fps, false, long, false), fps);
+        assert_eq!(repeat_rate(fps, true, long, true), fps);
+        for quiet in [
+            Duration::ZERO,
+            Duration::from_millis(499),
+            long,
+            Duration::ZERO,
+        ] {
+            let expected = if quiet == long { fps.min(5) } else { fps };
+            assert_eq!(repeat_rate(fps, true, quiet, false), expected);
+        }
+    }
+}
+
 // Accumulate repeat deadlines so rounding each capture wait to whole
 // milliseconds cannot turn a 60 FPS idle target into one frame every 24 ms.
 fn repeat_deadline(last: Instant, previous_tick: Option<Instant>, fps: u32) -> Instant {
@@ -138,6 +167,7 @@ pub(super) fn capture_loop(
     // 时长，否则 144Hz 屏上的 60fps 会被卡成 48fps。
     let mut next_frame_at = None::<Instant>;
     let mut last_repeat_tick = None;
+    let mut last_change = Instant::now();
 
     let mut effective_config: Option<((VideoConfig, MediaPolicy), VideoConfig)> = None;
     while !cancel.is_cancelled() && handle.requested() {
@@ -540,6 +570,16 @@ pub(super) fn capture_loop(
             }
         }
         let capture_started = Instant::now();
+        if last_frame.is_none() || changed {
+            last_change = capture_started;
+            last_repeat_tick = None;
+        }
+        let idle_fps = repeat_rate(
+            idle_fps,
+            transport.sparse_repeats(),
+            capture_started.saturating_duration_since(last_change),
+            keyframe.load(Ordering::Acquire),
+        );
         // AcquireNextFrame already blocks until the next desktop present (or
         // this timeout). Sleeping to a separate deadline first makes the loop
         // wake just after that present and wait a whole extra refresh.
@@ -582,6 +622,11 @@ pub(super) fn capture_loop(
             let Some(raw) = raw? else {
                 continue;
             };
+            if raw.is_new {
+                // A fresh capture can still be rate-limited below. Re-enable
+                // the normal repeat deadline even if that submission is skipped.
+                last_change = Instant::now();
+            }
             metrics.new_frames += u64::from(raw.is_new);
             let size = pipeline_key.context("流水線缺少編碼尺寸")?.0;
             // 目标帧率低于刷新率时按截止时间丢帧，截止时间每次只推进一个周期：
@@ -793,6 +838,7 @@ pub(super) fn capture_loop(
         }
         let frame = match captured {
             Some(frame) => {
+                last_change = Instant::now();
                 metrics.new_frames += u64::from(frame.is_new);
                 // 门户那种从合成器池子里借来的显存帧不能留「上一帧」：池子本来就
                 // 浅，攥着不放合成器就没得写，它报 `Out of buffers` 之后整条流会

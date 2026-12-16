@@ -91,23 +91,28 @@ impl OrderedVideoIngress {
                 }
             };
             let wire_bytes = incoming.data.len();
-            let mut raw = incoming.data.as_ref();
-            let packet = match RtpPacket::unmarshal(&mut raw) {
+            // The authenticated stream is shared by all tracks. Reject unrelated
+            // SSRCs before allocating their header extensions and payload.
+            let Some(ssrc) = incoming.data.get(8..12) else {
+                continue;
+            };
+            let ssrc = u32::from_be_bytes(ssrc.try_into().unwrap());
+            let origin = if ssrc == self.media_ssrc {
+                VideoIngressOrigin::Primary
+            } else if self.rtx_ssrc != 0 && ssrc == self.rtx_ssrc {
+                VideoIngressOrigin::Rtx
+            } else if self.fec_ssrc != 0 && ssrc == self.fec_ssrc {
+                VideoIngressOrigin::RsFec
+            } else {
+                continue;
+            };
+            let packet = match RtpPacket::unmarshal(&mut incoming.data.clone()) {
                 Ok(packet) => packet,
                 Err(error) => {
                     tracing::debug!(%error, ordinal = incoming.ordinal, wire_bytes,
                         "dropping malformed decrypted RTP before demux");
                     continue;
                 }
-            };
-            let origin = if packet.header.ssrc == self.media_ssrc {
-                VideoIngressOrigin::Primary
-            } else if self.rtx_ssrc != 0 && packet.header.ssrc == self.rtx_ssrc {
-                VideoIngressOrigin::Rtx
-            } else if self.fec_ssrc != 0 && packet.header.ssrc == self.fec_ssrc {
-                VideoIngressOrigin::RsFec
-            } else {
-                continue;
             };
             return Ok(VideoIngressPacket {
                 ordinal: incoming.ordinal,
@@ -135,7 +140,10 @@ impl VideoInterceptorDrainers {
         let mut tasks = Vec::with_capacity(3);
         let media_track = Arc::clone(&track);
         tasks.extend(workers.spawn_in(stop.clone(), async move {
-            while media_track.read_rtp().await.is_ok() {}
+            // Keep the interceptor chain active for RR and TWCC, reusing
+            // the same receive buffer for the lifetime of this track.
+            let mut buffer = vec![0; super::core::RECEIVE_MTU];
+            while media_track.read(&mut buffer).await.is_ok() {}
         }));
         if rtx_ssrc != 0 {
             let rtx_track = Arc::clone(&track);
@@ -168,7 +176,7 @@ pub(super) fn parse_rsfec_recovered_packets(
         .into_iter()
         .filter_map(|recovered| {
             let source = Bytes::from(recovered);
-            let mut raw = source.as_ref();
+            let mut raw = source;
             match RtpPacket::unmarshal(&mut raw) {
                 Ok(packet) => Some(PendingMediaPacket {
                     packet,
@@ -200,7 +208,7 @@ pub(super) fn parse_flexfec_recovered_packets(
         .into_iter()
         .filter_map(|recovered| {
             let source = Bytes::from(recovered);
-            let mut raw = source.as_ref();
+            let mut raw = source;
             match RtpPacket::unmarshal(&mut raw) {
                 Ok(packet) => Some(PendingMediaPacket {
                     packet,
@@ -228,7 +236,7 @@ pub(super) fn parse_ulpfec_recovered_packets(
         .into_iter()
         .filter_map(|recovered| {
             let source = Bytes::from(recovered);
-            let mut raw = source.as_ref();
+            let mut raw = source;
             match RtpPacket::unmarshal(&mut raw) {
                 Ok(packet) => Some(PendingMediaPacket {
                     packet,
@@ -260,7 +268,7 @@ pub(super) fn unwrap_red_packet(
     mut packet: RtpPacket,
     ulpfec_payload_types: &HashSet<u8>,
 ) -> Result<RedPacket> {
-    let Some((&red_header, payload)) = packet.payload.as_ref().split_first() else {
+    let Some(&red_header) = packet.payload.first() else {
         bail!("RED packet has no payload type header");
     };
     if red_header & 0x80 != 0 {
@@ -270,19 +278,19 @@ pub(super) fn unwrap_red_packet(
     if ulpfec_payload_types.contains(&payload_type) {
         return Ok(RedPacket::Ulpfec {
             sequence_number: packet.header.sequence_number,
-            payload: Bytes::copy_from_slice(payload),
+            payload: packet.payload.slice(1..),
         });
     }
     packet.header.payload_type = payload_type;
-    packet.payload = Bytes::copy_from_slice(payload);
+    packet.payload = packet.payload.slice(1..);
     Ok(RedPacket::Media(packet))
 }
 
 #[allow(clippy::too_many_arguments)]
 pub(super) fn remember_fec_source(
     rsfec_receiver: &mut Option<RsFecReceiver>,
-    flexfec_receiver: &mut FlexFecReceiver,
-    ulpfec_receiver: &mut UlpfecReceiver,
+    flexfec_receiver: &mut Option<FlexFecReceiver>,
+    ulpfec_receiver: &mut Option<UlpfecReceiver>,
     pending_media: &mut VecDeque<PendingMediaPacket>,
     sequence_number: u16,
     source: Bytes,
@@ -305,19 +313,23 @@ pub(super) fn remember_fec_source(
     if from_rtx {
         return;
     }
-    match flexfec_receiver.remember_media(sequence_number, &source) {
-        Ok(recovery) => {
-            performance.record_fec_recovered(recovery.len());
-            pending_media.extend(parse_flexfec_recovered_packets(recovery, received_at));
+    if let Some(flexfec_receiver) = flexfec_receiver {
+        match flexfec_receiver.remember_media(sequence_number, &source) {
+            Ok(recovery) => {
+                performance.record_fec_recovered(recovery.len());
+                pending_media.extend(parse_flexfec_recovered_packets(recovery, received_at));
+            }
+            Err(error) => tracing::debug!(%error, "FlexFEC media source rejected"),
         }
-        Err(error) => tracing::debug!(%error, "FlexFEC media source rejected"),
     }
-    match ulpfec_receiver.remember_media(sequence_number, &source) {
-        Ok(recovery) => {
-            performance.record_fec_recovered(recovery.len());
-            pending_media.extend(parse_ulpfec_recovered_packets(recovery, received_at));
+    if let Some(ulpfec_receiver) = ulpfec_receiver {
+        match ulpfec_receiver.remember_media(sequence_number, &source) {
+            Ok(recovery) => {
+                performance.record_fec_recovered(recovery.len());
+                pending_media.extend(parse_ulpfec_recovered_packets(recovery, received_at));
+            }
+            Err(error) => tracing::debug!(%error, "ULPFEC media source rejected"),
         }
-        Err(error) => tracing::debug!(%error, "ULPFEC media source rejected"),
     }
 }
 
@@ -335,4 +347,70 @@ pub(super) fn recover_rtx_packet(
     packet.header.padding = false;
     packet.payload = packet.payload.slice(2..);
     Some(packet)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn demux_preserves_order_and_arrivals_after_filtering() {
+        let (tx, receiver) = broadcast::channel(8);
+        let mut ingress = OrderedVideoIngress {
+            receiver,
+            media_ssrc: 11,
+            rtx_ssrc: 12,
+            fec_ssrc: 13,
+        };
+        let received_at = Instant::now();
+        for (i, ssrc) in [10, 11, 13, 12, 11].into_iter().enumerate() {
+            let mut bytes = vec![0x80, 96, 0, i as u8, 0, 0, 0, 0, 0, 0, 0, ssrc, 3];
+            if i == 0 {
+                bytes.truncate(10);
+            }
+            tx.send(IncomingRtpPacket {
+                ordinal: i as u64,
+                received_at,
+                data: bytes.into(),
+            })
+            .unwrap();
+        }
+        drop(tx);
+        for (i, origin) in [
+            VideoIngressOrigin::Primary,
+            VideoIngressOrigin::RsFec,
+            VideoIngressOrigin::Rtx,
+            VideoIngressOrigin::Primary,
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let packet = ingress.recv().await.unwrap();
+            assert_eq!(packet.ordinal, 1 + i as u64);
+            assert_eq!(packet.received_at, received_at);
+            assert_eq!(packet.origin, origin);
+            assert_eq!(packet.raw.len(), packet.wire_bytes);
+            assert_eq!(packet.packet.payload.as_ref(), &[3]);
+        }
+        assert!(ingress.recv().await.is_err());
+    }
+
+    #[test]
+    fn rtx_and_red_preserve_media_and_reject_invalid_prefixes() {
+        let mut rtx = RtpPacket::default();
+        rtx.payload = Bytes::from_static(&[0xff, 0xff, 96, 4, 5]);
+        let primary = recover_rtx_packet(rtx, 110, 7).unwrap();
+        let RedPacket::Media(packet) = unwrap_red_packet(primary, &HashSet::from([99])).unwrap()
+        else {
+            panic!("expected primary media");
+        };
+        assert_eq!(packet.header.sequence_number, u16::MAX);
+        assert_eq!(packet.header.ssrc, 7);
+        assert_eq!(packet.header.payload_type, 96);
+        assert_eq!(&packet.payload[..], &[4, 5]);
+        assert!(recover_rtx_packet(RtpPacket::default(), 96, 7).is_none());
+        let mut bad = RtpPacket::default();
+        bad.payload = Bytes::from_static(&[0x80]);
+        assert!(unwrap_red_packet(bad, &HashSet::new()).is_err());
+    }
 }

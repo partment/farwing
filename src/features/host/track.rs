@@ -16,46 +16,23 @@ use webrtc::{
     track::track_local::{TrackLocal, TrackLocalContext},
 };
 
-// Each bind publishes a new immutable snapshot. A packet may outlive the
-// lock while it is sent, but subsequent packets always observe reoffers.
-struct Binding {
+// A frame uses one negotiation snapshot. A rebind retires it even if
+// the next context reuses the same SSRC or payload type.
+pub(super) struct Binding {
     context: TrackLocalContext,
-    mid: Option<(u8, Bytes)>,
+    pub(super) mid: Option<(u8, Bytes)>,
 }
-pub(crate) struct VideoTrack {
-    id: String,
-    preferred: Codec,
-    negotiated: Mutex<Arc<super::format::Negotiated>>,
-    binding: Mutex<Option<Arc<Binding>>>,
-}
-impl VideoTrack {
-    pub fn new(index: usize, preferred: Codec, negotiated: Arc<super::format::Negotiated>) -> Self {
-        Self {
-            id: format!("video_{index}"),
-            preferred,
-            negotiated: Mutex::new(negotiated),
-            binding: Mutex::new(None),
-        }
+
+impl Binding {
+    pub(super) fn ssrc(&self) -> u32 {
+        self.context.ssrc()
     }
-    pub fn mid_len(&self) -> usize {
-        lock(&self.binding)
-            .as_ref()
-            .and_then(|b| b.mid.as_ref())
-            .map_or(0, |(_, mid)| mid.len())
+    pub(super) fn mid_len(&self) -> usize {
+        self.mid.as_ref().map_or(0, |(_, mid)| mid.len())
     }
-    pub fn configure(&self, negotiated: Arc<super::format::Negotiated>) {
-        let mut current = lock(&self.negotiated);
-        if let Some(binding) = lock(&self.binding).as_ref() {
-            negotiated.bind_codecs(binding.context.codec_parameters());
-        }
-        *current = negotiated;
-    }
-    pub async fn write(&self, format: Format, packet: &mut Packet) -> webrtc::error::Result<usize> {
-        let Some(binding) = lock(&self.binding).clone() else {
-            return Ok(0);
-        };
-        let payload = binding
-            .context
+
+    pub(super) fn payload_type(&self, format: Format) -> Option<u8> {
+        self.context
             .codec_parameters()
             .iter()
             .filter(|p| {
@@ -75,12 +52,47 @@ impl VideoTrack {
                     0
                 }
             })
-            .ok_or(Error::ErrUnsupportedCodec)?
-            .payload_type;
-        packet.header.ssrc = binding.context.ssrc();
-        packet.header.payload_type = payload;
-        if let Some((id, mid)) = &binding.mid {
-            packet.header.set_extension(*id, mid.clone())?;
+            .map(|p| p.payload_type)
+    }
+}
+pub(crate) struct VideoTrack {
+    id: String,
+    preferred: Codec,
+    negotiated: Mutex<Arc<super::format::Negotiated>>,
+    binding: Mutex<Option<Arc<Binding>>>,
+}
+impl VideoTrack {
+    pub fn new(index: usize, preferred: Codec, negotiated: Arc<super::format::Negotiated>) -> Self {
+        Self {
+            id: format!("video_{index}"),
+            preferred,
+            negotiated: Mutex::new(negotiated),
+            binding: Mutex::new(None),
+        }
+    }
+    pub(super) fn binding(&self) -> Option<Arc<Binding>> {
+        lock(&self.binding).clone()
+    }
+    pub(super) fn ssrc(&self) -> Option<u32> {
+        lock(&self.binding).as_ref().map(|b| b.context.ssrc())
+    }
+    pub fn configure(&self, negotiated: Arc<super::format::Negotiated>) {
+        let mut current = lock(&self.negotiated);
+        if let Some(binding) = lock(&self.binding).as_ref() {
+            negotiated.bind_codecs(binding.context.codec_parameters());
+        }
+        *current = negotiated;
+    }
+    pub(super) async fn write(
+        &self,
+        binding: &Arc<Binding>,
+        packet: &Packet,
+    ) -> webrtc::error::Result<usize> {
+        if !lock(&self.binding)
+            .as_ref()
+            .is_some_and(|b| Arc::ptr_eq(b, binding))
+        {
+            return Ok(0);
         }
         binding.context.write_stream().write_rtp(packet).await
     }

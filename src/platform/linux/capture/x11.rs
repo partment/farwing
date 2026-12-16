@@ -3,13 +3,15 @@
 //! MIT-SHM (a remote X server) the plain request returns the same pixels,
 //! only slower. This is Sunshine's `x11grab` path.
 //!
-//! X11 has no notification that a frame changed; the desktop compares each
-//! grab with the previous one.
+//! XDamage reports changes to the root image. Keep a periodic full read for
+//! drivers that miss damage, and poll as before on servers without XDamage.
 use super::Screen;
 use anyhow::{Context, Result, bail, ensure};
+use std::time::{Duration, Instant};
 use x11rb::connection::{Connection, RequestConnection as _};
+use x11rb::protocol::damage::{ConnectionExt as _, ReportLevel};
 use x11rb::protocol::shm::ConnectionExt as _;
-use x11rb::protocol::xfixes::ConnectionExt as _;
+use x11rb::protocol::xfixes::{ConnectionExt as _, GetCursorImageReply};
 use x11rb::protocol::xproto::{ConnectionExt as _, ImageFormat, Window};
 use x11rb::rust_connection::RustConnection;
 
@@ -81,6 +83,9 @@ pub(super) struct Grab {
     root: Window,
     grabber: Grabber,
     cursor_available: bool,
+    last_cursor: Option<(u32, i16, i16)>,
+    damage: Option<u32>,
+    last_read: Option<Instant>,
     /// Without MIT-SHM, the latest picture as the server sent it.
     plain: Vec<u8>,
     /// The byte length of the latest picture.
@@ -132,11 +137,23 @@ impl Grab {
             .ok()
             .and_then(|cookie| cookie.reply().ok())
             .is_some();
+        let damage = (|| -> Result<u32> {
+            connection.damage_query_version(1, 1)?.reply()?;
+            let id = connection.generate_id()?;
+            connection
+                .damage_create(id, root, ReportLevel::NON_EMPTY)?
+                .check()?;
+            Ok(id)
+        })()
+        .ok();
         Ok(Self {
             connection,
             root,
             grabber,
             cursor_available,
+            last_cursor: None,
+            damage,
+            last_read: None,
             plain: Vec::new(),
             length: 0,
         })
@@ -149,11 +166,51 @@ impl Grab {
         }
     }
 
-    /// Read the monitor's rectangle, cursor included when asked for; the
-    /// picture is then [`Grab::pixels`]. It is read where the server left it
-    /// (the shared segment) rather than copied out, and the padding byte X
-    /// leaves undefined is the reader's to ignore: the scaler writes alpha.
-    pub fn grab(&mut self, screen: &Screen, cursor: bool) -> Result<()> {
+    /// This connection is private to the grab. Clear the dirty region before
+    /// requesting pixels, so a change during the read triggers another grab.
+    fn changed(&mut self) -> Result<bool> {
+        let Some(id) = self.damage else {
+            return Ok(true);
+        };
+        let mut dirty = false;
+        while let Some(event) = self.connection.poll_for_event()? {
+            if matches!(event, x11rb::protocol::Event::DamageNotify(e) if e.damage == id) {
+                dirty = true;
+            }
+        }
+        if dirty
+            && self
+                .connection
+                .damage_subtract(id, x11rb::NONE, x11rb::NONE)?
+                .check()
+                .is_err()
+        {
+            self.damage = None;
+        }
+        Ok(dirty)
+    }
+
+    pub fn grab(&mut self, screen: &Screen, cursor: bool, force: bool) -> Result<bool> {
+        // XFixes cursor changes are independent of the root window's damage.
+        let image = if cursor && self.cursor_available {
+            self.connection
+                .xfixes_get_cursor_image()
+                .ok()
+                .and_then(|cookie| cookie.reply().ok())
+        } else {
+            None
+        };
+        let cursor_key = image.as_ref().map(|c| (c.cursor_serial, c.x, c.y));
+        if !self.changed()?
+            && !force
+            && cursor_key == self.last_cursor
+            && self
+                .last_read
+                .is_some_and(|at| at.elapsed() < Duration::from_millis(250))
+        {
+            return Ok(false);
+        }
+        self.last_read = None;
         let (x, y) = (
             i16::try_from(screen.left).context("顯示器座標超出 X11 範圍")?,
             i16::try_from(screen.top).context("顯示器座標超出 X11 範圍")?,
@@ -193,11 +250,12 @@ impl Grab {
             }
         }
         self.length = length;
-        if cursor && self.cursor_available {
-            // A cursor that cannot be read is simply left out of this frame.
-            let _ = self.draw_cursor(screen);
+        self.last_cursor = cursor_key;
+        if let Some(image) = image {
+            let _ = self.draw_cursor(screen, image);
         }
-        Ok(())
+        self.last_read = Some(Instant::now());
+        Ok(true)
     }
 
     /// The latest picture, BGRA at the monitor's full size; the alpha byte is
@@ -216,8 +274,7 @@ impl Grab {
         }
     }
 
-    fn draw_cursor(&mut self, screen: &Screen) -> Result<()> {
-        let image = self.connection.xfixes_get_cursor_image()?.reply()?;
+    fn draw_cursor(&mut self, screen: &Screen, image: GetCursorImageReply) -> Result<()> {
         let (width, height) = (i32::from(image.width), i32::from(image.height));
         ensure!(
             image.cursor_image.len() >= (width * height) as usize,
@@ -253,6 +310,53 @@ impl Grab {
                 }
             }
         }
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    #[ignore = "requires an idle Xvfb display with XDamage and XFixes"]
+    fn damage_and_cursor_changes_wake_a_still_desktop() -> Result<()> {
+        let screen = &super::super::screens()?[0];
+        let mut grab = Grab::open(screen)?;
+        assert!(grab.damage.is_some() && grab.cursor_available);
+        assert!(grab.grab(screen, false, true)?);
+        assert!(!grab.grab(screen, false, false)?);
+        assert!(grab.grab(screen, true, false)?);
+        assert!(!grab.grab(screen, true, false)?);
+        assert!(grab.grab(screen, false, false)?);
+        assert!(grab.last_cursor.is_none());
+
+        // A small window on the test display changes the root twice.
+        let window = grab.connection.generate_id()?;
+        grab.connection
+            .create_window(
+                x11rb::COPY_DEPTH_FROM_PARENT,
+                window,
+                grab.root,
+                0,
+                0,
+                16,
+                16,
+                0,
+                x11rb::protocol::xproto::WindowClass::INPUT_OUTPUT,
+                x11rb::COPY_FROM_PARENT,
+                &x11rb::protocol::xproto::CreateWindowAux::new().background_pixel(0xffffff),
+            )?
+            .check()?;
+        grab.connection.map_window(window)?.check()?;
+        assert!(grab.grab(screen, false, false)?);
+        assert!(!grab.grab(screen, false, false)?);
+        grab.connection.destroy_window(window)?.check()?;
+        assert!(grab.grab(screen, false, false)?);
+        assert!(!grab.grab(screen, false, false)?);
+        assert!(grab.grab(screen, false, true)?);
+        grab.damage = None;
+        assert!(grab.grab(screen, false, false)?);
         Ok(())
     }
 }

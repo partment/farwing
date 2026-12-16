@@ -481,7 +481,7 @@ pub(crate) fn run(parent: u32) -> Result<()> {
     if let Err(error) = crate::features::host::privacy::recover() {
         tracing::warn!(%error, "previous host speaker mute not restored");
     }
-    let runtime = tokio::runtime::Runtime::new()?;
+    let runtime = crate::session::runtime()?;
     let (tx, rx) = tokio::sync::mpsc::channel(8);
     let stop = tokio_util::sync::CancellationToken::new();
     let alive = || running() && !stop.is_cancelled();

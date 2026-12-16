@@ -1270,6 +1270,25 @@ impl DeviceCenterApp {
     fn stop_viewer(&mut self) {
         self.viewers.stop_all();
     }
+
+    fn update_center(&mut self, ui: &mut egui::Ui, visible: bool) {
+        let ctx = ui.ctx().clone();
+        self.drain_events(&ctx);
+        self.tick_assist_link();
+        self.tick_notifications();
+        self.tick_power();
+        if visible {
+            self.draw_center(ui);
+        }
+        self.draw_dialogs(&ctx);
+        #[cfg(windows)]
+        self.component_dialogs(&ctx);
+        self.prepare_exit();
+        if !self.exit_requested && !self.login_restoring && !self.login_running {
+            self.update_dialog(&ctx);
+        }
+        ui.ctx().request_repaint_after(WORKER_TICK);
+    }
 }
 
 impl crate::ui::App for DeviceCenterApp {
@@ -1300,20 +1319,11 @@ impl crate::ui::App for DeviceCenterApp {
     }
 
     fn ui(&mut self, ui: &mut egui::Ui) {
-        let ctx = ui.ctx().clone();
-        self.drain_events(&ctx);
-        self.tick_assist_link();
-        self.tick_notifications();
-        self.tick_power();
-        self.draw_center(ui);
-        self.draw_dialogs(&ctx);
-        #[cfg(windows)]
-        self.component_dialogs(&ctx);
-        self.prepare_exit();
-        if !self.exit_requested && !self.login_restoring && !self.login_running {
-            self.update_dialog(&ctx);
-        }
-        ui.ctx().request_repaint_after(WORKER_TICK);
+        self.update_center(ui, true);
+    }
+
+    fn background_ui(&mut self, ui: &mut egui::Ui) {
+        self.update_center(ui, false);
     }
 
     fn on_exit(&mut self) {

@@ -313,10 +313,20 @@ pub(super) async fn forward_official_video_track(
     .into_iter()
     .filter_map(|(uri, preserve)| Some((track.header_extension_id(uri)?, preserve)))
     .collect::<Vec<_>>();
-    let mut fec_receiver = rsfec_config
-        .map(|config| RsFecReceiver::new(track.ssrc(), config.max_k, mutable_extensions.clone()));
-    let mut flexfec_receiver = FlexFecReceiver::new(track.ssrc(), mutable_extensions.clone());
-    let mut ulpfec_receiver = UlpfecReceiver::new(track.ssrc(), mutable_extensions.clone());
+    // Cache sources only for negotiated repair formats. Recreate all caches
+    // together after a pause, before accepting the first new source packet.
+    let fec_ssrc = ingress.fec_ssrc;
+    let new_receivers = || {
+        let ssrc = track.ssrc();
+        (
+            rsfec_config.map(|c| RsFecReceiver::new(ssrc, c.max_k, mutable_extensions.clone())),
+            (!flexfec_payload_types.is_empty() && fec_ssrc != 0)
+                .then(|| FlexFecReceiver::new(ssrc, mutable_extensions.clone())),
+            (!red_payload_types.is_empty() && !ulpfec_payload_types.is_empty())
+                .then(|| UlpfecReceiver::new(ssrc, mutable_extensions.clone())),
+        )
+    };
+    let (mut fec_receiver, mut flexfec_receiver, mut ulpfec_receiver) = new_receivers();
     let mut pending_media = VecDeque::<PendingMediaPacket>::new();
     let mut configured_payload_type = track.payload_type();
     let mut rtcp_feedback = RtcpFeedbackBuffer::default();
@@ -330,16 +340,17 @@ pub(super) async fn forward_official_video_track(
     let mut last_packet_received_at = None;
     let mut last_keyframe_packet_at = None;
     let mut last_keyframe_timestamp = None;
+    // Thousands of fragments may share one playout deadline. Keep its
+    // registration alive across select iterations until the deadline changes.
+    let receiver_timer = tokio::time::sleep_until(receiver.next_deadline().into());
+    tokio::pin!(receiver_timer);
 
     loop {
         if !*forwarding_ready.borrow() {
             pending_media.clear();
             receiver.reset_after_pause();
             nack_requester.reset_after_pause();
-            fec_receiver = rsfec_config
-                .map(|c| RsFecReceiver::new(track.ssrc(), c.max_k, mutable_extensions.clone()));
-            flexfec_receiver = FlexFecReceiver::new(track.ssrc(), mutable_extensions.clone());
-            ulpfec_receiver = UlpfecReceiver::new(track.ssrc(), mutable_extensions.clone());
+            (fec_receiver, flexfec_receiver, ulpfec_receiver) = new_receivers();
             rtcp_feedback = RtcpFeedbackBuffer::default();
             last_packet_received_at = None;
             last_keyframe_packet_at = None;
@@ -429,7 +440,11 @@ pub(super) async fn forward_official_video_track(
                     // timer rounds up to milliseconds and would add one tick to
                     // every 0/0 frame even though no wait was requested.
                     if receiver_deadline > Instant::now() {
-                        tokio::time::sleep_until(receiver_deadline.into()).await;
+                        let deadline = tokio::time::Instant::from_std(receiver_deadline);
+                        if receiver_timer.deadline() != deadline {
+                            receiver_timer.as_mut().reset(deadline);
+                        }
+                        receiver_timer.as_mut().await;
                     }
                 } => Event::ReceiverDeadline
             }
@@ -496,6 +511,9 @@ pub(super) async fn forward_official_video_track(
             Event::Fec(packet, received_at) => {
                 performance.record_fec_packet_received();
                 if flexfec_payload_types.contains(&packet.header.payload_type) {
+                    let Some(flexfec_receiver) = &mut flexfec_receiver else {
+                        continue;
+                    };
                     match flexfec_receiver.receive_repair(
                         packet.header.ssrc,
                         packet.header.sequence_number,
@@ -583,6 +601,9 @@ pub(super) async fn forward_official_video_track(
                                 // packet back into the ULPFEC erasure decoder.
                                 continue;
                             }
+                            let Some(ulpfec_receiver) = &mut ulpfec_receiver else {
+                                continue;
+                            };
                             match ulpfec_receiver.receive_repair(sequence_number, &payload) {
                                 Ok(recovery) => {
                                     performance.record_fec_recovered(recovery.len());

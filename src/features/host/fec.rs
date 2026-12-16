@@ -3,7 +3,11 @@ use crate::transport::rsfec::{RsFecConfig, cm256_encode_repairs, zero_mutable_ex
 use anyhow::{Context, Result, ensure};
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
-use webrtc::{interceptor::stream_info::StreamInfo, rtp::packet::Packet, util::marshal::Marshal};
+use webrtc::{
+    interceptor::stream_info::StreamInfo,
+    rtp::packet::Packet,
+    util::marshal::{Marshal, MarshalSize},
+};
 
 // T542CF4 tables in the current V4.7.3 SDK. Only reachable low-RTT rows are kept.
 const HIGH: &[u8; 109 * 256] = include_bytes!("fec-high-rtt.bin");
@@ -71,9 +75,12 @@ impl Sender {
         fps: u32,
         interleave: bool,
     ) -> Result<Option<Block>> {
-        let raw = packet.marshal()?;
-        ensure!(raw.len() + 2 <= 1500, "RSFEC source exceeds shard capacity");
-        let raw = zero_mutable_extensions(&raw, &self.mutable)
+        let size = packet.marshal_size();
+        ensure!(size + 2 <= 1500, "RSFEC source exceeds shard capacity");
+        let mut shard = vec![0u8; size + 2];
+        shard[..2].copy_from_slice(&(size as u16).to_be_bytes());
+        packet.marshal_to(&mut shard[2..])?;
+        zero_mutable_extensions(&mut shard[2..], &self.mutable)
             .context("RSFEC source extensions invalid")?;
         if self.sources.first().is_some_and(|(base, _)| {
             packet.header.sequence_number.wrapping_sub(*base) as usize >= self.max_k
@@ -81,9 +88,6 @@ impl Sender {
             self.clear();
         }
         self.interleave = interleave && (self.sources.is_empty() || self.interleave);
-        let mut shard = Vec::with_capacity(raw.len() + 2);
-        shard.extend_from_slice(&(raw.len() as u16).to_be_bytes());
-        shard.extend_from_slice(&raw);
         self.sources.push((packet.header.sequence_number, shard));
         self.keyframe |= keyframe;
         self.frames += u32::from(packet.header.marker);
@@ -276,6 +280,41 @@ mod tests {
             .unwrap();
         sender.clear();
         assert!(sender.flush_tail(at, 0.08, 120).is_none());
+    }
+
+    #[test]
+    fn early_repair_uses_first_copy_of_out_of_order_media() {
+        let mut sender = Sender::new(&StreamInfo::default());
+        let mut receiver = crate::transport::rsfec::RsFecReceiver::new(99, 48, []);
+        let mut block = None;
+        let mut media = Vec::new();
+        for seq in [65534, 65535, 0, 1] {
+            let p = packet(seq, seq == 1);
+            block = sender.push(&p, true, 0.05, 120, 60, false).unwrap();
+            media.push(p.marshal().unwrap());
+        }
+        let repair = block.unwrap().payloads(1).unwrap().remove(0);
+        assert!(
+            receiver
+                .receive_repair(&repair)
+                .unwrap()
+                .recovered_packets
+                .is_empty()
+        );
+        receiver.remember_media(1, &media[3]).unwrap();
+        let mut duplicate = media[3].to_vec();
+        duplicate[12] ^= 1;
+        receiver.remember_media(1, &duplicate).unwrap();
+        receiver.remember_media(65534, &media[0]).unwrap();
+        let recovered = receiver.remember_media(0, &media[2]).unwrap();
+        assert_eq!(recovered.recovered_packets, [media[1].to_vec()]);
+        assert!(
+            receiver
+                .receive_repair(&repair)
+                .unwrap()
+                .recovered_packets
+                .is_empty()
+        );
     }
 
     #[test]

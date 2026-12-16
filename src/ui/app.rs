@@ -12,6 +12,10 @@ pub(crate) trait App {
         true
     }
     fn ui(&mut self, ui: &mut egui::Ui);
+    /// Service pending actions when the window cannot present an image.
+    fn background_ui(&mut self, ui: &mut egui::Ui) {
+        self.ui(ui);
+    }
     fn on_focus_changed(&mut self, _focused: bool) {}
     /// Return false to keep the window alive (for example, while confirming exit).
     fn on_close_requested(&mut self) -> bool {

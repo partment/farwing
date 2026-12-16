@@ -90,9 +90,19 @@ impl XorFecReceiver {
             // ULPFEC's official ProcessReceivedFec keeps the original packet
             // when RTP reparse fails, so do not invent a mandatory failure
             // policy for this normalization helper.
-            let normalized = zero_mutable_extensions(raw_rtp, &self.mutable_extensions)
-                .unwrap_or_else(|| raw_rtp.to_vec());
-            self.insert_media(sequence, Arc::from(normalized), true);
+            let mut normalized = Arc::<[u8]>::from(raw_rtp);
+            if zero_mutable_extensions(
+                Arc::get_mut(&mut normalized).unwrap(),
+                &self.mutable_extensions,
+            )
+            .is_none()
+            {
+                normalized = Arc::from(raw_rtp);
+            }
+            self.insert_media(sequence, normalized, true);
+        }
+        if self.repairs.is_empty() {
+            return Ok(Vec::new());
         }
         self.recover_available();
         Ok(self.take_recovered())

@@ -281,7 +281,7 @@ fn format_attributes(epoch: u64) -> Attributes {
 
 #[derive(Clone)]
 struct Bound {
-    info: StreamInfo,
+    info: Arc<StreamInfo>,
     writer: Writer,
 }
 #[derive(Eq, PartialEq, Ord, PartialOrd)]
@@ -386,6 +386,8 @@ impl SendRate {
 }
 struct Network {
     interleaved_fec: bool,
+    sparse_repeats: bool,
+    negotiation: AtomicU64,
     bulk: Arc<webrtc::data_channel::BulkWindow>,
     pacer: tokio::sync::Mutex<Pacer>,
     rtt_us: AtomicU64,
@@ -466,11 +468,14 @@ impl Transport {
         bounds: super::parameters::Bounds,
         policy: super::network::Policy,
         interleaved_fec: bool,
+        sparse_repeats: bool,
         bulk: Arc<webrtc::data_channel::BulkWindow>,
     ) -> Self {
         let rate = bounds.initial;
         let connection = Arc::new(Network {
             interleaved_fec,
+            sparse_repeats,
+            negotiation: AtomicU64::new(0),
             bulk,
             pacer: tokio::sync::Mutex::new(Pacer {
                 at: Instant::now(),
@@ -651,6 +656,9 @@ impl Transport {
         }
         self.0.feedback_wake.notify_waiters();
     }
+    pub(super) fn sparse_repeats(&self) -> bool {
+        self.0.sparse_repeats
+    }
     pub(super) fn capture_rates(&self, fps: u32, background: bool) -> (u32, u32) {
         lock(&self.0.controller).capture_rates(fps, background)
     }
@@ -693,6 +701,12 @@ impl Transport {
     }
     pub(crate) fn srtp_overhead(&self, bytes: usize) {
         self.0.srtp_overhead.store(bytes as u64, Ordering::Relaxed);
+    }
+    pub(super) fn renegotiated(&self) {
+        self.0.negotiation.fetch_add(1, Ordering::Release);
+    }
+    pub(super) fn negotiation(&self) -> u64 {
+        self.0.negotiation.load(Ordering::Acquire)
     }
     pub(crate) fn negotiated_codecs(
         &self,
@@ -976,8 +990,8 @@ impl Transport {
         let bytes = (packet.marshal_size() + self.overhead()) as f64;
         loop {
             let notified = self.0.feedback_wake.notified();
-            tokio::pin!(notified);
-            notified.as_mut().enable();
+            // notify_waiters wakes futures created before the state check,
+            // even if the uncontended path never polls them.
             if !self.active() {
                 return Err(Error::ErrIoEOF);
             }
@@ -1064,8 +1078,6 @@ impl Transport {
         let ticket = self.ticket(7, packet.marshal_size() + self.overhead());
         loop {
             let notified = self.0.feedback_wake.notified();
-            tokio::pin!(notified);
-            notified.as_mut().enable();
             if !self.active() {
                 return Err(Error::ErrIoEOF);
             }
@@ -1083,9 +1095,18 @@ impl Transport {
     }
     fn ticket(&self, priority: u8, extra: usize) -> Ticket {
         let key = (priority, self.0.next_ticket.fetch_add(1, Ordering::Relaxed));
-        lock(&self.0.waiting).insert(key, extra as u64);
-        self.0.queued.fetch_add(extra as u64, Ordering::Relaxed);
-        self.0.feedback_wake.notify_waiters();
+        let contended = {
+            let mut waiting = lock(&self.0.waiting);
+            waiting.insert(key, extra as u64);
+            waiting.len() > 1
+        };
+        if extra != 0 {
+            self.0.queued.fetch_add(extra as u64, Ordering::Relaxed);
+        }
+        // Only a competing ticket can preempt an existing pacer wait.
+        if contended {
+            self.0.feedback_wake.notify_waiters();
+        }
         Ticket {
             transport: self.clone(),
             key,
@@ -1206,7 +1227,12 @@ impl Transport {
             let wire = size + self.network_overhead();
             lock(&self.0.send_rate).record(wire);
             if let Some(sequence) = sequence {
-                lock(&self.0.controller).sent(sequence, wire, pacing, burst, false);
+                let mut controller = lock(&self.0.controller);
+                let idle = controller.probes.is_empty();
+                controller.sent(sequence, wire, pacing, burst, false);
+                if idle && !controller.probes.is_empty() {
+                    self.0.feedback_wake.notify_waiters();
+                }
             }
             let (primary, fec) = {
                 let history = lock(&self.0.history);
@@ -1460,6 +1486,9 @@ impl Transport {
                     _ = tokio::time::sleep(Duration::from_millis(15)) => {}
                 }
             }
+            if active.is_none() && lock(&self.0.controller).probes.is_empty() {
+                continue;
+            }
             let owner = self.streams().into_iter().find(|stream| {
                 stream.0.tcc_id.load(Ordering::Relaxed) != 0
                     && lock(&self.0.allocations).contains_key(&stream.0.index)
@@ -1575,9 +1604,7 @@ impl Transport {
         history.next_serial = history.next_serial.wrapping_add(1);
         let serial = history.next_serial;
         let seq = packet.header.sequence_number;
-        if let Some(old) = history.packets.remove(&seq) {
-            history.bytes -= old.packet.marshal_size();
-        }
+        let first = history.packets.is_empty();
         history.bytes += packet.marshal_size();
         let keyframe = history
             .frame
@@ -1588,7 +1615,7 @@ impl Transport {
             .as_ref()
             .filter(|f| f.timestamp == packet.header.timestamp)
             .and_then(|f| f.captured);
-        history.packets.insert(
+        if let Some(old) = history.packets.insert(
             seq,
             Stored {
                 epoch: self.0.format_epoch.load(Ordering::Acquire),
@@ -1600,9 +1627,15 @@ impl Transport {
                 sent_at: Instant::now(),
                 captured,
             },
-        );
+        ) {
+            history.bytes -= old.packet.marshal_size();
+        }
         history.order.push_back((seq, serial));
         self.prune_history(&mut history);
+        if first {
+            // A queued probe can now reuse media from this stream.
+            self.0.feedback_wake.notify_waiters();
+        }
     }
     fn prune_history(&self, history: &mut History) {
         let minimum = Duration::from_micros(
@@ -1619,16 +1652,14 @@ impl Transport {
             };
             let age = packet.repair_at.unwrap_or(packet.sent_at).elapsed();
             let hard = history.packets.len() >= 38400 || history.bytes > 64 * 1024 * 1024;
-            if !hard
-                && history
-                    .primary
-                    .is_some_and(|ssrc| lock(&self.0.repairs).1.contains(&(ssrc, seq)))
-            {
-                break;
-            }
             let expired = age >= minimum
                 && (history.packets.len() >= 24000 || age >= minimum.saturating_mul(3));
-            if !hard && !expired {
+            if !hard
+                && (!expired
+                    || history
+                        .primary
+                        .is_some_and(|ssrc| lock(&self.0.repairs).1.contains(&(ssrc, seq))))
+            {
                 break;
             }
             history.order.pop_front();
@@ -1818,6 +1849,57 @@ fn keyframe_tail_precedes_repeated_old_delta_repair() {
         [12, 11, 13, 10]
     );
 }
+
+#[tokio::test]
+async fn pacer_wakes_competitors_and_releases_cancelled_tickets() {
+    // This in-memory handle has no account, store or network connection.
+    let handle = super::Handle::default();
+    handle.set_allowed(true);
+    let request = handle.subscribe().borrow().clone().unwrap();
+    let stream = Transport::new(
+        handle.lease(&request),
+        CancellationToken::new(),
+        super::parameters::Bounds {
+            reservation: 1_000_000,
+            initial: 2_000_000,
+            maximum: 4_000_000,
+            probe: 4_000_000,
+        },
+        Default::default(),
+        false,
+        true,
+        Default::default(),
+    );
+    let second = stream.fork(1);
+    let revision = stream.negotiation();
+    second.renegotiated();
+    assert_ne!(stream.negotiation(), revision);
+    assert!(second.sparse_repeats());
+
+    let media = stream.ticket(2, 0);
+    let next = second.ticket(2, 0);
+    assert!(media.first() && !next.first());
+    let preempted = stream.0.feedback_wake.notified();
+    let repair = second.ticket(1, 256);
+    // The notification can arrive between the state check and first poll.
+    tokio::time::timeout(Duration::from_secs(1), preempted)
+        .await
+        .unwrap();
+    assert!(repair.first() && !media.first());
+    assert_eq!(stream.0.queued.load(Ordering::Relaxed), 256);
+    let resumed = stream.0.feedback_wake.notified();
+    drop(repair);
+    tokio::time::timeout(Duration::from_secs(1), resumed)
+        .await
+        .unwrap();
+    assert!(media.first() && !next.first());
+    assert_eq!(stream.0.queued.load(Ordering::Relaxed), 0);
+    drop(media);
+    assert!(next.first());
+    drop(next);
+    assert!(lock(&stream.0.waiting).is_empty());
+}
+
 struct Ticket {
     transport: Transport,
     key: (u8, u64),
@@ -1831,10 +1913,16 @@ impl Ticket {
 }
 impl Drop for Ticket {
     fn drop(&mut self) {
-        if let Some(extra) = lock(&self.transport.0.waiting).remove(&self.key) {
+        let mut waiting = lock(&self.transport.0.waiting);
+        if let Some(extra) = waiting.remove(&self.key)
+            && extra != 0
+        {
             self.transport.0.queued.fetch_sub(extra, Ordering::Relaxed);
         }
-        self.transport.0.feedback_wake.notify_waiters();
+        if !waiting.is_empty() {
+            drop(waiting);
+            self.transport.0.feedback_wake.notify_waiters();
+        }
     }
 }
 pub(crate) struct QueuedFrame {
@@ -1987,7 +2075,7 @@ impl Transport {
             && info.associated_stream.is_some()
         {
             lock(&self.0.history).fec = Some(Bound {
-                info: info.clone(),
+                info: Arc::new(info.clone()),
                 writer: writer.clone(),
             });
             *lock(&self.0.fec) = Some(super::fec::Sender::new(info));
@@ -1996,7 +2084,7 @@ impl Transport {
         if info.mime_type.eq_ignore_ascii_case("video/rtx") {
             if info.associated_stream.is_some() {
                 lock(&self.0.history).rtx = Some(Bound {
-                    info: info.clone(),
+                    info: Arc::new(info.clone()),
                     writer: writer.clone(),
                 });
             }

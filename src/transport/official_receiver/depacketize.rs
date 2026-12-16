@@ -17,10 +17,9 @@ pub(super) fn depacketize_h265(
         return None;
     }
     let mut first = true;
-    let mut output = Vec::new();
     let mut nalus = Vec::new();
     let mut packet_keyframe = false;
-    if kind == 49 {
+    let output = if kind == 49 {
         if payload.len() < 3 {
             return None;
         }
@@ -28,15 +27,17 @@ pub(super) fn depacketize_h265(
         let original = payload[2] & 63;
         packet_keyframe = (19..=21).contains(&original);
         if first {
-            let mut unit = vec![(payload[0] & 0x81) | (original << 1), payload[1]];
+            let mut unit = Vec::with_capacity(START_CODE.len() + payload.len() - 1);
+            unit.extend_from_slice(&START_CODE);
+            unit.extend_from_slice(&[(payload[0] & 0x81) | (original << 1), payload[1]]);
             unit.extend_from_slice(&payload[3..]);
-            nalus.push(h265_nalu_info(&unit, true));
-            output.extend_from_slice(&START_CODE);
-            output.extend(unit);
+            nalus.push(h265_nalu_info(&unit[START_CODE.len()..], true));
+            unit.into()
         } else {
-            output.extend_from_slice(&payload[3..]);
+            packet.payload.slice(3..)
         }
     } else {
+        let mut output = Vec::with_capacity(START_CODE.len() + payload.len());
         let mut units = Vec::new();
         if kind == 48 {
             if payload.len() < 5 {
@@ -68,7 +69,8 @@ pub(super) fn depacketize_h265(
             output.extend_from_slice(&START_CODE);
             output.extend_from_slice(unit);
         }
-    }
+        output.into()
+    };
     let packet_idr = nalus.iter().any(|n| (19..=21).contains(&n.kind));
     parsed_packet(
         packet,
@@ -90,7 +92,7 @@ pub(super) fn parsed_packet(
     packet_keyframe: bool,
     packet_idr: bool,
     mut nalus: Vec<NaluInfo>,
-    payload: Vec<u8>,
+    payload: bytes::Bytes,
     received_at: Instant,
 ) -> Option<ParsedVideoPacket> {
     let sps_kind = if codec == VideoCodecKind::H264 { 7 } else { 33 };
@@ -150,9 +152,6 @@ pub(super) fn depacketize_av1(
     if h & 7 != 0 || h & 0x88 == 0x88 || packet.payload.len() < 2 {
         return None;
     }
-    let mut payload = Vec::with_capacity(packet.payload.len() + 4);
-    payload.extend_from_slice(&(packet.payload.len() as u32).to_le_bytes());
-    payload.extend_from_slice(&packet.payload);
     let mut result = parsed_packet(
         packet,
         VideoCodecKind::Av1,
@@ -160,7 +159,7 @@ pub(super) fn depacketize_av1(
         h & 8 != 0,
         h & 8 != 0,
         Vec::new(),
-        payload,
+        packet.payload.clone(),
         received_at,
     )?;
     result.idr = h & 8 != 0;
@@ -195,13 +194,12 @@ pub(super) fn depacketize_h264(
     let kind = *payload.first()? & 31;
     let mut first = true;
     let mut nalus = Vec::new();
-    let mut output = Vec::new();
     let mut packet_keyframe = false;
     // libwebrtc 从 FU-A 的原始 NAL 类型判定关键帧，不依赖 S 位。部分 host
     // （macOS）的关键帧首片可能早于接收窗口，S=1 永远不会出现，只靠 NALU
     // 列表会漏掉整帧 IDR。
     let mut packet_idr = false;
-    if kind == 28 {
+    let output = if kind == 28 {
         if payload.len() < 2 {
             return None;
         }
@@ -210,15 +208,17 @@ pub(super) fn depacketize_h264(
         packet_keyframe = original == 5;
         packet_idr = original == 5;
         if first {
-            let mut unit = vec![(payload[0] & 0xe0) | original];
+            let mut unit = Vec::with_capacity(START_CODE.len() + payload.len() - 1);
+            unit.extend_from_slice(&START_CODE);
+            unit.push((payload[0] & 0xe0) | original);
             unit.extend_from_slice(&payload[2..]);
-            nalus.push(h264_nalu_info(&unit, true));
-            output.extend_from_slice(&START_CODE);
-            output.extend(unit);
+            nalus.push(h264_nalu_info(&unit[START_CODE.len()..], true));
+            unit.into()
         } else {
-            output.extend_from_slice(&payload[2..]);
+            packet.payload.slice(2..)
         }
     } else {
+        let mut output = Vec::with_capacity(START_CODE.len() + payload.len());
         let mut units = Vec::new();
         if kind == 24 {
             if payload.len() < 4 {
@@ -267,7 +267,8 @@ pub(super) fn depacketize_h264(
                 output.extend_from_slice(unit);
             }
         }
-    }
+        output.into()
+    };
     parsed_packet(
         packet,
         VideoCodecKind::H264,

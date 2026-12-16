@@ -1,5 +1,5 @@
 //! D3D11 egui composition shared by the device center and playback windows.
-use crate::ui::gfx::nonzero_size;
+use crate::ui::gfx::{content, nonzero_size};
 use anyhow::{Context, Result, bail};
 use std::time::{Duration, Instant};
 use windows::Win32::Foundation::HWND;
@@ -12,7 +12,6 @@ use winit::dpi::PhysicalSize;
 use winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use winit::window::Window;
 
-mod content;
 mod readiness;
 mod visibility;
 

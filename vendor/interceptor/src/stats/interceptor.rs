@@ -87,7 +87,7 @@ pub struct StatsInterceptor {
     recv_streams: Mutex<HashMap<u32, Arc<RTPReadRecorder>>>,
     send_streams: Mutex<HashMap<u32, Arc<RTPWriteRecorder>>>,
 
-    tx: mpsc::Sender<Message>,
+    tx: StatsSender,
 
     id: String,
     now_gen: Arc<dyn Fn() -> SystemTime + Send + Sync>,
@@ -95,25 +95,14 @@ pub struct StatsInterceptor {
 
 impl StatsInterceptor {
     pub fn new(id: String) -> Self {
-        let (tx, rx) = mpsc::channel(100);
-
-        tokio::spawn(run_stats_reducer(rx));
-
-        Self {
-            id,
-            recv_streams: Default::default(),
-            send_streams: Default::default(),
-            tx,
-            now_gen: Arc::new(SystemTime::now),
-        }
+        Self::with_time_gen(id, SystemTime::now)
     }
 
     fn with_time_gen<F>(id: String, now_gen: F) -> Self
     where
         F: Fn() -> SystemTime + Send + Sync + 'static,
     {
-        let (tx, rx) = mpsc::channel(100);
-        tokio::spawn(run_stats_reducer(rx));
+        let tx = stats_sender();
 
         Self {
             id,
@@ -165,6 +154,46 @@ impl StatsInterceptor {
     }
 }
 
+#[cfg(not(windows))]
+type StatsSender = mpsc::Sender<Message>;
+
+// The reducer wake-up costs more than the counters on Windows. On Linux the
+// bounded channel keeps packet bursts from overwhelming the receive loop.
+#[cfg(windows)]
+#[derive(Clone)]
+struct StatsSender(Arc<Mutex<StatsContainer>>);
+
+#[cfg(windows)]
+impl StatsSender {
+    async fn send(&self, msg: Message) -> std::result::Result<(), mpsc::error::SendError<Message>> {
+        apply_message(&mut self.0.lock(), msg);
+        Ok(())
+    }
+}
+
+#[cfg(windows)]
+fn stats_sender() -> StatsSender {
+    let stats = Arc::new(Mutex::new(StatsContainer::default()));
+    let weak = Arc::downgrade(&stats);
+    tokio::spawn(async move {
+        let mut cleanup = tokio::time::interval(Duration::from_secs(10));
+        loop {
+            cleanup.tick().await;
+            let Some(stats) = weak.upgrade() else { break };
+            stats.lock().remove_stale_entries();
+        }
+    });
+    StatsSender(stats)
+}
+
+#[cfg(not(windows))]
+fn stats_sender() -> StatsSender {
+    let (tx, rx) = mpsc::channel(100);
+    tokio::spawn(run_stats_reducer(rx));
+    tx
+}
+
+#[cfg(not(windows))]
 async fn run_stats_reducer(mut rx: mpsc::Receiver<Message>) {
     let mut ssrc_stats: StatsContainer = Default::default();
     let mut cleanup_ticker = tokio::time::interval(Duration::from_secs(10));
@@ -176,34 +205,43 @@ async fn run_stats_reducer(mut rx: mpsc::Receiver<Message>) {
                     Some(m) => m,
                     None => break,
                 };
-
-                match msg {
-                    Message::StatUpdate { ssrc, update } => {
-                        handle_stats_update(&mut ssrc_stats, ssrc, update);
-                    }
-                    Message::RequestInboundSnapshot { ssrcs, chan} => {
-                        let result = ssrcs
-                            .into_iter()
-                            .map(|ssrc| ssrc_stats.get_inbound_stats(ssrc).map(inbound::StreamStats::snapshot))
-                            .collect();
-
-                        let _ = chan.send(result);
-                    }
-                    Message::RequestOutboundSnapshot { ssrcs, chan} => {
-                        let result = ssrcs
-                            .into_iter()
-                            .map(|ssrc| ssrc_stats.get_outbound_stats(ssrc).map(outbound::StreamStats::snapshot))
-                            .collect();
-
-                        let _ = chan.send(result);
-
-                    }
-                }
-
+                apply_message(&mut ssrc_stats, msg);
             }
             _ = cleanup_ticker.tick() => {
                 ssrc_stats.remove_stale_entries();
             }
+        }
+    }
+}
+
+fn apply_message(ssrc_stats: &mut StatsContainer, msg: Message) {
+    match msg {
+        Message::StatUpdate { ssrc, update } => {
+            handle_stats_update(ssrc_stats, ssrc, update);
+        }
+        Message::RequestInboundSnapshot { ssrcs, chan } => {
+            let result = ssrcs
+                .into_iter()
+                .map(|ssrc| {
+                    ssrc_stats
+                        .get_inbound_stats(ssrc)
+                        .map(inbound::StreamStats::snapshot)
+                })
+                .collect();
+
+            let _ = chan.send(result);
+        }
+        Message::RequestOutboundSnapshot { ssrcs, chan } => {
+            let result = ssrcs
+                .into_iter()
+                .map(|ssrc| {
+                    ssrc_stats
+                        .get_outbound_stats(ssrc)
+                        .map(outbound::StreamStats::snapshot)
+                })
+                .collect();
+
+            let _ = chan.send(result);
         }
     }
 }
@@ -377,7 +415,7 @@ impl Interceptor for StatsInterceptor {
 
 pub struct RTCPReadInterceptor<F> {
     rtcp_reader: Arc<dyn RTCPReader + Send + Sync>,
-    tx: mpsc::Sender<Message>,
+    tx: StatsSender,
     now_gen: F,
 }
 
@@ -601,7 +639,7 @@ where
 
 pub struct RTCPWriteInterceptor<F> {
     rtcp_writer: Arc<dyn RTCPWriter + Send + Sync>,
-    tx: mpsc::Sender<Message>,
+    tx: StatsSender,
     now_gen: F,
 }
 
@@ -697,11 +735,11 @@ where
 
 pub struct RTPReadRecorder {
     rtp_reader: Arc<dyn RTPReader + Send + Sync>,
-    tx: mpsc::Sender<Message>,
+    tx: StatsSender,
 }
 
 impl RTPReadRecorder {
-    fn new(rtp_reader: Arc<dyn RTPReader + Send + Sync>, tx: mpsc::Sender<Message>) -> Self {
+    fn new(rtp_reader: Arc<dyn RTPReader + Send + Sync>, tx: StatsSender) -> Self {
         Self { rtp_reader, tx }
     }
 }
@@ -740,11 +778,11 @@ impl RTPReader for RTPReadRecorder {
 
 pub struct RTPWriteRecorder {
     rtp_writer: Arc<dyn RTPWriter + Send + Sync>,
-    tx: mpsc::Sender<Message>,
+    tx: StatsSender,
 }
 
 impl RTPWriteRecorder {
-    fn new(rtp_writer: Arc<dyn RTPWriter + Send + Sync>, tx: mpsc::Sender<Message>) -> Self {
+    fn new(rtp_writer: Arc<dyn RTPWriter + Send + Sync>, tx: StatsSender) -> Self {
         Self { rtp_writer, tx }
     }
 }

@@ -234,7 +234,7 @@ impl Hidden {
             .insert(egui::ViewportId::ROOT, self.viewport.clone());
         let Hidden { app, context, .. } = self;
         let output = context.run_ui(input, |ui| {
-            app.0.ui(ui);
+            app.0.background_ui(ui);
             super::controls::show_notices(ui.ctx());
         });
         // 窗口不呈现，托盘角标只能在这一趟 UI 里跟上。
@@ -283,9 +283,7 @@ fn wants_window(commands: &[egui::ViewportCommand]) -> bool {
 #[cfg(not(windows))]
 fn merge_output(pending: &mut Option<RendererOutput>, next: RendererOutput) {
     if let Some(pending) = pending {
-        pending.textures_delta.append(next.textures_delta);
-        pending.shapes = next.shapes;
-        pending.pixels_per_point = next.pixels_per_point;
+        super::gfx::content::merge(pending, next);
     } else {
         *pending = Some(next);
     }
@@ -335,6 +333,10 @@ struct DesktopWindow {
     window_resize: super::chrome::WindowResizeState,
     min_inner_size: Option<egui::Vec2>,
     next_repaint: Option<Instant>,
+    // Only the desktop shell can reuse a submitted drawing. A viewer must
+    // present new video even when every UI shape is identical.
+    #[cfg(not(windows))]
+    content: Option<super::gfx::content::Content>,
     last_frame: Option<Instant>,
     interval: Duration,
     window: Arc<Window>,
@@ -679,6 +681,8 @@ impl Runner {
             window_resize: Default::default(),
             min_inner_size,
             next_repaint: Some(Instant::now()),
+            #[cfg(not(windows))]
+            content: None,
             last_frame: None,
             interval: Duration::from_secs_f64(1000.0 / f64::from(refresh)),
             window,
@@ -798,7 +802,15 @@ impl DesktopWindow {
         retry_tray(&mut self.tray, self.wants_tray, &mut self.next_tray_attempt);
         // 收进托盘后窗口不再呈现，但这一趟 UI 照跑，角标跟着走。
         sync_tray(self.tray.as_ref(), controlled);
+        let hidden = self.wants_tray
+            && !self.show_after_present
+            && (self.window.is_visible() == Some(false)
+                || self.window.is_minimized() == Some(true));
         let output = self.context.run_ui(input, |ui| {
+            if hidden {
+                self.app.0.background_ui(ui);
+                return;
+            }
             let ctx = ui.ctx().clone();
             super::chrome::resize_regions(ui, &self.window, |response, direction| {
                 super::chrome::update_nonmodal_window_resize(
@@ -902,13 +914,40 @@ impl DesktopWindow {
             self.context.request_repaint();
         }
         if let Some(size) = self.window_resize.requested_render_size.take() {
+            #[cfg(not(windows))]
+            {
+                self.content = None;
+            }
             self.presenter.resize(size)?;
         }
         if !self.close_requested
             && (self.show_after_present || self.window.is_visible() != Some(false))
             && self.window.is_minimized() != Some(true)
         {
+            if hidden {
+                // A worker requested a visible window. Retain all pending
+                // texture deltas until a full pass can be presented.
+                self.presenter.defer_output(drawing);
+                self.context.request_repaint();
+                return Ok(());
+            }
+            #[cfg(not(windows))]
+            let content = {
+                let zoom = self.context.zoom_factor();
+                if self
+                    .content
+                    .as_ref()
+                    .is_some_and(|last| last.matches(&drawing, zoom, false))
+                {
+                    return Ok(());
+                }
+                super::gfx::content::Content::new(&drawing, zoom, false)
+            };
             let presented = self.presenter.render(&self.context, drawing, false)?;
+            #[cfg(not(windows))]
+            {
+                self.content = presented.presented().then_some(content);
+            }
             if presented.ready() && self.show_after_present {
                 self.show_after_present = false;
                 self.window.set_visible(true);
@@ -929,6 +968,10 @@ impl DesktopWindow {
                 }
             }
         } else if !self.close_requested {
+            #[cfg(not(windows))]
+            {
+                self.content = None;
+            }
             // QR/font updates must survive a minimized window and upload on restore.
             self.presenter.defer_output(drawing);
         }
@@ -952,6 +995,17 @@ impl ApplicationHandler<Event> for Runner {
         let Some(state) = self.state.as_mut().filter(|state| state.window.id() == id) else {
             return;
         };
+        // Expose, resize and display changes must redraw even unchanged UI.
+        #[cfg(not(windows))]
+        if matches!(
+            event,
+            WindowEvent::RedrawRequested
+                | WindowEvent::Resized(_)
+                | WindowEvent::ScaleFactorChanged { .. }
+                | WindowEvent::Occluded(false)
+        ) {
+            state.content = None;
+        }
         let response = state.input.on_window_event(&state.window, &event);
         let result = match event {
             WindowEvent::Focused(focused) => {

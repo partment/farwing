@@ -1,8 +1,8 @@
 //! Retain the last submitted UI image description, independently of UI ticks.
+use super::RendererOutput;
 use egui::epaint::{ClippedShape, Shape};
-use egui_directx11::RendererOutput;
 
-pub(super) fn merge(pending: &mut RendererOutput, next: RendererOutput) {
+pub(crate) fn merge(pending: &mut RendererOutput, next: RendererOutput) {
     // A hidden/busy window can receive repeated full image replacements. Keep
     // only the latest full image and its following patches, instead of retaining
     // every superseded bitmap until the window is visible again. Font atlas
@@ -12,7 +12,7 @@ pub(super) fn merge(pending: &mut RendererOutput, next: RendererOutput) {
     pending.pixels_per_point = next.pixels_per_point;
 }
 
-pub(super) struct Content {
+pub(crate) struct Content {
     shapes: Vec<ClippedShape>,
     scale: f32,
     zoom: f32,
@@ -41,5 +41,36 @@ impl Content {
             && self.transparent == transparent
             && !output.shapes.iter().any(|s| external(&s.shape))
             && self.shapes == output.shapes
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn equivalent_shapes_only_reuse_unchanged_internal_textures() {
+        let (mut output, _, _) = super::super::split_output(egui::FullOutput::default());
+        output.pixels_per_point = 1.0;
+        let cached = Content::new(&output, 1.0, false);
+        assert!(cached.matches(&output, 1.0, false));
+        assert!(!cached.matches(&output, 2.0, false));
+        assert!(!cached.matches(&output, 1.0, true));
+        output.pixels_per_point = 2.0;
+        assert!(!cached.matches(&output, 1.0, false));
+        output.pixels_per_point = 1.0;
+        output
+            .textures_delta
+            .free
+            .insert(egui::TextureId::Managed(3));
+        assert!(!cached.matches(&output, 1.0, false));
+        output.textures_delta.free.clear();
+        let mesh = egui::Mesh::with_texture(egui::TextureId::User(1));
+        output.shapes.push(ClippedShape {
+            clip_rect: egui::Rect::EVERYTHING,
+            shape: Shape::Vec(vec![Shape::mesh(mesh)]),
+        });
+        let external = Content::new(&output, 1.0, false);
+        assert!(!external.matches(&output, 1.0, false));
     }
 }

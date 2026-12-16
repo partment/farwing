@@ -27,7 +27,7 @@ impl GuiWorker {
         let (focus, foreground) = watch::channel(false);
         let (event_sender, events) = std::sync::mpsc::channel();
         let thread = std::thread::spawn(move || {
-            let runtime = match tokio::runtime::Runtime::new() {
+            let runtime = match crate::session::runtime() {
                 Ok(runtime) => runtime,
                 Err(error) => {
                     let _ = event_sender

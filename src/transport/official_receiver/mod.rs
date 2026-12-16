@@ -67,7 +67,7 @@ pub(crate) struct ParsedVideoPacket {
     frame_sending_delay_ms: Option<u16>,
     playout_delay: Option<PlayoutDelay>,
     nack_count: u8,
-    payload: Vec<u8>,
+    payload: bytes::Bytes,
     received_at: Instant,
 }
 
@@ -237,59 +237,51 @@ impl OfficialVideoReceiver {
             VideoCodecKind::Av1 => depacketize::depacketize_av1(packet, received_at),
         };
         let mut parsed = parsed?;
-        let color_extension = self
-            .extensions
-            .color_space
-            .and_then(|id| packet.header.get_extension(id));
+        // Only metadata is retained, so borrow the bytes without cloning a
+        // reference-counted buffer for every negotiated extension.
+        let extension = |id: Option<u8>| {
+            let id = id?;
+            if !packet.header.extension {
+                return None;
+            }
+            packet
+                .header
+                .extensions
+                .iter()
+                .find(|entry| entry.id == id)
+                .map(|entry| entry.payload.as_ref())
+        };
+        let color_extension = extension(self.extensions.color_space);
         parsed.color_space = self.color_history.receive(
             packet.header.marker,
             parsed.packet_keyframe,
-            color_extension.as_deref(),
+            color_extension,
         );
         // UU 的发送端在写 CVO 之前会把角度做一次 90↔270 互换（libstreamer 的
         // streamer::capture::ReverseRotation），它自己的客户端按相反的约定解释，两边自洽。
         // 我们按 WebRTC 的顺时针方向渲染，照抄上报值会让转过 90° 或 270° 的被控屏画面
         // 整体差 180°（0° 和 180° 取反后不变），所以这里把角度反过来。
-        parsed.rotation = self
-            .extensions
-            .orientation
-            .and_then(|id| packet.header.get_extension(id))
+        parsed.rotation = extension(self.extensions.orientation)
             .and_then(|payload| payload.first().copied())
             .map(|value| (360 - u16::from(value & 0x03) * 90) % 360);
-        parsed.content_type = self
-            .extensions
-            .content_type
-            .and_then(|id| packet.header.get_extension(id))
-            .and_then(|payload| match payload.as_ref() {
+        parsed.content_type =
+            extension(self.extensions.content_type).and_then(|payload| match payload {
                 [value] if value & 0x80 == 0 => Some(value & 0x03),
                 _ => None,
             });
-        parsed.video_capture_index = self
-            .extensions
-            .capture_index
-            .and_then(|id| packet.header.get_extension(id))
-            .and_then(|payload| match payload.as_ref() {
+        parsed.video_capture_index =
+            extension(self.extensions.capture_index).and_then(|payload| match payload {
                 [high, low] => Some(u16::from_be_bytes([*high, *low])),
                 _ => None,
             });
-        parsed.video_timing = self
-            .extensions
-            .timing
-            .and_then(|id| packet.header.get_extension(id))
-            .and_then(|payload| parse_video_timing(payload.as_ref()));
-        parsed.is_new_picture = self
-            .extensions
-            .is_new_picture
-            .and_then(|id| packet.header.get_extension(id))
-            .and_then(|payload| match payload.as_ref() {
+        parsed.video_timing = extension(self.extensions.timing).and_then(parse_video_timing);
+        parsed.is_new_picture =
+            extension(self.extensions.is_new_picture).and_then(|payload| match payload {
                 [value] => Some(*value != 0),
                 _ => None,
             });
-        parsed.frame_sending_delay_ms = self
-            .extensions
-            .sending_delay
-            .and_then(|id| packet.header.get_extension(id))
-            .and_then(|payload| match payload.as_ref() {
+        parsed.frame_sending_delay_ms =
+            extension(self.extensions.sending_delay).and_then(|payload| match payload {
                 [high, low] => Some(u16::from_be_bytes([*high, *low])),
                 _ => None,
             });

@@ -19,6 +19,8 @@ use webrtc::{
     },
 };
 
+pub(super) const RECEIVE_MTU: usize = 1500;
+
 pub(crate) struct ConnectionCore {
     pub connection: Arc<RTCPeerConnection>,
     pub control: UuKcpControl,
@@ -38,7 +40,7 @@ impl ConnectionCore {
         settings.set_continual_gathering(true);
         // The default 1460-byte read buffer silently drops larger datagrams,
         // and hosts that fill a 1500-byte MTU send up to 1472 bytes of SRTP.
-        settings.set_receive_mtu(1500);
+        settings.set_receive_mtu(RECEIVE_MTU);
         settings
     }
 

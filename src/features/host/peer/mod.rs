@@ -147,6 +147,7 @@ impl Peer {
         diagnostics_extension: bool,
         drag_extension: bool,
         interleaved_fec: bool,
+        sparse_repeats: bool,
         input_sync: bool,
         bulk: Arc<webrtc::data_channel::BulkWindow>,
         controlling_features: Option<crate::account::feature_ability::FeatureCatalog>,
@@ -196,6 +197,7 @@ impl Peer {
             initial_bounds,
             network,
             interleaved_fec,
+            sparse_repeats,
             bulk.clone(),
         );
         let mut registry = webrtc::interceptor::registry::Registry::new();
@@ -1096,6 +1098,7 @@ impl Peer {
             .connection
             .set_remote_description(description)
             .await?;
+        self.transport.renegotiated();
         let previous = std::mem::replace(&mut ice.current, fragments);
         for fragment in previous {
             if !ice.current.contains(&fragment) {
@@ -1127,6 +1130,7 @@ impl Peer {
             .core
             .answer("audio_0 video_0 video_1 video_2 video_3 video_4", mixed_kcp)
             .await?;
+        self.transport.renegotiated();
         anyhow::ensure!(!self.ended() && self.handle.requested(), "畫面工作階段已取消");
         self.core
             .activate_control(mixed_kcp, self.control_receiver.clone())?;
@@ -1250,37 +1254,56 @@ impl Drop for Peer {
     }
 }
 
-fn maximum_header(
+// Account for all three packet types together. MID and TWCC are appended
+// downstream and also appear on repairs, even when no timing is available.
+fn header_sizes(
     extensions: &[webrtc::rtp_transceiver::rtp_codec::RTCRtpHeaderExtensionParameters],
     mid: usize,
     color: usize,
     two_byte: bool,
-) -> usize {
+    timed: bool,
+) -> (usize, usize, usize) {
     let prefix = if two_byte { 2 } else { 1 };
-    let size: usize = extensions
-        .iter()
-        .filter_map(|e| {
-            let size = match e.uri.as_str() {
-                "urn:ietf:params:rtp-hdrext:sdes:mid" => mid,
-                "http://www.ietf.org/id/draft-holmer-rmcat-transport-wide-cc-extensions-01" => 2,
-                "http://www.webrtc.org/experiments/rtp-hdrext/color-space" => color,
-                "http://www.webrtc.org/experiments/rtp-hdrext/video-capture-index" => 2,
-                "http://www.webrtc.org/experiments/rtp-hdrext/video-frame-is-new-frame" => 1,
-                "http://www.webrtc.org/experiments/rtp-hdrext/playout-delay" => 3,
-                "http://www.webrtc.org/experiments/rtp-hdrext/abs-send-time" => 3,
-                "urn:ietf:params:rtp-hdrext:toffset" => 3,
-                "http://www.webrtc.org/experiments/rtp-hdrext/video-timing" => 13,
-                "http://www.webrtc.org/experiments/rtp-hdrext/video-frame-sending-delay" => 2,
-                _ => return None,
-            };
-            (size > 0).then_some(prefix + size)
-        })
-        .sum();
-    12 + if size == 0 {
-        0
-    } else {
-        4 + size.div_ceil(4) * 4
+    let mut common = 0;
+    let mut media = 0;
+    let mut last = 0;
+    for ext in extensions {
+        match ext.uri.as_str() {
+            "urn:ietf:params:rtp-hdrext:sdes:mid" if mid > 0 => common += prefix + mid,
+            "http://www.ietf.org/id/draft-holmer-rmcat-transport-wide-cc-extensions-01" => {
+                common += prefix + 2;
+            }
+            "http://www.webrtc.org/experiments/rtp-hdrext/video-capture-index" => {
+                media += prefix + 2
+            }
+            "http://www.webrtc.org/experiments/rtp-hdrext/video-frame-is-new-frame" => {
+                media += prefix + 1
+            }
+            "http://www.webrtc.org/experiments/rtp-hdrext/playout-delay"
+            | "http://www.webrtc.org/experiments/rtp-hdrext/abs-send-time"
+            | "urn:ietf:params:rtp-hdrext:toffset" => media += prefix + 3,
+            "http://www.webrtc.org/experiments/rtp-hdrext/video-frame-sending-delay" if timed => {
+                media += prefix + 2;
+            }
+            "http://www.webrtc.org/experiments/rtp-hdrext/color-space" => last += prefix + color,
+            "http://www.webrtc.org/experiments/rtp-hdrext/video-timing" if timed => {
+                last += prefix + 13
+            }
+            _ => {}
+        }
     }
+    let size = |n: usize| {
+        if n == 0 {
+            12
+        } else {
+            16 + n.next_multiple_of(4)
+        }
+    };
+    (
+        size(common + media + last),
+        size(common + media),
+        size(common),
+    )
 }
 
 // RTP and RTCP SR share one wrapping 90kHz clock. Float-to-u32 casts saturate
@@ -1298,3 +1321,29 @@ mod media_policy;
 pub(crate) mod screens;
 use channels::bind_channel;
 use channels::publish_state;
+
+#[cfg(test)]
+mod header_tests {
+    use super::header_sizes;
+    use webrtc::rtp_transceiver::rtp_codec::RTCRtpHeaderExtensionParameters;
+
+    #[test]
+    fn sizes_include_common_extensions_and_last_packet_padding() {
+        let extensions = [
+            "urn:ietf:params:rtp-hdrext:sdes:mid",
+            "http://www.ietf.org/id/draft-holmer-rmcat-transport-wide-cc-extensions-01",
+            "http://www.webrtc.org/experiments/rtp-hdrext/video-frame-is-new-frame",
+            "http://www.webrtc.org/experiments/rtp-hdrext/video-frame-sending-delay",
+            "http://www.webrtc.org/experiments/rtp-hdrext/video-timing",
+            "http://www.webrtc.org/experiments/rtp-hdrext/color-space",
+        ]
+        .map(|uri| RTCRtpHeaderExtensionParameters {
+            uri: uri.to_owned(),
+            ..Default::default()
+        });
+        assert_eq!(header_sizes(&[], 0, 0, false, false), (12, 12, 12));
+        assert_eq!(header_sizes(&extensions, 2, 4, false, false), (32, 24, 24));
+        assert_eq!(header_sizes(&extensions, 2, 4, false, true), (48, 28, 24));
+        assert_eq!(header_sizes(&extensions, 2, 4, true, true), (52, 32, 24));
+    }
+}
