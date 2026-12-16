@@ -222,15 +222,6 @@ impl<'a> Iterator for AnnexBSplitter<'a> {
 }
 
 fn find_start_code_prefix(bytes: &[u8]) -> Option<usize> {
-    if bytes.len() < 3 {
-        return None;
-    }
-    let mut i = 0;
-    while i + 2 < bytes.len() {
-        if bytes[i] == 0 && bytes[i + 1] == 0 && bytes[i + 2] == 1 {
-            return Some(i);
-        }
-        i += 1;
-    }
-    None
+    // Skip runs of encoded bytes using the platform's vectorized search.
+    memchr::memmem::find(bytes, &[0, 0, 1])
 }

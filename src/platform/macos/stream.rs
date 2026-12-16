@@ -30,8 +30,8 @@ unsafe extern "C" {
     fn fw_pixel_copy(image: *mut c_void, dest: *mut u8, len: usize) -> i32;
     fn fw_capture_audio(handle: *mut c_void, dest: *mut f32, count: usize) -> i32;
 }
-/// A retained BGRA or video-range NV12 CVPixelBuffer. Its producer cannot recycle this surface
-/// until the last cached or in-flight frame releases it.
+/// A retained Core Video surface. Capture and decoding may both issue read-only leases.
+#[derive(Debug)]
 pub(crate) struct PixelBuffer(NonNull<c_void>);
 // Core Video reference counts are thread safe. Consumers only read the image.
 unsafe impl Send for PixelBuffer {}

@@ -76,6 +76,53 @@ fn build_test_context() -> Result<Context> {
 }
 
 #[test]
+fn aead_rtp_authenticates_extensions_and_rollover_before_accepting_replays() -> Result<()> {
+    for profile in [
+        ProtectionProfile::AeadAes128Gcm,
+        ProtectionProfile::AeadAes256Gcm,
+    ] {
+        let key = vec![7; profile.key_len()];
+        let salt = [9; 12];
+        let mut tx = Context::new(&key, &salt, profile, None, None)?;
+        let mut rx = Context::new(
+            &key,
+            &salt,
+            profile,
+            Some(crate::option::srtp_replay_protection(64)),
+            None,
+        )?;
+        for sequence_number in [65534, 65535, 0, 1] {
+            let mut header = rtp::header::Header {
+                version: 2,
+                payload_type: 98,
+                sequence_number,
+                ssrc: 0x11223344,
+                ..Default::default()
+            };
+            header
+                .set_extension(3, Bytes::from_static(&[0x42, 0x43]))
+                .unwrap();
+            let raw = rtp::packet::Packet {
+                header: header.clone(),
+                payload: Bytes::from_static(b"synthetic frame"),
+            }
+            .marshal()?;
+            let packet = tx.encrypt_rtp_with_header(&raw, &header)?;
+            for offset in [4, 17, header.marshal_size(), packet.len() - 1] {
+                let mut invalid = packet.to_vec();
+                invalid[offset] ^= 1;
+                assert!(rx.decrypt_rtp(&invalid).is_err());
+            }
+            assert_eq!(rx.decrypt_rtp(&packet)?, raw);
+            assert!(matches!(
+                rx.decrypt_rtp(&packet),
+                Err(Error::SrtpSsrcDuplicated(..))
+            ));
+        }
+    }
+    Ok(())
+}
+#[test]
 fn test_rtp_invalid_auth() -> Result<()> {
     let master_key = Bytes::from_static(&[
         0x0d, 0xcd, 0x21, 0x3e, 0x4c, 0xbc, 0xf2, 0x8f, 0x01, 0x7f, 0x69, 0x94, 0x40, 0x1e, 0x28,

@@ -233,6 +233,11 @@ impl Engine {
     /// Apply the server's per-application mouse rule to the focused program,
     /// matched by executable name as on Windows.
     fn observe_foreground(&mut self) {
+        // No application-specific policy can apply without rules. When rules
+        // are cleared, still run the transition back to the default mode once.
+        if self.configuration.games.is_empty() && self.mouse_policy.mode.unwrap_or(2) == 2 {
+            return;
+        }
         let pid = self.injector.foreground();
         if self.foreground == Some(pid) {
             return;

@@ -1,3 +1,4 @@
+use super::stream::PixelBuffer;
 use crate::media::{
     VideoCodec,
     decode_api::{DecodeError, VideoDecoderConfig},
@@ -36,6 +37,20 @@ unsafe extern "C" {
         w: *mut u32,
         h: *mut u32,
     ) -> *mut c_void;
+    fn fw_decoded_pixel_copy(
+        pixel: *mut c_void,
+        full: bool,
+        width: u32,
+        height: u32,
+    ) -> *mut c_void;
+    fn fw_pixel_texture(
+        pixel: *mut c_void,
+        device: *const c_void,
+        plane: u32,
+        width: u32,
+        height: u32,
+        ten_bit: bool,
+    ) -> *mut c_void;
     fn fw_data_bytes(handle: *mut c_void, len: *mut usize) -> *const u8;
     fn fw_data_free(handle: *mut c_void);
 }
@@ -56,10 +71,10 @@ pub(super) unsafe fn take_data(handle: *mut c_void) -> Option<Vec<u8>> {
     data
 }
 
-// 讓影格佇列直接持有已封裝好的 NSData，4K 4:4:4 每幀可少複製約 24 MiB。
+// CPU fallback and format probes retain the packed NSData without another copy.
 struct PixelData(NonNull<c_void>);
 
-// fw_decode 交出唯一的持有權後，沒有其他程式碼再修改這塊記憶體。
+// fw_decoded_pixel_copy returns immutable data with an owned retain.
 unsafe impl Send for PixelData {}
 
 impl AsRef<[u8]> for PixelData {
@@ -80,6 +95,105 @@ impl Drop for PixelData {
     }
 }
 
+#[derive(Debug)]
+pub(crate) struct Surface {
+    pixel: std::sync::Arc<PixelBuffer>,
+    pub width: u32,
+    pub height: u32,
+    pub format: CpuFormat,
+}
+
+impl Surface {
+    pub(crate) fn packed(&self) -> Result<Frame, DecodeError> {
+        let ptr = unsafe {
+            fw_decoded_pixel_copy(
+                self.pixel.as_ptr(),
+                self.format == CpuFormat::Nv24,
+                self.width,
+                self.height,
+            )
+        };
+        let data = PixelData(NonNull::new(ptr).ok_or(DecodeError::Backend)?);
+        Ok(Frame {
+            width: self.width,
+            height: self.height,
+            format: self.format,
+            data: bytes::Bytes::from_owner(data),
+        })
+    }
+
+    pub(crate) fn textures(&self, device: &wgpu::Device) -> Option<(wgpu::Texture, wgpu::Texture)> {
+        use objc2::rc::Retained;
+        use wgpu::hal::api::Metal;
+
+        let ten_bit = self.format.depth() == 10;
+        let (y, uv) = if ten_bit {
+            if !device
+                .features()
+                .contains(wgpu::Features::TEXTURE_FORMAT_16BIT_NORM)
+            {
+                return None;
+            }
+            (
+                wgpu::TextureFormat::R16Unorm,
+                wgpu::TextureFormat::Rg16Unorm,
+            )
+        } else {
+            (wgpu::TextureFormat::R8Unorm, wgpu::TextureFormat::Rg8Unorm)
+        };
+        let plane = |index, width, height, format| {
+            let size = wgpu::Extent3d {
+                width,
+                height,
+                depth_or_array_layers: 1,
+            };
+            let pixel = self.pixel.clone();
+            // Import on this exact device, with matching format, size and read-only usage.
+            // Drop the HAL guard before re-entering wgpu to register the texture.
+            let raw = unsafe {
+                let metal = device.as_hal::<Metal>()?;
+                let ptr = fw_pixel_texture(
+                    pixel.as_ptr(),
+                    Retained::as_ptr(metal.raw_device()).cast(),
+                    index,
+                    width,
+                    height,
+                    ten_bit,
+                );
+                Retained::from_raw(ptr.cast())?
+            };
+            let texture = unsafe {
+                wgpu::hal::metal::Device::texture_from_raw(
+                    raw,
+                    format,
+                    objc2_metal::MTLTextureType::Type2D,
+                    1,
+                    1,
+                    size.into(),
+                    Some(Box::new(move || drop(pixel))),
+                )
+            };
+            Some(unsafe {
+                device.create_texture_from_hal::<Metal>(
+                    texture,
+                    &wgpu::TextureDescriptor {
+                        label: Some("VideoToolbox"),
+                        size,
+                        mip_level_count: 1,
+                        sample_count: 1,
+                        dimension: wgpu::TextureDimension::D2,
+                        format,
+                        usage: wgpu::TextureUsages::TEXTURE_BINDING,
+                        view_formats: &[],
+                    },
+                    wgpu::TextureUses::RESOURCE,
+                )
+            })
+        };
+        let (cw, ch) = self.format.chroma_size(self.width, self.height);
+        Some((plane(0, self.width, self.height, y)?, plane(1, cw, ch, uv)?))
+    }
+}
 pub(crate) struct Frame {
     pub width: u32,
     pub height: u32,
@@ -326,6 +440,16 @@ impl Session {
         Ok(Cow::Owned(packet))
     }
     pub fn decode(&mut self, payload: &[u8], cancel: &AtomicBool) -> Result<Output, DecodeError> {
+        self.decode_surface(payload, cancel)?
+            .packed()
+            .map(Output::Cpu)
+    }
+
+    pub(crate) fn decode_surface(
+        &mut self,
+        payload: &[u8],
+        cancel: &AtomicBool,
+    ) -> Result<Surface, DecodeError> {
         if cancel.load(Ordering::Acquire) {
             return Err(DecodeError::Closed);
         }
@@ -357,8 +481,9 @@ impl Session {
         }
         let d = self.decoder.as_ref().ok_or(DecodeError::Backend)?;
         let (mut width, mut height) = self.visible.unwrap_or_default();
-        let data = unsafe {
-            NonNull::new(fw_decode(
+        // fw_decode transfers a retain after VideoToolbox finishes writing.
+        let pixel = unsafe {
+            PixelBuffer::owned(fw_decode(
                 d.0.as_ptr(),
                 packet.as_ptr(),
                 packet.len(),
@@ -366,17 +491,16 @@ impl Session {
                 &mut height,
             ))
         }
-        .ok_or(DecodeError::NeedKeyframe)?;
-        let data = PixelData(data);
+        .map_err(|_| DecodeError::NeedKeyframe)?;
         if cancel.load(Ordering::Acquire) {
             return Err(DecodeError::Closed);
         }
-        Ok(Output::Cpu(Frame {
+        Ok(Surface {
+            pixel: std::sync::Arc::new(pixel),
             width,
             height,
             format: self.format,
-            data: bytes::Bytes::from_owner(data),
-        }))
+        })
     }
     pub fn reset(&mut self) {
         self.decoder = None;

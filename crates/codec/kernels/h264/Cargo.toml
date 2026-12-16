@@ -7,6 +7,7 @@ license = "LGPL-2.1-or-later"
 description = "OpenUUYC platform-independent H.264 software core"
 
 [dependencies]
+memchr = "2"
 thiserror = "2.0.21"
 
 [lib]

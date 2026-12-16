@@ -150,6 +150,63 @@ fn mac_av1_metal_switches_nv12_and_p010_at_same_size() {
     }
 }
 #[test]
+#[ignore = "需要支援 AV1 與 4:4:4 的 Apple 硬體解碼器"]
+fn mac_metal_matches_packed_frames_after_decoder_release() {
+    use crate::media::{
+        VideoCodec,
+        decode_api::{DecoderMode, VideoDecoderConfig},
+    };
+    use crate::platform::macos::videotoolbox::Session;
+    use std::sync::atomic::AtomicBool;
+
+    let gpu = Metal::new();
+    let mut video = VideoLayer::new(&gpu.device, FORMAT);
+    for (codec, chroma, depth, size) in [
+        (VideoCodec::H264, 1, 8, (1920, 1080)),
+        (VideoCodec::Av1, 1, 10, (1920, 1080)),
+        (VideoCodec::H265, 3, 8, (3840, 2160)),
+        (VideoCodec::Av1, 1, 8, (1920, 1080)),
+    ] {
+        let stream =
+            crate::media::decoder::diagnostics::sample(codec, chroma, depth, size).unwrap();
+        let mut session = Session::open(&VideoDecoderConfig {
+            codec,
+            width: size.0,
+            height: size.1,
+            mode: DecoderMode::Hardware,
+            gpu_device: None,
+            extra_data: Default::default(),
+        })
+        .unwrap();
+        let frame = session
+            .decode_surface(stream, &AtomicBool::new(false))
+            .unwrap();
+        let cpu = frame.packed().unwrap();
+        video
+            .upload_surface(&gpu.device, &gpu.queue, &frame)
+            .unwrap();
+        drop(frame);
+        drop(session);
+        assert_eq!(
+            video.frame.as_ref().unwrap().imported,
+            crate::media::preferences::decoder_zero_copy()
+        );
+        let actual = gpu.pixels(&video, 320, 180, 0);
+        video
+            .upload_biplanar(
+                &gpu.device,
+                &gpu.queue,
+                cpu.width,
+                cpu.height,
+                &cpu.data,
+                cpu.format,
+            )
+            .unwrap();
+        let expected = gpu.pixels(&video, 320, 180, 0);
+        assert!(expected == actual, "{codec:?} {chroma} {depth}");
+    }
+}
+#[test]
 fn mac_fullscreen_video_covers_all_four_edges() {
     let gpu = Metal::new();
     let mut video = VideoLayer::new(&gpu.device, FORMAT);

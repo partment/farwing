@@ -16,11 +16,17 @@ use webrtc::{
     track::track_local::{TrackLocal, TrackLocalContext},
 };
 
+// Each bind publishes a new immutable snapshot. A packet may outlive the
+// lock while it is sent, but subsequent packets always observe reoffers.
+struct Binding {
+    context: TrackLocalContext,
+    mid: Option<(u8, Bytes)>,
+}
 pub(crate) struct VideoTrack {
     id: String,
     preferred: Codec,
     negotiated: Mutex<Arc<super::format::Negotiated>>,
-    binding: Mutex<Option<TrackLocalContext>>,
+    binding: Mutex<Option<Arc<Binding>>>,
 }
 impl VideoTrack {
     pub fn new(index: usize, preferred: Codec, negotiated: Arc<super::format::Negotiated>) -> Self {
@@ -34,21 +40,22 @@ impl VideoTrack {
     pub fn mid_len(&self) -> usize {
         lock(&self.binding)
             .as_ref()
-            .and_then(|b| b.mid())
-            .map_or(0, |v| v.len())
+            .and_then(|b| b.mid.as_ref())
+            .map_or(0, |(_, mid)| mid.len())
     }
     pub fn configure(&self, negotiated: Arc<super::format::Negotiated>) {
         let mut current = lock(&self.negotiated);
         if let Some(binding) = lock(&self.binding).as_ref() {
-            negotiated.bind_codecs(binding.codec_parameters());
+            negotiated.bind_codecs(binding.context.codec_parameters());
         }
         *current = negotiated;
     }
-    pub async fn write(&self, format: Format, packet: &Packet) -> webrtc::error::Result<usize> {
+    pub async fn write(&self, format: Format, packet: &mut Packet) -> webrtc::error::Result<usize> {
         let Some(binding) = lock(&self.binding).clone() else {
             return Ok(0);
         };
         let payload = binding
+            .context
             .codec_parameters()
             .iter()
             .filter(|p| {
@@ -70,21 +77,12 @@ impl VideoTrack {
             })
             .ok_or(Error::ErrUnsupportedCodec)?
             .payload_type;
-        let mut packet = packet.clone();
-        packet.header.ssrc = binding.ssrc();
+        packet.header.ssrc = binding.context.ssrc();
         packet.header.payload_type = payload;
-        if let Some(mid) = binding.mid() {
-            if let Some(ext) = binding
-                .header_extensions()
-                .iter()
-                .find(|e| e.uri == "urn:ietf:params:rtp-hdrext:sdes:mid")
-            {
-                packet
-                    .header
-                    .set_extension(ext.id as u8, Bytes::copy_from_slice(mid.as_bytes()))?;
-            }
+        if let Some((id, mid)) = &binding.mid {
+            packet.header.set_extension(*id, mid.clone())?;
         }
-        binding.write_stream().write_rtp(&packet).await
+        binding.context.write_stream().write_rtp(packet).await
     }
 }
 #[async_trait]
@@ -113,12 +111,25 @@ impl TrackLocal for VideoTrack {
             .cloned()
             .ok_or(Error::ErrUnsupportedCodec)?;
         lock(&self.negotiated).bind_codecs(context.codec_parameters());
-        *lock(&self.binding) = Some(context.clone());
+        let mid = context.mid().and_then(|mid| {
+            context
+                .header_extensions()
+                .iter()
+                .find(|e| e.uri == "urn:ietf:params:rtp-hdrext:sdes:mid")
+                .map(|e| (e.id as u8, Bytes::copy_from_slice(mid.as_bytes())))
+        });
+        *lock(&self.binding) = Some(Arc::new(Binding {
+            context: context.clone(),
+            mid,
+        }));
         Ok(selected)
     }
     async fn unbind(&self, context: &TrackLocalContext) -> webrtc::error::Result<()> {
         let mut binding = lock(&self.binding);
-        if binding.as_ref().is_some_and(|b| b.id() == context.id()) {
+        if binding
+            .as_ref()
+            .is_some_and(|b| b.context.id() == context.id())
+        {
             *binding = None;
             Ok(())
         } else {

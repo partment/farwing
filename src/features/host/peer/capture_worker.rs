@@ -719,6 +719,14 @@ pub(super) fn capture_loop(
                 continue;
             }
         }
+        // ScreenCaptureKit wakes us immediately on motion, blanking, or suspension.
+        // An extra timeout halfway to an idle repeat only polls an unchanged display.
+        #[cfg(target_os = "macos")]
+        let wait_ms = if repeat_at.is_some() {
+            wait_ms.max(34)
+        } else {
+            wait_ms
+        };
         let captured = desktop.as_mut().context("缺少擷取源")?.next(
             capture_wait_ms(Instant::now(), repeat_at, wait_ms),
             wanted.quality,

@@ -42,9 +42,11 @@ pub(crate) enum DecoderOutputIssue {
 #[derive(Debug)]
 #[cfg_attr(
     not(windows),
-    allow(dead_code, reason = "Only the Windows decoder produces GPU surfaces.")
+    allow(dead_code, reason = "D3D11 surfaces are only produced on Windows.")
 )]
 pub(crate) enum DecodedSurface {
+    #[cfg(target_os = "macos")]
+    VideoToolbox(crate::platform::macos::videotoolbox::Surface),
     #[cfg(windows)]
     CpuNv12(Bytes),
     #[cfg(not(windows))]
@@ -62,9 +64,14 @@ pub(crate) enum DecodedSurface {
 #[derive(Debug)]
 #[cfg_attr(
     not(windows),
-    allow(dead_code, reason = "Only the Windows presenter draws GPU surfaces.")
+    allow(dead_code, reason = "D3D11 surfaces are only presented on Windows.")
 )]
 pub(crate) enum RenderSurface {
+    #[cfg(target_os = "macos")]
+    VideoToolbox {
+        frame: crate::platform::macos::videotoolbox::Surface,
+        color: RenderColor,
+    },
     CpuRgba8(Vec<Rgba8>),
 
     /// 直接交給 GPU 的 NV12、NV24 或 P010 影格。
@@ -107,6 +114,14 @@ impl DecodedSurface {
             #[cfg(windows)]
             Self::CpuNv12(data) => {
                 nv12_to_rgba_pixels(width, height, &data, color).map(RenderSurface::CpuRgba8)
+            }
+            #[cfg(target_os = "macos")]
+            Self::VideoToolbox(frame) => {
+                anyhow::ensure!(
+                    (width, height) == (frame.width, frame.height),
+                    "VideoToolbox 影格尺寸與串流不符"
+                );
+                Ok(RenderSurface::VideoToolbox { frame, color })
             }
             #[cfg(not(windows))]
             Self::CpuBiPlanar(format, data) => {
@@ -554,6 +569,13 @@ fn poll_platform_decoder(
                 frame.width,
                 frame.height,
                 Ok(DecodedSurface::DmaBuf(frame)),
+            ),
+            #[cfg(target_os = "macos")]
+            PlatformDecodedFrame::VideoToolbox { pts, frame } => (
+                pts,
+                frame.width,
+                frame.height,
+                Ok(DecodedSurface::VideoToolbox(frame)),
             ),
             PlatformDecodedFrame::Cpu(frame) => {
                 let surface = if let FrameReader::Windows(writer) = frame_reader {

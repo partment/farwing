@@ -259,6 +259,15 @@ impl UiPresenter {
             .upload_biplanar(&self.device, &self.queue, width, height, data, format)
     }
 
+    #[cfg(target_os = "macos")]
+    pub(crate) fn upload_video_surface(
+        &mut self,
+        frame: &super::videotoolbox::Surface,
+        transform: [[f32; 4]; 3],
+    ) -> Result<()> {
+        self.transform = Some(transform);
+        self.video.upload_surface(&self.device, &self.queue, frame)
+    }
     /// Replace it with a decoded frame's dma-buf, imported as NV12 textures.
     #[cfg(target_os = "linux")]
     pub(crate) fn upload_video_dmabuf(

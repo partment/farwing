@@ -44,6 +44,7 @@ fn main() {
             "CoreAudio",
             "CoreMedia",
             "CoreVideo",
+            "Metal",
             "VideoToolbox",
             "AudioToolbox",
             "ServiceManagement",

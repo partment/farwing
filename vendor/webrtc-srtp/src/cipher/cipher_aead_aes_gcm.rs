@@ -7,6 +7,7 @@ use aes_gcm::aead::{Aead, Payload};
 use aes_gcm::{AesGcm, KeyInit, Nonce};
 use byteorder::{BigEndian, ByteOrder};
 use bytes::{Bytes, BytesMut};
+use ring::aead::{self as packet_aead, Aad, LessSafeKey, UnboundKey};
 use util::marshal::*;
 
 use super::{Cipher, Kdf};
@@ -24,7 +25,7 @@ where
     NonceSize: Unsigned,
 {
     profile: ProtectionProfile,
-    srtp_cipher: aes_gcm::AesGcm<AES, NonceSize>,
+    srtp_cipher: LessSafeKey,
     srtcp_cipher: aes_gcm::AesGcm<AES, NonceSize>,
     srtp_session_salt: Vec<u8>,
     srtcp_session_salt: Vec<u8>,
@@ -57,25 +58,24 @@ where
         header: &rtp::header::Header,
         roc: u32,
     ) -> Result<Bytes> {
-        // Grow the given buffer to fit the output.
-        let header_len = header.marshal_size();
-        let mut writer = BytesMut::with_capacity(payload.len() + self.aead_auth_tag_len());
-
-        // Copy header unencrypted.
-        writer.extend_from_slice(&payload[..header_len]);
-
-        let nonce = self.rtp_initialization_vector(header, roc);
-
-        let encrypted = self.srtp_cipher.encrypt(
-            Nonce::from_slice(&nonce),
-            Payload {
-                msg: &payload[header_len..],
-                aad: &writer,
-            },
-        )?;
-
-        writer.extend(encrypted);
-        Ok(writer.freeze())
+        let offset = header.marshal_size();
+        if offset > payload.len() {
+            return Err(Error::ErrTooShortRtp);
+        }
+        let mut packet = BytesMut::with_capacity(payload.len() + self.aead_auth_tag_len());
+        packet.extend_from_slice(payload);
+        let (aad, body) = packet.split_at_mut(offset);
+        let iv = self.rtp_initialization_vector(header, roc);
+        let tag = self
+            .srtp_cipher
+            .seal_in_place_separate_tag(
+                packet_aead::Nonce::assume_unique_for_key(iv),
+                Aad::from(&*aad),
+                body,
+            )
+            .map_err(|_| aes_gcm::Error)?;
+        packet.extend_from_slice(tag.as_ref());
+        Ok(packet.freeze())
     }
 
     fn decrypt_rtp(
@@ -84,25 +84,24 @@ where
         header: &rtp::header::Header,
         roc: u32,
     ) -> Result<Bytes> {
-        if ciphertext.len() < self.aead_auth_tag_len() {
+        let offset = header.marshal_size();
+        if ciphertext.len() < offset + self.aead_auth_tag_len() {
             return Err(Error::ErrFailedToVerifyAuthTag);
         }
-
-        let nonce = self.rtp_initialization_vector(header, roc);
-        let payload_offset = header.marshal_size();
-        let decrypted_msg: Vec<u8> = self.srtp_cipher.decrypt(
-            Nonce::from_slice(&nonce),
-            Payload {
-                msg: &ciphertext[payload_offset..],
-                aad: &ciphertext[..payload_offset],
-            },
-        )?;
-
-        let mut writer = BytesMut::with_capacity(payload_offset + decrypted_msg.len());
-        writer.extend_from_slice(&ciphertext[..payload_offset]);
-        writer.extend(decrypted_msg);
-
-        Ok(writer.freeze())
+        let mut packet = BytesMut::from(ciphertext);
+        let (aad, body) = packet.split_at_mut(offset);
+        let iv = self.rtp_initialization_vector(header, roc);
+        let plaintext = self
+            .srtp_cipher
+            .open_in_place(
+                packet_aead::Nonce::assume_unique_for_key(iv),
+                Aad::from(&*aad),
+                body,
+            )
+            .map_err(|_| aes_gcm::Error)?;
+        let len = offset + plaintext.len();
+        packet.truncate(len);
+        Ok(packet.freeze())
     }
 
     fn encrypt_rtcp(&mut self, decrypted: &[u8], srtcp_index: usize, ssrc: u32) -> Result<Bytes> {
@@ -187,9 +186,16 @@ where
             master_key.len(),
         )?;
 
-        let srtp_block = GenericArray::from_slice(&srtp_session_key);
-
-        let srtp_cipher = AesGcm::<AES, U12>::new(srtp_block);
+        // ring dispatches to ARMv8 AES/PMULL or AES-NI when available.
+        // Keep the RFC 7714 KDF, packet index, AAD and tag layout unchanged.
+        let algorithm = match profile {
+            ProtectionProfile::AeadAes128Gcm => &packet_aead::AES_128_GCM,
+            ProtectionProfile::AeadAes256Gcm => &packet_aead::AES_256_GCM,
+            _ => unreachable!(),
+        };
+        let srtp_cipher = LessSafeKey::new(
+            UnboundKey::new(algorithm, &srtp_session_key).map_err(|_| aes_gcm::Error)?,
+        );
 
         let srtcp_session_key = kdf(
             LABEL_SRTCP_ENCRYPTION,
@@ -239,8 +245,8 @@ where
         &self,
         header: &rtp::header::Header,
         roc: u32,
-    ) -> Vec<u8> {
-        let mut iv = vec![0u8; 12];
+    ) -> [u8; 12] {
+        let mut iv = [0u8; 12];
         BigEndian::write_u32(&mut iv[2..], header.ssrc);
         BigEndian::write_u32(&mut iv[6..], roc);
         BigEndian::write_u16(&mut iv[10..], header.sequence_number);

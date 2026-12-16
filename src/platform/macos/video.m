@@ -1,5 +1,6 @@
 #import <Foundation/Foundation.h>
 #import <VideoToolbox/VideoToolbox.h>
+#import <Metal/Metal.h>
 
 // The caller owns each session on a single codec worker. No Rust borrow crosses
 // an asynchronous callback. Probes and forced frames drain before returning.
@@ -48,10 +49,19 @@ static FWDecoder *openDecoder(CMVideoFormatDescriptionRef format, bool fullChrom
         // 4:4:4 必須由解碼器原生輸出，避免要求轉換格式時在中間降採樣。
         d->fullChroma = fullChroma;
         NSDictionary *attr = fullChroma ? nil : @{
-            (__bridge NSString *)kCVPixelBufferPixelFormatTypeKey : @(pixelFormat)
+            (__bridge NSString *)kCVPixelBufferPixelFormatTypeKey : @(pixelFormat),
+            (__bridge NSString *)kCVPixelBufferMetalCompatibilityKey : @YES,
+            (__bridge NSString *)kCVPixelBufferIOSurfacePropertiesKey : @{}
         };
-        if (VTDecompressionSessionCreate(NULL, d->format, (__bridge CFDictionaryRef)spec,
-                                         (__bridge CFDictionaryRef)attr, NULL, &d->session)) {
+        OSStatus status = VTDecompressionSessionCreate(NULL, d->format, (__bridge CFDictionaryRef)spec,
+                                                        (__bridge CFDictionaryRef)attr, NULL, &d->session);
+        if (status && !fullChroma && !d->session) {
+            // Some hardware decoders can provide the requested planes only in CPU memory.
+            attr = @{(__bridge NSString *)kCVPixelBufferPixelFormatTypeKey : @(pixelFormat)};
+            status = VTDecompressionSessionCreate(NULL, d->format, (__bridge CFDictionaryRef)spec,
+                                                   (__bridge CFDictionaryRef)attr, NULL, &d->session);
+        }
+        if (status || !d->session) {
             fw_decoder_free(d);
             return NULL;
         }
@@ -89,22 +99,29 @@ FWDecoder *fw_av1_decoder_new(const uint8_t *av1c, size_t length, uint32_t width
     }
 }
 
-static NSData *biPlanar(CVPixelBufferRef buffer, FWDecoder *d, uint32_t *width, uint32_t *height) {
+static bool validatePixel(CVPixelBufferRef buffer, FWDecoder *d, uint32_t *width, uint32_t *height) {
     bool fullChroma = d->fullChroma;
     OSType type = CVPixelBufferGetPixelFormatType(buffer);
     bool compatible = fullChroma ? (type == kCVPixelFormatType_444YpCbCr8BiPlanarVideoRange ||
                                     type == kCVPixelFormatType_444YpCbCr8BiPlanarFullRange)
                                  : type == d->pixelFormat;
     if (!compatible || CVPixelBufferGetPlaneCount(buffer) != 2)
-        return nil;
+        return false;
     size_t w = CVPixelBufferGetWidth(buffer), h = CVPixelBufferGetHeight(buffer);
     if (!w || !h || w > 8192 || h > 8192 || w * h > 33554432)
-        return nil;
-    // AV1 可能因編碼器對齊限制而有右側及底部補邊。只裁切顯示副本，保留原始參考影格。
+        return false;
+    // AV1 可能含右側和底部補邊，只取可見範圍。
     if (*width && *height && *width <= w && *height <= h) {
         w = *width;
         h = *height;
     }
+    *width = (uint32_t)w;
+    *height = (uint32_t)h;
+    return true;
+}
+
+static NSData *biPlanar(CVPixelBufferRef buffer, bool fullChroma, size_t w, size_t h) {
+    OSType type = CVPixelBufferGetPixelFormatType(buffer);
     size_t sampleBytes = (type == kCVPixelFormatType_420YpCbCr10BiPlanarVideoRange ||
                           type == kCVPixelFormatType_420YpCbCr10BiPlanarFullRange) ? 2 : 1;
     size_t cw = fullChroma ? w : (w + 1) / 2, ch = fullChroma ? h : (h + 1) / 2;
@@ -127,8 +144,6 @@ static NSData *biPlanar(CVPixelBufferRef buffer, FWDecoder *d, uint32_t *width, 
             memcpy(dst, src + y * stride, bytes);
     }
     CVPixelBufferUnlockBaseAddress(buffer, kCVPixelBufferLock_ReadOnly);
-    *width = (uint32_t)w;
-    *height = (uint32_t)h;
     return data;
 }
 void *fw_decode(FWDecoder *d, const uint8_t *bytes, size_t size, uint32_t *width, uint32_t *height) {
@@ -158,12 +173,40 @@ void *fw_decode(FWDecoder *d, const uint8_t *bytes, size_t size, uint32_t *width
         CFRelease(sample);
         if (!pixel)
             return NULL;
-        NSData *result = status ? nil : biPlanar(pixel, d, width, height);
-        CVPixelBufferRelease(pixel);
-        return (__bridge_retained void *)result;
+        if (status || !validatePixel(pixel, d, width, height)) {
+            CVPixelBufferRelease(pixel);
+            return NULL;
+        }
+        return pixel;
     }
 }
 
+void *fw_decoded_pixel_copy(CVPixelBufferRef pixel, bool fullChroma, uint32_t width, uint32_t height) {
+    @autoreleasepool {
+        return (__bridge_retained void *)biPlanar(pixel, fullChroma, width, height);
+    }
+}
+
+// The Rust texture guard holds the pixel buffer until the GPU is done with both planes.
+void *fw_pixel_texture(CVPixelBufferRef pixel, void *device, uint32_t plane,
+                       uint32_t width, uint32_t height, bool tenBit) {
+    @autoreleasepool {
+        IOSurfaceRef surface = CVPixelBufferGetIOSurface(pixel);
+        if (!surface || plane >= 2 || width > CVPixelBufferGetWidthOfPlane(pixel, plane) ||
+            height > CVPixelBufferGetHeightOfPlane(pixel, plane))
+            return NULL;
+        MTLPixelFormat format = tenBit
+            ? (plane ? MTLPixelFormatRG16Unorm : MTLPixelFormatR16Unorm)
+            : (plane ? MTLPixelFormatRG8Unorm : MTLPixelFormatR8Unorm);
+        MTLTextureDescriptor *desc = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:format
+                                        width:width height:height mipmapped:NO];
+        desc.usage = MTLTextureUsageShaderRead;
+        desc.storageMode = MTLStorageModeShared;
+        id<MTLDevice> gpu = (__bridge id<MTLDevice>)device;
+        id<MTLTexture> texture = [gpu newTextureWithDescriptor:desc iosurface:surface plane:plane];
+        return (__bridge_retained void *)texture;
+    }
+}
 bool fw_encoder_rate(VTCompressionSessionRef session, uint32_t bps, uint32_t fps) {
     @autoreleasepool {
         if (!bps || VTSessionSetProperty(session, kVTCompressionPropertyKey_AverageBitRate,
@@ -260,7 +303,11 @@ VTCompressionSessionRef fw_encoder_new(bool hevc, uint32_t width, uint32_t heigh
 // The protocol uses Annex B. VideoToolbox emits a big-endian NAL length prefix.
 static NSData *annexB(CMSampleBufferRef sample, bool *key) {
     const uint8_t start[] = {0, 0, 0, 1};
-    NSMutableData *out = [NSMutableData data];
+    CMBlockBufferRef block = CMSampleBufferGetDataBuffer(sample);
+    if (!block)
+        return nil;
+    size_t n = CMBlockBufferGetDataLength(block);
+    NSMutableData *out = [NSMutableData dataWithCapacity:n];
     NSArray *attachments = (__bridge NSArray *)CMSampleBufferGetSampleAttachmentsArray(sample, false);
     *key = ![attachments.firstObject[(__bridge NSString *)kCMSampleAttachmentKey_NotSync] boolValue];
     CMFormatDescriptionRef fmt = CMSampleBufferGetFormatDescription(sample);
@@ -281,10 +328,28 @@ static NSData *annexB(CMSampleBufferRef sample, bool *key) {
         [out appendBytes:start length:4];
         [out appendBytes:parameter length:length];
     }
-    CMBlockBufferRef block = CMSampleBufferGetDataBuffer(sample);
-    if (!block)
-        return nil;
-    size_t n = CMBlockBufferGetDataLength(block);
+    // Copy a contiguous block once, then replace its four-byte lengths in our
+    // own buffer. Never modify VideoToolbox's shared sample.
+    char *bytes = NULL;
+    size_t contiguous = 0;
+    if (prefix == 4 && n &&
+        !CMBlockBufferGetDataPointer(block, 0, &contiguous, NULL, &bytes) && contiguous == n && bytes) {
+        size_t offset = out.length;
+        [out appendBytes:bytes length:n];
+        uint8_t *dst = (uint8_t *)out.mutableBytes + offset;
+        for (size_t i = 0; i < n;) {
+            if (n - i < 4)
+                return nil;
+            uint32_t length;
+            memcpy(&length, dst + i, 4);
+            size_t size = CFSwapInt32BigToHost(length);
+            if (!size || size > n - i - 4)
+                return nil;
+            memcpy(dst + i, start, 4);
+            i += 4 + size;
+        }
+        return out;
+    }
     for (size_t i = 0; i < n;) {
         if (n - i < (size_t)prefix)
             return nil;

@@ -107,13 +107,15 @@ fn mac_av1_hardware_negotiation_and_rtp_decode() -> Result<()> {
             decoder.decoder.push_packet(&payload, 42)?;
             let frame = decoder.poll().frames.pop().expect("AV1 硬體解碼影格");
             assert_eq!((frame.width, frame.height, frame.pts), (size.0, size.1, 42));
-            let RenderSurface::CpuBiPlanar { data, format, .. } =
+            let RenderSurface::VideoToolbox { frame, .. } =
                 frame
                     .surface
                     .prepare(size.0, size.1, RenderColor::default())?
             else {
                 panic!("AV1 輸出格式錯誤")
             };
+            let format = frame.format;
+            let data = frame.packed()?.data;
             assert_eq!(
                 format,
                 if depth == 8 {
@@ -174,21 +176,22 @@ fn mac_av1_recovers_and_removes_encoder_padding() -> Result<()> {
     ));
     let cropped = visible::declare(sample.to_vec(), (1904, 1072));
     decoder.push_packet(&cropped, 1)?;
-    let Some(crate::platform::decoder::PlatformDecodedFrame::Cpu(frame)) =
+    let Some(crate::platform::decoder::PlatformDecodedFrame::VideoToolbox { pts, frame }) =
         decoder.poll_owned_frame()?
     else {
         panic!()
     };
     assert_eq!((frame.width, frame.height), (1904, 1072));
-    assert_eq!(frame.data.len(), 1904 * 1072 * 3);
+    assert_eq!(pts, 1);
+    assert_eq!(frame.packed()?.data.len(), 1904 * 1072 * 3);
     decoder.reset_for_keyframe()?;
     decoder.push_packet(sample, 2)?;
-    let Some(crate::platform::decoder::PlatformDecodedFrame::Cpu(frame)) =
+    let Some(crate::platform::decoder::PlatformDecodedFrame::VideoToolbox { pts, frame }) =
         decoder.poll_owned_frame()?
     else {
         panic!()
     };
-    assert_eq!((frame.width, frame.height, frame.pts), (1920, 1080, 2));
+    assert_eq!((frame.width, frame.height, pts), (1920, 1080, 2));
 
     // 解碼器重設後，序列資訊仍可供未重送標頭的關鍵影格使用。
     decoder.reset_for_keyframe()?;
@@ -198,12 +201,12 @@ fn mac_av1_recovers_and_removes_encoder_padding() -> Result<()> {
         .flat_map(|unit| unit.bytes.iter().copied())
         .collect();
     decoder.push_packet(&picture, 3)?;
-    let Some(crate::platform::decoder::PlatformDecodedFrame::Cpu(frame)) =
+    let Some(crate::platform::decoder::PlatformDecodedFrame::VideoToolbox { pts, frame }) =
         decoder.poll_owned_frame()?
     else {
         panic!("缺少重設後的 AV1 影格")
     };
-    assert_eq!((frame.width, frame.height, frame.pts), (1920, 1080, 3));
+    assert_eq!((frame.width, frame.height, pts), (1920, 1080, 3));
     Ok(())
 }
 
@@ -275,11 +278,13 @@ fn mac_hardware_444_switches_without_chroma_loss() -> Result<()> {
         let mut batch = decoder.poll();
         let frame = batch.frames.pop().expect("硬體解碼影格");
         assert_eq!((frame.width, frame.height, frame.pts), (3840, 2160, 42));
-        let RenderSurface::CpuBiPlanar { data, format, .. } =
+        let RenderSurface::VideoToolbox { frame, .. } =
             frame.surface.prepare(3840, 2160, RenderColor::default())?
         else {
             panic!("未傳回雙平面影格");
         };
+        let format = frame.format;
+        let data = frame.packed()?.data;
         let full_chroma = format == CpuFormat::Nv24;
         assert_eq!(full_chroma, full);
         assert_eq!(

@@ -38,39 +38,9 @@ pub(crate) fn parse_stream_format(codec: VideoCodec, data: &[u8]) -> Option<Vide
 }
 
 pub(crate) fn annex_b_units(data: &[u8]) -> Vec<&[u8]> {
-    let mut marks = Vec::new();
-    let mut index = 0usize;
-    while index + 3 <= data.len() {
-        let prefix = if data[index..].starts_with(&[0, 0, 0, 1]) {
-            Some(4)
-        } else if data[index..].starts_with(&[0, 0, 1]) {
-            Some(3)
-        } else {
-            None
-        };
-        if let Some(prefix) = prefix {
-            marks.push((index, prefix));
-            index += prefix;
-        } else {
-            index += 1;
-        }
-    }
-    let mut units = Vec::with_capacity(marks.len());
-    for (position, (start, prefix)) in marks.iter().copied().enumerate() {
-        let payload_start = start + prefix;
-        let payload_end = marks
-            .get(position + 1)
-            .map_or(data.len(), |(next, _)| *next);
-        let unit = &data[payload_start..payload_end];
-        let end = unit
-            .iter()
-            .rposition(|byte| *byte != 0)
-            .map_or(0, |last| last + 1);
-        if end != 0 {
-            units.push(&unit[..end]);
-        }
-    }
-    units
+    openuuyc_codec::syntax::h264::nal::AnnexBSplitter::new(data)
+        .filter(|unit| !unit.is_empty())
+        .collect()
 }
 
 pub(crate) fn remove_emulation_prevention(data: &[u8]) -> Vec<u8> {

@@ -197,6 +197,66 @@ impl VideoLayer {
         Ok(())
     }
 
+    fn set_biplanar(
+        &mut self,
+        device: &wgpu::Device,
+        luma: wgpu::Texture,
+        chroma: wgpu::Texture,
+        imported: bool,
+    ) {
+        let (width, height) = (luma.width(), luma.height());
+        let luma_view = luma.create_view(&wgpu::TextureViewDescriptor::default());
+        let chroma_view = chroma.create_view(&wgpu::TextureViewDescriptor::default());
+        let bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("openuuyc-video-biplanar"),
+            layout: &self.biplanar.layout,
+            entries: &[
+                wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: self.uniform.as_entire_binding(),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 1,
+                    resource: wgpu::BindingResource::TextureView(&luma_view),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 2,
+                    resource: wgpu::BindingResource::Sampler(&self.sampler),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 3,
+                    resource: wgpu::BindingResource::TextureView(&chroma_view),
+                },
+            ],
+        });
+        self.frame = Some(Frame {
+            planes: Planes::BiPlanar { luma, chroma },
+            bind_group,
+            width,
+            height,
+            source: FULL_SOURCE,
+            imported,
+            #[cfg(target_os = "linux")]
+            dmabuf: None,
+        });
+    }
+
+    #[cfg(target_os = "macos")]
+    pub(crate) fn upload_surface(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        frame: &super::videotoolbox::Surface,
+    ) -> Result<()> {
+        if crate::media::preferences::decoder_zero_copy()
+            && let Some((luma, chroma)) = frame.textures(device)
+        {
+            self.set_biplanar(device, luma, chroma, true);
+            return Ok(());
+        }
+        let cpu = frame.packed()?;
+        self.upload_biplanar(device, queue, cpu.width, cpu.height, &cpu.data, cpu.format)
+    }
     /// 緊密排列的亮度平面，後接交錯 CbCr。
     pub(crate) fn upload_biplanar(
         &mut self,
@@ -246,40 +306,7 @@ impl VideoLayer {
         if !reuse {
             let luma = plane(device, width, height, y_format);
             let chroma = plane(device, chroma_width, chroma_height, uv_format);
-            let luma_view = luma.create_view(&wgpu::TextureViewDescriptor::default());
-            let chroma_view = chroma.create_view(&wgpu::TextureViewDescriptor::default());
-            let bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
-                label: Some("openuuyc-video-biplanar"),
-                layout: &self.biplanar.layout,
-                entries: &[
-                    wgpu::BindGroupEntry {
-                        binding: 0,
-                        resource: self.uniform.as_entire_binding(),
-                    },
-                    wgpu::BindGroupEntry {
-                        binding: 1,
-                        resource: wgpu::BindingResource::TextureView(&luma_view),
-                    },
-                    wgpu::BindGroupEntry {
-                        binding: 2,
-                        resource: wgpu::BindingResource::Sampler(&self.sampler),
-                    },
-                    wgpu::BindGroupEntry {
-                        binding: 3,
-                        resource: wgpu::BindingResource::TextureView(&chroma_view),
-                    },
-                ],
-            });
-            self.frame = Some(Frame {
-                planes: Planes::BiPlanar { luma, chroma },
-                bind_group,
-                width,
-                height,
-                source: FULL_SOURCE,
-                imported: false,
-                #[cfg(target_os = "linux")]
-                dmabuf: None,
-            });
+            self.set_biplanar(device, luma, chroma, false);
         }
         let Some(Frame {
             planes: Planes::BiPlanar { luma, chroma },

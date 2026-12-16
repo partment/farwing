@@ -189,19 +189,15 @@ impl Session {
         incoming_rtp_tx: Option<&broadcast::Sender<IncomingRtpPacket>>,
         arrival_ordinal: &AtomicU64,
     ) -> Result<()> {
-        let decrypted = if is_rtp {
-            remote_context.decrypt_rtp(buf)?
+        let (decrypted, mut header, destinations) = if is_rtp {
+            // RTP leaves the header in cleartext. Do not dispatch it until authentication succeeds.
+            let header = rtp::header::Header::unmarshal(&mut &buf[..])?;
+            let decrypted = remote_context.decrypt_rtp_with_header(buf, &header)?;
+            (decrypted, Some(header), Vec::new())
         } else {
-            remote_context.decrypt_rtcp(buf)?
-        };
-
-        let mut buf = &decrypted[..];
-        let (ssrcs, header) = if is_rtp {
-            let header = rtp::header::Header::unmarshal(&mut buf)?;
-            (vec![header.ssrc], Some(header))
-        } else {
-            let pkts = rtcp::packet::unmarshal(&mut buf)?;
-            (destination_ssrc(&pkts), None)
+            let decrypted = remote_context.decrypt_rtcp(buf)?;
+            let pkts = rtcp::packet::unmarshal(&mut &decrypted[..])?;
+            (decrypted, None, destination_ssrc(&pkts))
         };
 
         if let Some(sender) = incoming_rtp_tx {
@@ -212,7 +208,8 @@ impl Session {
             });
         }
 
-        for ssrc in ssrcs {
+        let single = header.as_ref().map(|h| h.ssrc);
+        for ssrc in single.into_iter().chain(destinations) {
             let (stream, is_new) =
                 Session::get_or_create_stream(streams_map, close_stream_tx.clone(), is_rtp, ssrc)
                     .await;
@@ -224,7 +221,7 @@ impl Session {
                     ssrc
                 );
                 new_stream_tx
-                    .send((Arc::clone(&stream), header.clone()))
+                    .send((Arc::clone(&stream), header.take()))
                     .await?;
             }
 
@@ -304,6 +301,15 @@ impl Session {
     }
 
     pub async fn write(&self, buf: &Bytes, is_rtp: bool) -> Result<usize> {
+        self.write_packet(buf, is_rtp, None).await
+    }
+
+    async fn write_packet(
+        &self,
+        buf: &Bytes,
+        is_rtp: bool,
+        header: Option<&rtp::header::Header>,
+    ) -> Result<usize> {
         if self.close_session_tx.is_closed() {
             return Err(Error::SessionSrtpAlreadyClosed);
         }
@@ -314,7 +320,9 @@ impl Session {
         let encrypted = {
             let mut local_context = self.local_context.lock().await;
 
-            if is_rtp {
+            if let Some(header) = header {
+                local_context.encrypt_rtp_with_header(buf, header)?
+            } else if is_rtp {
                 local_context.encrypt_rtp(buf)?
             } else {
                 local_context.encrypt_rtcp(buf)?
@@ -326,7 +334,7 @@ impl Session {
 
     pub async fn write_rtp(&self, pkt: &rtp::packet::Packet) -> Result<usize> {
         let raw = pkt.marshal()?;
-        self.write(&raw, true).await
+        self.write_packet(&raw, true, Some(&pkt.header)).await
     }
 
     pub async fn write_rtcp(

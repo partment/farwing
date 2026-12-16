@@ -3231,14 +3231,16 @@ impl Player {
         self.video_size = Some((frame.width, frame.height, frame.rotation));
         #[cfg(target_os = "macos")]
         {
-            self.stream_control_ui.full_chroma = matches!(
-                frame.surface,
-                RenderSurface::CpuRgba8(_)
-                    | RenderSurface::CpuBiPlanar {
-                        format: crate::platform::decoder::CpuFormat::Nv24,
-                        ..
-                    }
-            );
+            self.stream_control_ui.full_chroma = match &frame.surface {
+                RenderSurface::CpuRgba8(_) => true,
+                RenderSurface::VideoToolbox { frame, .. } => {
+                    frame.format == crate::platform::decoder::CpuFormat::Nv24
+                }
+                RenderSurface::CpuBiPlanar { format, .. } => {
+                    *format == crate::platform::decoder::CpuFormat::Nv24
+                }
+                _ => false,
+            };
         }
     }
 
@@ -5316,6 +5318,10 @@ fn upload_player_frame(
             } => {
                 let dmabuf = dmabuf.take().context("零複製影格已經被取走")?;
                 presenter.upload_video_dmabuf(dmabuf, color.transform(8))?;
+            }
+            #[cfg(target_os = "macos")]
+            RenderSurface::VideoToolbox { frame, color } => {
+                presenter.upload_video_surface(frame, color.transform(frame.format.depth()))?;
             }
             RenderSurface::CpuBiPlanar {
                 data,

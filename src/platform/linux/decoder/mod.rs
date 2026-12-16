@@ -1,7 +1,6 @@
-//! Linux video decoding: VA-API in hardware, the Rust H.264/AV1 codecs in
-//! software.
-//! Both paths hand the picture over on the CPU; VA-API surfaces are copied
-//! out rather than shared with the renderer, so there is no zero-copy yet.
+//! Linux and macOS video decoding. Hardware frames can carry a VA-API
+//! dma-buf or a VideoToolbox pixel buffer to the renderer. Software
+//! decoders return packed planes.
 #![cfg(not(windows))]
 use crate::media::VideoCodec;
 use crate::media::decode_api::{DecodeError, DecoderMode, DecoderNotification, VideoDecoderConfig};
@@ -68,6 +67,11 @@ pub struct CpuVideoFrame {
 pub(crate) type GpuDevice = std::convert::Infallible;
 
 pub enum PlatformDecodedFrame {
+    #[cfg(target_os = "macos")]
+    VideoToolbox {
+        pts: i64,
+        frame: hardware::Surface,
+    },
     Cpu(CpuVideoFrame),
     /// 解码 surface 直接导出的 dma-buf：渲染器自己导成纹理，不再经 CPU。
     #[cfg(target_os = "linux")]
@@ -183,6 +187,12 @@ impl VideoDecoder {
         }
         let decoder = match &mut self.backend {
             Backend::Hardware(session) => {
+                #[cfg(target_os = "macos")]
+                self.pending.push_back(PlatformDecodedFrame::VideoToolbox {
+                    pts: token,
+                    frame: session.decode_surface(payload, self.notification.cancellation())?,
+                });
+                #[cfg(target_os = "linux")]
                 match session.decode(payload, self.notification.cancellation())? {
                     hardware::Output::Cpu(frame) => {
                         self.pending
@@ -190,14 +200,10 @@ impl VideoDecoder {
                                 pts: token,
                                 width: frame.width,
                                 height: frame.height,
-                                #[cfg(target_os = "macos")]
-                                format: frame.format,
-                                #[cfg(target_os = "linux")]
                                 format: CpuFormat::Nv12,
                                 data: Bytes::from(frame.data),
                             }));
                     }
-                    #[cfg(target_os = "linux")]
                     hardware::Output::DmaBuf(frame) => {
                         self.pending
                             .push_back(PlatformDecodedFrame::DmaBuf { pts: token, frame });

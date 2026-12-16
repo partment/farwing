@@ -239,6 +239,8 @@ ffmpeg-sys-next = "9.0"
 [target.'cfg(target_os = "macos")'.dependencies]
 egui-wgpu = { version = "0.36.1", default-features = false }
 wgpu = { version = "30.0", default-features = false, features = ["metal", "wgsl"] }
+objc2 = "0.6"
+objc2-metal = { version = "0.3", default-features = false, features = ["MTLTexture"] }
 pollster = "0.4"
 arboard = { version = "3.6.1", default-features = false, features = ["image-data"] }
 libc = "0.2"

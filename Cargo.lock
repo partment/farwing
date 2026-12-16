@@ -3682,6 +3682,8 @@ dependencies = [
  "ksni",
  "libc",
  "libloading",
+ "objc2 0.6.4",
+ "objc2-metal 0.3.2",
  "openuuyc-amf-sys",
  "openuuyc-bootstrap",
  "openuuyc-codec",
@@ -3784,6 +3786,7 @@ dependencies = [
 name = "openuuyc-h264"
 version = "0.1.0"
 dependencies = [
+ "memchr",
  "thiserror 2.0.21",
 ]
 
@@ -6353,6 +6356,7 @@ dependencies = [
  "ctr",
  "hmac",
  "log",
+ "ring",
  "rtcp",
  "rtp",
  "sha1 0.10.7",

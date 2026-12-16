@@ -339,9 +339,10 @@ impl Worker {
                     .collect();
                 let repair:Vec<_>=extensions.iter().filter(|e|matches!(e.uri.as_str(),"urn:ietf:params:rtp-hdrext:sdes:mid"|"http://www.ietf.org/id/draft-holmer-rmcat-transport-wide-cc-extensions-01")).cloned().collect();
                 let mixed = color.len() > 16 || extensions.iter().any(|e| e.id > 14);
-                let header = maximum_header(&headers, track.mid_len(), color.len(), mixed);
-                let base_header = maximum_header(&base, track.mid_len(), color.len(), mixed);
-                let repair_header = maximum_header(&repair, track.mid_len(), color.len(), mixed);
+                let mid_len = track.mid_len();
+                let header = maximum_header(&headers, mid_len, color.len(), mixed);
+                let base_header = maximum_header(&base, mid_len, color.len(), mixed);
+                let repair_header = maximum_header(&repair, mid_len, color.len(), mixed);
                 let mtu = transport.payload_limit(header, repair_header);
                 let payloads = match frame.format.codec {
                     crate::features::host::format::Codec::H264 => payloader
@@ -383,14 +384,8 @@ impl Worker {
                     let mut packet = Packet {
                         header: Header {
                             version: 2,
-                            extension: color.len() > 16 || extensions.iter().any(|e| e.id > 14),
-                            extension_profile: if color.len() > 16
-                                || extensions.iter().any(|e| e.id > 14)
-                            {
-                                0x1000
-                            } else {
-                                0
-                            },
+                            extension: mixed,
+                            extension_profile: if mixed { 0x1000 } else { 0 },
                             sequence_number: sequence.fetch_add(1, Ordering::Relaxed),
                             timestamp: video_timestamp(origin, frame.timestamp_100ns as u64),
                             marker: index + 1 == count,
@@ -456,7 +451,7 @@ impl Worker {
                             }
                         }
                     }
-                    match tokio::select! { _=send_cancel.cancelled()=>break, result=track.write(frame.format, &packet)=>result }
+                    match tokio::select! { _=send_cancel.cancelled()=>break, result=track.write(frame.format, &mut packet)=>result }
                     {
                         Ok(0) => {
                             // Unbound during renegotiation: the encoder has
