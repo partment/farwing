@@ -137,7 +137,7 @@ pub(super) async fn gui_worker_loop(
     let mut allow_load = true;
     let mut device_sync = device_sync::DeviceSync::default();
     let mut presence_online = false;
-    let mut mutation_is_power = false;
+    let mut refresh_on_failure = false;
     let mut login_task: Option<ActiveLogin> = None;
     let mut sms_login_task: Option<ActiveLogin> = None;
     let mut commit_gate = login::LoginCommitGate::default();
@@ -536,7 +536,10 @@ pub(super) async fn gui_worker_loop(
                     } else if let Some(client) = &client {
                         let client = Arc::clone(client);
                         mutation_generation = generation;
-                        mutation_is_power = matches!(&change, DeviceMutation::Power { .. });
+                        refresh_on_failure = matches!(
+                            &change,
+                            DeviceMutation::Power { .. } | DeviceMutation::Disconnect { .. }
+                        );
                         let report = events.clone();
                         mutation_task = Some(tokio::spawn(async move {
                             match change {
@@ -558,6 +561,13 @@ pub(super) async fn gui_worker_loop(
                                         change:
                                             crate::account::device_change::DeviceChange::removed(id),
                                     })
+                                }
+                                DeviceMutation::Disconnect { device } => {
+                                    crate::session::controller::takeover::disconnect(
+                                        &client, &device,
+                                    )
+                                    .await?;
+                                    Ok(MutationOutcome::DisconnectRequested)
                                 }
                                 DeviceMutation::Power { device, action } => {
                                     let receipt = client
@@ -894,8 +904,10 @@ pub(super) async fn gui_worker_loop(
                     .map(|c| c.account_name())
                     .unwrap_or_default();
                 device_sync.change(change.clone(), &events, catalog_generation, &name);
-            } else if result.is_err() && mutation_is_power {
-                // Observe once after an uncertain power result; never replay the command.
+            } else if matches!(result, Ok(MutationOutcome::DisconnectRequested)) {
+                device_sync.refresh(true);
+            } else if result.is_err() && refresh_on_failure {
+                // Observe the status after an uncertain result without replaying the request.
                 device_sync.refresh_status();
             }
             let _ = events.send(GuiEvent::MutationFinished(mutation_generation, result));

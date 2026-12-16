@@ -502,6 +502,9 @@ impl DeviceCenterApp {
                         Ok(MutationOutcome::Changed { message, .. }) => {
                             StatusMessage::success(message)
                         }
+                        Ok(MutationOutcome::DisconnectRequested) => {
+                            StatusMessage::success("已送出中斷連線請求")
+                        }
                         Ok(MutationOutcome::Power(accepted)) => {
                             self.accept_power(*accepted);
                             StatusMessage::info("電源請求已接受，正在觀察裝置狀態")

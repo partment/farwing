@@ -98,7 +98,7 @@ struct Entry {
     own_session: bool,
     connect_issue: Option<String>,
     takeover: bool,
-    has_ports: bool,
+    bound_desktop: bool,
     transfer_issue: Option<&'static str>,
     transferring: bool,
     port_issue: Option<&'static str>,
@@ -110,7 +110,7 @@ struct Entry {
 
 impl Entry {
     fn has_menu(&self) -> bool {
-        self.viewing || self.has_ports || !self.power_items.is_empty()
+        self.viewing || self.bound_desktop || !self.power_items.is_empty()
     }
 }
 
@@ -124,6 +124,7 @@ enum Action {
     Ports,
     Terminal,
     Power(crate::account::power::PowerAction),
+    Disconnect,
 }
 
 impl DeviceCenterApp {
@@ -233,7 +234,7 @@ impl DeviceCenterApp {
                         .catalog
                         .as_ref()
                         .is_some_and(|c| c.groups.current_device_id == id);
-                    let has_ports = self.devices.as_ref().is_some_and(|list| {
+                    let bound_desktop = self.devices.as_ref().is_some_and(|list| {
                         list.my_binded_devices.iter().any(|d| {
                             d.device_id == id
                                 && d.device_id != list.current_device.device_id
@@ -249,13 +250,13 @@ impl DeviceCenterApp {
                     } else {
                         None
                     };
-                    let transferring = has_ports
+                    let transferring = bound_desktop
                         && !controller_id.is_empty()
                         && crate::features::file_transfer::service::is_transferring(
                             controller_id,
                             id,
                         );
-                    let port_service = if has_ports && !controller_id.is_empty() {
+                    let port_service = if bound_desktop && !controller_id.is_empty() {
                         crate::features::port_mapping::service::status(controller_id, id)
                     } else {
                         None
@@ -282,7 +283,7 @@ impl DeviceCenterApp {
                         .as_ref()
                         .is_some_and(|c| c.groups.entries().any(|(_, d)| d.device_id == id));
                     // 完整设备清单尚未返回时仍按远端电脑占位，避免菜单突然增减。
-                    let has_power = (owned || has_ports)
+                    let has_power = (owned || bound_desktop)
                         && !current
                         && id != controller_id
                         && matches!(device.platform, 1 | 4);
@@ -319,7 +320,7 @@ impl DeviceCenterApp {
                         own_session,
                         connect_issue,
                         takeover: self.needs_takeover(device),
-                        has_ports,
+                        bound_desktop,
                         transfer_issue,
                         transferring,
                         port_issue,
@@ -532,14 +533,15 @@ impl DeviceCenterApp {
                         })
                         .inner
                     {
-                        picked = Some((entry.device.device_id.clone(), action));
+                        picked = Some((entry, action));
                     }
                     ui.add_space(6.0);
                 }
                 ui.add_space(12.0);
             }
         });
-        if let Some((id, action)) = picked {
+        if let Some((entry, action)) = picked {
+            let id = entry.device.device_id.clone();
             match action {
                 Action::Details => self.open_details(id),
                 Action::Connect => {
@@ -555,6 +557,14 @@ impl DeviceCenterApp {
                 Action::FuseMount => self.mount_file_transfer_fuse(id),
                 Action::Ports => self.open_port_mapping(id),
                 Action::Terminal => self.launch_remote_terminal(&id, None),
+                Action::Disconnect if entry.own_session => self.stop_device_viewers(&id),
+                Action::Disconnect => {
+                    self.center_ui.edit = Some(DeviceEdit {
+                        device: entry.device.clone(),
+                        alias: String::new(),
+                        action: EditAction::Disconnect,
+                    });
+                }
                 Action::Power(power_action) => {
                     if let Some(device) = self.detail_device(&id).cloned() {
                         self.begin_power(device, power_action);
@@ -774,7 +784,7 @@ fn row(
                     }
                     has_previous = true;
                 }
-                if entry.has_ports {
+                if entry.bound_desktop {
                     if has_previous {
                         ui.separator();
                     }
@@ -813,6 +823,22 @@ fn row(
                         }
                     }
                 }
+                if entry.own_session
+                    || (entry.bound_desktop && entry.takeover && entry.device.is_connected())
+                {
+                    ui.separator();
+                    ui.scope(|ui| {
+                        ui.visuals_mut().override_text_color = Some(RED);
+                        let issue = if entry.own_session {
+                            None
+                        } else {
+                            entry.connect_issue.as_deref()
+                        };
+                        if action_menu_item(ui, "中斷", "", issue) {
+                            action = Some(Action::Disconnect);
+                        }
+                    });
+                }
             });
     }
     // 刚点开或点掉别的弹窗时不把行点击当成进入详情页，避免误触。
@@ -822,6 +848,97 @@ fn row(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn disconnect_is_a_separate_red_action_after_shutdown() {
+        use crate::account::power::PowerAction;
+        use egui::{Event, PointerButton, Pos2, Rect, Shape};
+
+        let ctx = egui::Context::default();
+        configure_visuals(&ctx);
+        crate::ui::fonts::install(&ctx);
+        let device: DeviceInfo = serde_json::from_value(serde_json::json!({
+            "device_id": "testcomputer0001", "status": "CONNECTED", "platform": 1,
+            "controlled_support": true, "controllable": true,
+            "participants_info": [{"device_id": "other"}]
+        }))
+        .unwrap();
+        let entry = Entry {
+            status: crate::application::app::device_status::connection_status(&device, "local"),
+            device,
+            group: 0,
+            current: false,
+            viewing: true,
+            own_session: false,
+            connect_issue: None,
+            takeover: true,
+            bound_desktop: true,
+            transfer_issue: None,
+            transferring: false,
+            port_issue: None,
+            port_running: false,
+            terminal_issue: None,
+            power_items: vec![(PowerAction::Reboot, None), (PowerAction::Shutdown, None)],
+        };
+        let mut wallpapers = Default::default();
+        let mut draw = |events| {
+            let mut picked = None;
+            let mut output = ctx.run_ui(
+                egui::RawInput {
+                    screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(960., 580.))),
+                    events,
+                    ..Default::default()
+                },
+                |ui| {
+                    let open = egui::Popup::is_any_open(ui.ctx());
+                    picked = row(ui, &entry, false, None, &mut wallpapers, open);
+                },
+            );
+            output.textures_delta.clear();
+            (picked, output.shapes)
+        };
+        let click = |pos| {
+            let button = |pressed| Event::PointerButton {
+                pos,
+                button: PointerButton::Primary,
+                pressed,
+                modifiers: Default::default(),
+            };
+            vec![Event::PointerMoved(pos), button(true), button(false)]
+        };
+        let (_, initial) = draw(vec![]);
+        let menu = initial
+            .iter()
+            .find_map(|s| match &s.shape {
+                Shape::Text(t) if t.galley.text() == "操作" => {
+                    Some(t.visual_bounding_rect().center())
+                }
+                _ => None,
+            })
+            .unwrap();
+        draw(click(menu));
+        let (_, shapes) = draw(vec![]);
+        let label = |name| {
+            shapes
+                .iter()
+                .find_map(|s| match &s.shape {
+                    Shape::Text(t) if t.galley.text() == name => Some(t),
+                    _ => None,
+                })
+                .unwrap_or_else(|| panic!("missing {name}"))
+        };
+        let shutdown = label("關機").visual_bounding_rect();
+        let disconnect = label("中斷");
+        let pos = disconnect.visual_bounding_rect().center();
+        assert_eq!(disconnect.galley.job.sections[0].format.color, RED);
+        assert!(shapes.iter().any(|s| match &s.shape {
+            Shape::LineSegment { points, .. } => {
+                points[0].y == points[1].y && points[0].y > shutdown.bottom() && points[0].y < pos.y
+            }
+            _ => false,
+        }));
+        assert!(matches!(draw(click(pos)).0, Some(Action::Disconnect)));
+    }
 
     #[test]
     fn device_search_keeps_the_list_inside_the_page() {

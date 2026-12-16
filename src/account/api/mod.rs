@@ -227,6 +227,14 @@ pub const ROOM_CREATE: Contract = Contract {
     json_content_type: true,
 };
 
+const ROOM_CLEAR_BY_DEVICE: Contract = Contract {
+    retry: RetryPolicy::ConnectOnly,
+    method: Method::Post,
+    path: "/api/v1/room/clear/by_device",
+    json_content_type: true,
+    ..DEVICE_LIST
+};
+
 pub const ROOM_JOIN_BY_DEVICE: Contract = Contract {
     retry: RetryPolicy::Replayable,
     method: Method::Post,
@@ -1049,6 +1057,19 @@ impl NrdApi {
         .await
     }
 
+    pub(crate) async fn clear_room_by_device(&self, id: &str) -> Result<ApiEnvelope<()>> {
+        validate_device_id(id)?;
+        let path = format!("{}/{id}", ROOM_CLEAR_BY_DEVICE.path);
+        let response: ApiEnvelope<serde_json::Value> =
+            self.send(ROOM_CLEAR_BY_DEVICE, &path, Vec::new()).await?;
+        // A successful clear may omit data. Never join the room to disconnect it.
+        Ok(ApiEnvelope {
+            code: response.code,
+            msg: response.msg,
+            data: Some(()),
+        })
+    }
+
     pub async fn join_by_device(
         &self,
         device_id: &str,
@@ -1412,6 +1433,14 @@ fn hex_lower(bytes: &[u8]) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn disconnect_uses_the_account_device_clear_request() {
+        assert_eq!(ROOM_CLEAR_BY_DEVICE.method, Method::Post);
+        assert_eq!(ROOM_CLEAR_BY_DEVICE.path, "/api/v1/room/clear/by_device");
+        assert_eq!(ROOM_CLEAR_BY_DEVICE.identity, IdentityScope::AccountDevice);
+        assert_eq!(ROOM_CLEAR_BY_DEVICE.retry, RetryPolicy::ConnectOnly);
+    }
 
     #[test]
     fn detects_version_too_low_responses() {

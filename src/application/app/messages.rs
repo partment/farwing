@@ -101,6 +101,9 @@ pub(super) enum GuiCommand {
 }
 
 pub(super) enum DeviceMutation {
+    Disconnect {
+        device: DeviceInfo,
+    },
     Rename {
         id: String,
         alias: String,
@@ -115,6 +118,7 @@ pub(super) enum DeviceMutation {
 }
 
 pub(super) enum MutationOutcome {
+    DisconnectRequested,
     Changed {
         message: String,
         change: crate::account::device_change::DeviceChange,

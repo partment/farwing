@@ -110,6 +110,7 @@ struct DeviceEdit {
 enum EditAction {
     Rename,
     Remove,
+    Disconnect,
 }
 
 /// 详情页标签输入框的草稿：一台设备一份，切设备就换掉。
@@ -1707,17 +1708,18 @@ impl DeviceCenterApp {
         let mut commit = false;
         let mut cancel = false;
         let rename = matches!(edit.action, EditAction::Rename);
+        let (title, confirm) = match edit.action {
+            EditAction::Rename => ("重新命名裝置", "儲存名稱"),
+            EditAction::Remove => ("從帳號移除裝置？", "確認移除"),
+            EditAction::Disconnect => ("中斷遠端連線？", "確認中斷"),
+        };
         let response = egui::Modal::new(egui::Id::new("edit-account-device"))
             .frame(dialog_frame())
             .show(ctx, |ui| {
                 ui.set_width(450.0);
                 cancel = crate::ui::controls::dialog_header(
                     ui,
-                    if rename {
-                        "重新命名裝置"
-                    } else {
-                        "從帳號移除裝置？"
-                    },
+                    title,
                     if rename {
                         crate::ui::controls::DialogIcon::Edit
                     } else {
@@ -1756,27 +1758,24 @@ impl DeviceCenterApp {
                     {
                         edit.alias = catalog.suggested_name.clone();
                     }
-                } else {
-                    if self.viewer_for_device(&edit.device.device_id).is_some() {
-                        ui.colored_label(AMBER, "目前觀看將結束。");
-                    }
+                } else if matches!(edit.action, EditAction::Disconnect) {
+                    ui.label("將中斷其他裝置與這台電腦的連線。");
+                } else if self.viewer_for_device(&edit.device.device_id).is_some() {
+                    ui.colored_label(AMBER, "目前觀看將結束。");
                 }
                 let (accept, dismiss) = crate::ui::controls::dialog_actions(
                     ui,
                     Some(
-                        crate::ui::controls::DialogAction::new(if rename {
-                            "儲存名稱"
-                        } else {
-                            "確認移除"
-                        })
-                        .enabled(
-                            !self.mutation_pending
-                                && (!rename
-                                    || (!edit.alias.trim().is_empty()
-                                        && edit.alias != edit.device.alias
-                                        && !edit.alias.chars().any(char::is_control))),
-                        )
-                        .danger(!rename),
+                        crate::ui::controls::DialogAction::new(confirm)
+                            .enabled(
+                                !self.mutation_pending
+                                    && !self.logout_pending
+                                    && (!rename
+                                        || (!edit.alias.trim().is_empty()
+                                            && edit.alias != edit.device.alias
+                                            && !edit.alias.chars().any(char::is_control))),
+                            )
+                            .danger(!rename),
                     ),
                     Some("取消"),
                 );
@@ -1788,6 +1787,9 @@ impl DeviceCenterApp {
                 EditAction::Rename => DeviceMutation::Rename {
                     id: edit.device.device_id,
                     alias: edit.alias.trim().to_owned(),
+                },
+                EditAction::Disconnect => DeviceMutation::Disconnect {
+                    device: edit.device,
                 },
                 EditAction::Remove => DeviceMutation::Remove {
                     id: edit.device.device_id,

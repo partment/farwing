@@ -1198,7 +1198,7 @@ pub fn menu_row(
         );
     }
     let color = if enabled || selected == Some(true) {
-        TEXT
+        ui.visuals().override_text_color.unwrap_or(TEXT)
     } else {
         theme::DISABLED
     };
