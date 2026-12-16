@@ -145,16 +145,14 @@ impl Receiver {
                         recorder.build_feedback_packet()
                     };
 
-                    if pkts.is_empty() {
-                        continue;
-                    }
-
-                    // No receive-side lock/channel is held across a route's
-                    // potentially blocked write. Closing must cancel that write.
-                    tokio::select! {
-                        _ = close_rx.recv() => return Ok(()),
-                        result = rtcp_writer.write(&pkts, &a) => {
-                            if let Err(err) = result { log::warn!("TWCC feedback write failed: {err}"); }
+                    // Each write becomes one encrypted datagram. Combining the
+                    // reports here would undo the recorder's MTU bound.
+                    for packet in &pkts {
+                        tokio::select! {
+                            _ = close_rx.recv() => return Ok(()),
+                            result = rtcp_writer.write(std::slice::from_ref(packet), &a) => {
+                                if let Err(err) = result { log::warn!("TWCC feedback write failed: {err}"); }
+                            }
                         }
                     }
                 }

@@ -36,19 +36,9 @@ async fn test_receiver_interceptor_before_any_packet() -> Result<()> {
         .as_any()
         .downcast_ref::<rtcp::receiver_report::ReceiverReport>()
     {
-        assert_eq!(rr.reports.len(), 1);
-        assert_eq!(
-            rr.reports[0],
-            rtcp::reception_report::ReceptionReport {
-                ssrc: 123456,
-                last_sequence_number: 0,
-                last_sender_report: 0,
-                fraction_lost: 0,
-                total_lost: 0,
-                delay: 0,
-                jitter: 0,
-            }
-        )
+        // The report cycle still fires before RTP starts, but there is no
+        // highest received sequence number to report for this SSRC yet.
+        assert!(rr.reports.is_empty());
     } else {
         panic!();
     }
@@ -730,6 +720,9 @@ async fn test_receiver_interceptor_delay() -> Result<()> {
     .await;
 
     mt.set_now(Utc.with_ymd_and_hms(2009, 11, 10, 23, 0, 0).unwrap().into());
+    // Reception statistics become active on the first RTP packet.
+    stream.receive_rtp(rtp::packet::Packet::default()).await;
+    stream.read_rtp().await.unwrap()?;
     stream
         .receive_rtcp(vec![Box::new(rtcp::sender_report::SenderReport {
             ssrc: 123456,

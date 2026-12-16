@@ -279,6 +279,60 @@ async fn test_twcc_receiver_interceptor_packet_loss() -> Result<()> {
     Ok(())
 }
 
+#[tokio::test(start_paused = true)]
+async fn high_rate_feedback_is_written_as_separate_datagrams() -> Result<()> {
+    let stream = MockStream::new(
+        &StreamInfo {
+            ssrc: 1,
+            rtp_header_extensions: vec![RTPHeaderExtension {
+                uri: TRANSPORT_CC_URI.to_owned(),
+                id: 1,
+                ..Default::default()
+            }],
+            ..Default::default()
+        },
+        Receiver::builder()
+            .with_interval(Duration::from_secs(1))
+            .build("")?,
+    )
+    .await;
+    for seq in 0..3000 {
+        let mut header = rtp::header::Header::default();
+        header.set_extension(
+            1,
+            TransportCcExtension {
+                transport_sequence: seq,
+            }
+            .marshal()?,
+        )?;
+        stream
+            .receive_rtp(rtp::packet::Packet {
+                header,
+                ..Default::default()
+            })
+            .await;
+        stream.read_rtp().await.expect("missing RTP")?;
+    }
+    tokio::time::advance(Duration::from_secs(2)).await;
+    let mut received = 0;
+    while received < 3000 {
+        let batch = tokio::time::timeout(Duration::from_secs(2), stream.written_rtcp())
+            .await
+            .expect("missing feedback")
+            .unwrap();
+        assert_eq!(batch.len(), 1);
+        assert!(rtcp::packet::marshal(&batch)?.len() <= 1200);
+        let report = batch[0]
+            .as_any()
+            .downcast_ref::<TransportLayerCc>()
+            .unwrap();
+        assert_eq!(report.base_sequence_number, received);
+        received += report.packet_status_count;
+    }
+    assert_eq!(received, 3000);
+    stream.close().await?;
+    Ok(())
+}
 #[tokio::test]
 async fn test_twcc_receiver_interceptor_overflow() -> Result<()> {
     let builder = Receiver::builder();

@@ -498,7 +498,18 @@ fn test_build_feedback_packet_rolling() -> Result<()> {
     add_run(&mut r, &[3], &[arrival_time]);
 
     let rtcp_packets = r.build_feedback_packet();
-    assert_eq!(0, rtcp_packets.len());
+    // A timer tick reports even a single arrival. The next report must
+    // begin after it without reusing the first feedback sequence number.
+    assert_eq!(rtcp_packets.len(), 1);
+    let first = rtcp_packets[0]
+        .as_any()
+        .downcast_ref::<TransportLayerCc>()
+        .unwrap();
+    assert_eq!(first.base_sequence_number, 3);
+    assert_eq!(first.packet_status_count, 1);
+    assert_eq!(first.fb_pkt_count, 0);
+    marshal_all(&rtcp_packets)?;
+    assert!(r.build_feedback_packet().is_empty());
 
     add_run(
         &mut r,
@@ -516,15 +527,14 @@ fn test_build_feedback_packet_rolling() -> Result<()> {
     let expected = TransportLayerCc {
         sender_ssrc: 5000,
         media_ssrc: 5000,
-        base_sequence_number: 3,
+        base_sequence_number: 4,
         reference_time: 1,
-        fb_pkt_count: 0,
-        packet_status_count: 7,
+        fb_pkt_count: 1,
+        packet_status_count: 6,
         packet_chunks: vec![PacketStatusChunk::StatusVectorChunk(StatusVectorChunk {
             type_tcc: StatusChunkTypeTcc::StatusVectorChunk,
             symbol_size: SymbolSizeTypeTcc::TwoBit,
             symbol_list: vec![
-                SymbolTypeTcc::PacketReceivedSmallDelta,
                 SymbolTypeTcc::PacketReceivedSmallDelta,
                 SymbolTypeTcc::PacketNotReceived,
                 SymbolTypeTcc::PacketNotReceived,
@@ -534,10 +544,6 @@ fn test_build_feedback_packet_rolling() -> Result<()> {
             ],
         })],
         recv_deltas: vec![
-            RecvDelta {
-                type_tcc_packet: SymbolTypeTcc::PacketReceivedSmallDelta,
-                delta: 0,
-            },
             RecvDelta {
                 type_tcc_packet: SymbolTypeTcc::PacketReceivedSmallDelta,
                 delta: TYPE_TCC_DELTA_SCALE_FACTOR,

@@ -166,6 +166,7 @@ struct Feedback {
     last_chunk: Chunk,
     chunks: Vec<PacketStatusChunk>,
     deltas: Vec<RecvDelta>,
+    delta_bytes: usize,
 }
 
 impl Feedback {
@@ -236,6 +237,15 @@ impl Feedback {
         if i16::try_from(ticks).is_err() {
             return false;
         }
+        // Bound each TWCC report independently of the timer or media rate.
+        // Allow for the partial chunk, leading/trailing vectors around a gap
+        // and run-length chunks. The 1200-byte budget leaves room for SRTCP.
+        let extra = if (0..=255).contains(&ticks) { 1 } else { 2 };
+        let chunks = self.chunks.len() + 4 + usize::from(missing) / MAX_RUN_LENGTH_CAP;
+        if 20 + 2 * chunks + self.delta_bytes + extra > 1200 {
+            return false;
+        }
+        self.delta_bytes += extra;
         for _ in 0..missing {
             self.add_status(SymbolTypeTcc::PacketNotReceived);
         }
@@ -250,8 +260,6 @@ impl Feedback {
             delta: ticks * 250,
         });
         self.last_timestamp_us += ticks * 250;
-        // <=65535 statuses, <=2 bytes/delta and at least seven symbols per
-        // full chunk stay below the native 0x40000-byte builder bound.
         true
     }
 }
