@@ -6,7 +6,7 @@ use std::mem::size_of;
 use windows::{
     Win32::{
         Devices::Display::*,
-        Foundation::{ERROR_INSUFFICIENT_BUFFER, ERROR_SUCCESS, LUID},
+        Foundation::{ERROR_ACCESS_DENIED, ERROR_INSUFFICIENT_BUFFER, ERROR_SUCCESS, LUID},
         Graphics::Gdi::*,
     },
     core::PCWSTR,
@@ -128,6 +128,13 @@ fn virtual_sources() -> Vec<(String, VirtualProvider)> {
     sources
 }
 
+// Winlogon 切換桌面時，連列舉路徑都可能失敗。此處只查 Windows 是否
+// 拒絕存取，實際要用的配置仍由 SavedTopology 在套用前另行驗證。
+pub(super) fn access_denied() -> bool {
+    let status = unsafe { SetDisplayConfig(None, None, SDC_VALIDATE | SDC_USE_DATABASE_CURRENT) };
+    status == ERROR_ACCESS_DENIED.0 as i32
+}
+
 impl Topology {
     pub(crate) fn snapshot(&self) -> Result<SavedTopology> {
         let mut result = SavedTopology::default();
@@ -178,6 +185,7 @@ impl Topology {
         }
         Ok(result)
     }
+
     pub(crate) fn query(active_only: bool) -> Result<Self> {
         let flags = if active_only {
             QDC_ONLY_ACTIVE_PATHS
@@ -500,6 +508,10 @@ impl SavedTopology {
         ensure!(!paths.is_empty(), "原顯示目標均不可用，保留目前設定");
         let flags = SDC_USE_SUPPLIED_DISPLAY_CONFIG | SDC_ALLOW_CHANGES;
         let status = unsafe { SetDisplayConfig(Some(&paths), Some(&modes), flags | SDC_VALIDATE) };
+        ensure!(
+            status != ERROR_ACCESS_DENIED.0 as i32,
+            "Windows 拒絕存取目前的顯示桌面，無法驗證顯示配置（錯誤碼 5）"
+        );
         ensure!(status == 0, "顯示驅動程式拒絕目標設定：{}", status);
         let mut flags = flags | SDC_APPLY;
         if persist {

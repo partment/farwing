@@ -1627,6 +1627,11 @@ impl State {
             }
             return self.create_compositor(spec, lease);
         }
+        #[cfg(windows)]
+        if lease.display_expansion_allowed() {
+            let lease = lease.clone();
+            display::screensaver::prepare(move || lease.display_expansion_allowed())?;
+        }
         let before = Topology::query(true)?.snapshot()?;
         let dpi = current_dpi()?;
         let preferences = self.preferences.clone();
@@ -1635,7 +1640,13 @@ impl State {
         if result.is_err() && self.journal.owned.iter().any(|o| o.guid == guid) {
             let recovery = (|| -> Result<()> {
                 if !before.targets.is_empty() {
-                    self.apply_virtual_layout(&before, super_screen)?;
+                    // 驗證失敗時桌面可能完全沒變，避免再次送出同樣被拒絕的設定。
+                    if !Topology::query(true)
+                        .and_then(|topology| topology.snapshot())
+                        .is_ok_and(|current| current == before)
+                    {
+                        self.apply_virtual_layout(&before, super_screen)?;
+                    }
                     restore_dpi(&dpi)?;
                 }
                 let driver = self.driver()?.driver.clone();

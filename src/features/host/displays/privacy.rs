@@ -86,7 +86,7 @@ impl State {
                     false,
                     lease,
                 )
-                .context("無法切換到隱私顯示器，請檢查 OpenUUYC 虛擬顯示驅動程式")?
+                .context("無法切換到隱私顯示器")?
             } else {
                 screen
             };
