@@ -281,7 +281,7 @@ pub(crate) struct Screens {
     /// 启停请求，替它们预铺只是白占编码线程。
     prefill_tracks: bool,
     /// 主控开启的黑屏防护，随这次连接一起结束。
-    #[cfg(any(windows, target_os = "macos"))]
+    #[cfg(target_os = "macos")]
     privacy: Option<crate::platform::privacy::Blackout>,
     /// 这条连接对被控端静音的持有。
     mute: Option<privacy::Hold>,
@@ -416,6 +416,9 @@ impl Screens {
         if enable {
             ensure!(kind == 2, "被控端只支援螢幕隱私保護");
         }
+        #[cfg(windows)]
+        self.switch_privacy(enable).await?;
+        #[cfg(not(windows))]
         self.blackout(enable)?;
         let saved =
             tokio::task::spawn_blocking(move || privacy::remember_private_screen(enable)).await?;
@@ -426,8 +429,9 @@ impl Screens {
         }
         saved
     }
+    #[cfg(not(windows))]
     fn blackout(&mut self, enable: bool) -> Result<()> {
-        #[cfg(any(windows, target_os = "macos"))]
+        #[cfg(target_os = "macos")]
         if !enable {
             self.privacy = None;
         } else if self.privacy.is_none() {
@@ -438,7 +442,9 @@ impl Screens {
         Ok(())
     }
     pub(crate) fn privacy_enabled(&self) -> bool {
-        #[cfg(any(windows, target_os = "macos"))]
+        #[cfg(windows)]
+        return self.displays.privacy_enabled();
+        #[cfg(target_os = "macos")]
         return self.privacy.is_some();
         #[cfg(target_os = "linux")]
         false
@@ -478,6 +484,8 @@ impl Screens {
         self.controlled = Some(Arc::new(Mutex::new(None)));
         let controller = self.lease.controller_id();
         let settings = tokio::task::spawn_blocking(move || privacy::settings(&controller)).await?;
+        // Windows 在準備視訊來源時先隔離輸出，避免送出未受保護的第一幀。
+        #[cfg(not(windows))]
         let blackout = if settings.private_screen {
             self.blackout(true)
         } else {
@@ -486,7 +494,9 @@ impl Screens {
         if settings.keep_mute {
             self.mute = Some(tokio::task::spawn_blocking(privacy::Hold::new).await??);
         }
-        blackout
+        #[cfg(not(windows))]
+        blackout?;
+        Ok(())
     }
     pub(super) fn controlled_session(&self) -> Option<std::sync::Weak<Mutex<Option<privacy::Controlled>>>> {
         self.controlled.as_ref().map(Arc::downgrade)
@@ -593,7 +603,7 @@ impl Screens {
             headless: Default::default(),
             terminal: crate::features::host::terminal::shared(),
             prefill_tracks,
-            #[cfg(any(windows, target_os = "macos"))]
+            #[cfg(target_os = "macos")]
             privacy: None,
             mute: None,
             controlled: None,
@@ -1119,7 +1129,7 @@ impl Screens {
         Ok(())
     }
     pub(super) async fn close(&mut self) {
-        #[cfg(any(windows, target_os = "macos"))]
+        #[cfg(target_os = "macos")]
         {
             self.privacy = None;
         }

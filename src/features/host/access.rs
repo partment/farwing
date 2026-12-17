@@ -1297,6 +1297,10 @@ impl Lease {
         lease.stop = Some(stop);
         lease
     }
+    #[cfg(windows)]
+    pub(crate) fn display_cancellation(&self) -> Option<tokio_util::sync::CancellationToken> {
+        self.stop.clone()
+    }
     pub(crate) fn display_scope(&self) -> &str {
         &self.handle.scope
     }

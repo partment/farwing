@@ -22,6 +22,9 @@ pub struct PrivacySnapshot {
 }
 
 impl PrivacyScreen {
+    pub(super) fn changing_or_enabled(&self) -> bool {
+        self.enabled || self.pending.is_some()
+    }
     pub(super) fn snapshot(&self, supported: bool) -> PrivacySnapshot {
         PrivacySnapshot {
             supported,
@@ -36,7 +39,11 @@ impl PrivacyScreen {
     }
 
     pub(super) fn expire(&mut self) {
-        if self.pending.is_some_and(|(_, _, sent)| sent.elapsed() >= std::time::Duration::from_secs(8)) {
+        // Windows 可能需要等待虛擬顯示器上線、切換配置，再重新啟動擷取。
+        if self
+            .pending
+            .is_some_and(|(_, _, sent)| sent.elapsed() >= std::time::Duration::from_secs(20))
+        {
             self.pending = None;
             self.error = Some("未收到螢幕隱私保護確認，請檢查被控端後再試一次".into());
         }
@@ -69,7 +76,14 @@ impl PrivacyScreen {
         } else if reply.error_code == 0 {
             self.enabled = requested;
         }
+
         self.error = (reply.error_code != 0).then(|| {
+            if requested && !self.enabled {
+                return format!(
+                    "未能隱藏遠端螢幕（錯誤碼 {}）。若被控端使用 Windows，請確認已安裝 OpenUUYC 虛擬顯示驅動程式。",
+                    reply.error_code
+                );
+            }
             format!(
                 "遠端螢幕隱私設定失敗（錯誤碼 {}），原因見被控端記錄",
                 reply.error_code
@@ -91,6 +105,10 @@ impl StreamControlHandle {
         ensure_business_ready(&state)?;
         anyhow::ensure!(!state.assistance, "遠端協助不開放螢幕隱私保護");
         anyhow::ensure!(state.peer_private_screen >= 1, "遠端不支援螢幕隱私保護");
+        anyhow::ensure!(
+            !state.topology.status.pending || state.topology.status.dismissed,
+            "正在切換顯示器，請稍後再試"
+        );
         anyhow::ensure!(
             state.privacy.pending.is_none(),
             "正在等待被控端確認螢幕隱私保護"
@@ -164,6 +182,19 @@ mod tests {
         assert!(!handle.snapshot().privacy.supported);
         lock(&handle.shared).peer_private_screen = 1;
         assert!(handle.snapshot().privacy.supported);
+        lock(&handle.shared).topology.status.pending = true;
+        assert!(handle.set_privacy_screen(true).is_err());
+        lock(&handle.shared).topology.status.pending = false;
+
+        handle.set_privacy_screen(true)?;
+        let failed = outgoing.try_recv()?;
+        handle.handle_protocol_message(
+            &reply(failed.sequence, -1, super::super::wire::PRIVACY_OFF),
+            PbMessageSource::Text,
+        )?;
+        let rejected = handle.snapshot().privacy;
+        assert!(!rejected.enabled && !rejected.pending);
+        assert!(rejected.error.unwrap().contains("未能隱藏"));
 
         handle.set_privacy_screen(true)?;
         let sent = outgoing.try_recv()?;
@@ -213,7 +244,8 @@ mod tests {
         let privacy = handle.snapshot().privacy;
         assert!(privacy.enabled && !privacy.pending && privacy.error.is_some());
         handle.set_privacy_screen(false)?;
-        lock(&handle.shared).privacy.pending.as_mut().unwrap().2 -= std::time::Duration::from_secs(9);
+        lock(&handle.shared).privacy.pending.as_mut().unwrap().2 -=
+            std::time::Duration::from_secs(21);
         handle.poll_timeouts();
         assert!(!handle.snapshot().privacy.pending);
         assert!(handle.snapshot().privacy.error.unwrap().contains("未收到"));

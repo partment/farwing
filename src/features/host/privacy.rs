@@ -208,6 +208,10 @@ pub(crate) fn remember_mute(controller: &str, enable: bool) -> Result<()> {
     })
 }
 
+#[cfg(windows)]
+pub(super) fn private_screen_requested() -> Result<bool> {
+    Ok(load()?.private_screen)
+}
 pub(crate) fn remember_private_screen(enable: bool) -> Result<()> {
     let _state = lock(&STATE);
     update(|record| record.private_screen = enable)

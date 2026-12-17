@@ -1,6 +1,7 @@
 //! Screen mutations keep media owners separate from the native topology owner.
 use super::*;
 
+#[derive(Clone)]
 pub(super) struct Running {
     streams: Vec<(usize, i32, VideoConfig)>,
     selected: i32,
@@ -67,7 +68,84 @@ impl Screens {
         let id = self.prepare_video().await?.unwrap_or(id);
         self.start_from_catalog(id).await
     }
+
+    fn check_topology_change(&self) -> Result<()> {
+        #[cfg(windows)]
+        ensure!(
+            !self.privacy_enabled(),
+            "請先關閉螢幕隱私保護再變更顯示器配置"
+        );
+        Ok(())
+    }
+
+    #[cfg(windows)]
+    pub(super) async fn switch_privacy(&mut self, enable: bool) -> Result<()> {
+        if self.privacy_enabled() == enable {
+            return Ok(());
+        }
+        ensure!(self.deferred.is_none(), "請先開始觀看螢幕");
+        let before = self.running();
+        if !enable {
+            // 已在使用超級螢幕或無螢幕備援時，只解除保護，保留原本的顯示模式。
+            if !self.displays.temporary_privacy() {
+                self.displays.disable_privacy().await?;
+                return Ok(());
+            }
+            self.stop(-1).await?;
+            let previous = self.displays.disable_privacy().await?;
+            self.refresh()?;
+            for slot in &mut self.slots {
+                slot.suspended = None;
+            }
+            let original = self.before_super.take();
+            if before.streams.is_empty() {
+                // 主控可能已切到純音訊。只還原下次要看的來源，等主控要求才啟動擷取。
+                if let Some(original) = original {
+                    for (index, id, config) in original.streams {
+                        if let Ok(info) = self.info(id) {
+                            self.slots[index].suspended = Some(info.screen);
+                            *lock(&self.slots[index].config) = config;
+                        }
+                    }
+                }
+                return Ok(());
+            }
+            if let Some(original) = original {
+                self.resume(original).await?;
+            } else if let Some(id) = previous
+                && self.info(id).is_ok()
+            {
+                self.start_from_catalog(id).await?;
+            }
+            return self.fallback().await;
+        }
+        let selected = self.info(before.selected)?.screen;
+        ensure!(self.active_slot(selected.id).is_some(), "請先開始觀看螢幕");
+        self.stop(-1).await?;
+        let result = async {
+            let screen = self.displays.enable_privacy(selected).await?;
+            self.refresh()?;
+            if self.displays.temporary_privacy() {
+                self.start_from_catalog(screen.id).await?;
+                self.before_super = Some(before.clone());
+            } else {
+                self.resume(before.clone()).await?;
+            }
+            Ok(())
+        }
+        .await;
+        if result.is_err() {
+            if self.privacy_enabled() {
+                self.displays.disable_privacy().await?;
+            }
+            self.refresh()?;
+            self.resume(before).await?;
+        }
+        result
+    }
+
     pub(crate) async fn create_virtual(&mut self, resolutions: Vec<(u32, u32)>) -> Result<()> {
+        self.check_topology_change()?;
         ensure!(
             self.available_slot().is_some() || self.registered.len() == 1,
             "沒有閒置的已登記視訊軌道"
@@ -87,6 +165,7 @@ impl Screens {
         Ok(())
     }
     pub(crate) async fn remove_virtual(&mut self, id: i32) -> Result<()> {
+        self.check_topology_change()?;
         let info = self.info(id)?;
         ensure!(info.kind == 1, "目標不是擴展虛擬螢幕");
         let identity = info.screen.identity.context("缺少顯示目標身分")?;
@@ -118,6 +197,7 @@ impl Screens {
         dpi: u32,
         saved: bool,
     ) -> Result<i32> {
+        self.check_topology_change()?;
         ensure!(!self.registered.is_empty(), "沒有已登記視訊軌道");
         let before = self.running();
         self.stop(-1).await?;
@@ -138,6 +218,7 @@ impl Screens {
         Ok(screen.id)
     }
     pub(crate) async fn quit_super(&mut self) -> Result<()> {
+        self.check_topology_change()?;
         let before = self.running();
         let started = std::time::Instant::now();
         self.stop(-1).await?;

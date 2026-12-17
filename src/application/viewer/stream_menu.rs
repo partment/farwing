@@ -1147,7 +1147,7 @@ crate::ui::controls::observe_notice(ui.ctx(), "audio-output-disconnected", "音�
                                 } else if privacy.pending {
                                     "等待被控端確認"
                                 } else {
-                                    "隱藏遠端電腦的螢幕內容，只有你能在此查看。之後連線時會自動套用，連線結束後恢復顯示。"
+                                    "之後連線時自動隱藏遠端桌面。Windows 被控端需要 OpenUUYC 虛擬顯示驅動程式。切換時只保留一個虛擬螢幕，畫面可能短暫中斷，視窗可能移位。關閉或斷線後會還原顯示配置。"
                                 });
                                 if snapshot.host_setting_pending || privacy.pending {
                                     ui.label(RichText::new("正在等待被控端確認隱私權設定").color(MUTED));

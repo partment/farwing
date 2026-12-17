@@ -2,6 +2,8 @@
 //! recovery intent alive even if the awaiting RPC or connection is cancelled.
 pub(crate) mod fallback;
 mod initial;
+#[cfg(windows)]
+mod privacy;
 pub(crate) mod recovery;
 mod store;
 pub(crate) fn transfer_preferences(to_service: bool) -> anyhow::Result<()> {
@@ -95,6 +97,8 @@ struct State {
     render_adapter: Option<u64>,
     dirty: bool,
     restoring: bool,
+    #[cfg(windows)]
+    privacy: Option<privacy::PrivateScreen>,
     /// Linux 上的虚拟屏：一条到 root 辅助程序的连接，连接在，租约就在。
     #[cfg(not(windows))]
     virtual_display: Option<crate::platform::virtual_display::Session>,
@@ -191,6 +195,8 @@ impl Session {
                 render_adapter: None,
                 dirty: false,
                 restoring: false,
+                #[cfg(windows)]
+                privacy: None,
                 #[cfg(not(windows))]
                 virtual_display: None,
             })),
@@ -535,7 +541,8 @@ impl Session {
     #[cfg(windows)]
     pub(crate) fn allows_fallback_retirement(&self) -> bool {
         let state = lock(&self.state);
-        state.journal.owned.is_empty()
+        state.privacy.is_none()
+            && state.journal.owned.is_empty()
             && state.journal.super_baseline.is_none()
             && state.fallback_pin.as_ref().is_some_and(|driver| {
                 driver
@@ -943,6 +950,100 @@ fn restore_dpi(values: &[(String, u32)]) -> Result<()> {
     Ok(())
 }
 
+// 驅動程式會用 GUID 產生螢幕容器識別碼和 EDID 序號。重連時沿用同一個
+// 身分，還原記錄和驅動程式控制代碼仍由每次連線各自持有。
+fn super_guid(scope: &str, controller: &str, assistance: bool) -> String {
+    if assistance || controller.is_empty() || scope.is_empty() {
+        return uuid::Uuid::new_v4().to_string();
+    }
+    let name = format!("openuuyc:super-screen:{scope}:{controller}");
+    uuid::Uuid::new_v5(&uuid::Uuid::NAMESPACE_URL, name.as_bytes()).to_string()
+}
+
+fn sole_output(layout: &SavedTopology, identity: &str) -> bool {
+    matches!(layout.targets.as_slice(), [only] if only.identity == identity)
+}
+
+fn same_output_mode(current: &SavedTarget, desired: &SavedTarget) -> bool {
+    current.identity == desired.identity
+        && current.left == desired.left
+        && current.top == desired.top
+        && current.width == desired.width
+        && current.height == desired.height
+        && current.rotation == desired.rotation
+        && current.scan_line_ordering == desired.scan_line_ordering
+        && current.refresh_denominator != 0
+        && u64::from(current.refresh_numerator) * u64::from(desired.refresh_denominator)
+            == u64::from(desired.refresh_numerator) * u64::from(current.refresh_denominator)
+}
+
+fn virtual_layout(
+    active: &SavedTopology,
+    identity: &str,
+    spec: &Virtual,
+    exclusive: bool,
+) -> Result<SavedTopology> {
+    // 超級螢幕和隱私保護直接切到最終配置，省去一次延伸桌面和主螢幕變更。
+    let mut before = if exclusive {
+        SavedTopology::default()
+    } else {
+        active.clone()
+    };
+    before.targets.retain(|t| t.identity != identity);
+    let default_left = before
+        .targets
+        .iter()
+        .map(|t| i64::from(t.left) + i64::from(t.width))
+        .max()
+        .unwrap_or(0);
+    let (left, top) = spec
+        .layout
+        .as_ref()
+        .filter(|_| !exclusive)
+        .filter(|layout| {
+            !before.targets.iter().any(|old| {
+                i64::from(layout.left) < i64::from(old.left) + i64::from(old.width)
+                    && i64::from(old.left) < i64::from(layout.left) + i64::from(spec.width)
+                    && i64::from(layout.top) < i64::from(old.top) + i64::from(old.height)
+                    && i64::from(old.top) < i64::from(layout.top) + i64::from(spec.height)
+            })
+        })
+        .map_or((default_left, 0), |layout| {
+            (i64::from(layout.left), layout.top)
+        });
+    let mut desired = before;
+    desired.targets.push(SavedTarget {
+        #[cfg(target_os = "macos")]
+        native_mode: None,
+        identity: identity.to_owned(),
+        source_group: format!("virtual/{}", spec.guid),
+        left: i32::try_from(left)?,
+        top,
+        width: spec.width,
+        height: spec.height,
+        rotation: 1,
+        refresh_numerator: spec.hz,
+        refresh_denominator: 1,
+        scan_line_ordering: 1,
+    });
+    Ok(desired)
+}
+
+// 已由唯一的硬體 GPU 驅動整個桌面時，讓 Windows 沿用預設繪圖介面卡。
+// 多 GPU 和無螢幕環境仍要明確指定。已有虛擬輸出時沿用它的設定。
+fn select_render_adapter(
+    candidate: u64,
+    gpu_count: usize,
+    active: impl Iterator<Item = u64>,
+    has_virtual: bool,
+) -> bool {
+    if has_virtual {
+        return false;
+    }
+    let mut active = active.peekable();
+    gpu_count != 1 || active.peek().is_none() || active.any(|luid| luid != candidate)
+}
+
 impl State {
     #[cfg(windows)]
     fn fallback_driver(&mut self) -> Result<&Driver> {
@@ -988,12 +1089,31 @@ impl State {
                 lease,
             );
         }
+        let screen = self.create_super(size, dpi, use_saved, lease)?;
+        self.preferences.super_enabled = true;
+        self.preferences.super_size = Some(size);
+        self.preferences.super_dpi = screen.dpi_scale.unwrap_or(dpi);
+        self.save_preferences()?;
+        Ok(screen)
+    }
+
+    fn create_super(
+        &mut self,
+        size: (u32, u32),
+        dpi: u32,
+        use_saved: bool,
+        lease: &Lease,
+    ) -> Result<capture::Screen> {
         self.begin()?;
         self.journal.super_baseline = Some(Topology::query(true)?.snapshot()?);
         self.journal.super_dpi = current_dpi()?;
         self.save()?;
         let spec = Virtual {
-            guid: uuid::Uuid::new_v4().to_string(),
+            guid: super_guid(
+                lease.display_scope(),
+                &lease.controller_id(),
+                lease.is_assistance(),
+            ),
             identity: None,
             width: size.0,
             height: size.1,
@@ -1023,10 +1143,6 @@ impl State {
                 return Err(error);
             }
         };
-        self.preferences.super_enabled = true;
-        self.preferences.super_size = Some(size);
-        self.preferences.super_dpi = screen.dpi_scale.unwrap_or(dpi);
-        self.save_preferences()?;
         Ok(screen)
     }
     fn begin(&mut self) -> Result<()> {
@@ -1062,6 +1178,10 @@ impl State {
         Ok(())
     }
     fn update_preferences(&mut self) -> Result<()> {
+        #[cfg(windows)]
+        if self.privacy.as_ref().is_some_and(|p| p.previous.is_some()) {
+            return Ok(());
+        }
         if self.restoring {
             return Ok(());
         }
@@ -1221,18 +1341,23 @@ impl State {
                     "虛擬顯示驅動程式已有其他程式建立的顯示器"
                 );
             }
-            self.driver = Some(Heartbeat::open()?);
-            if let Some(adapter) = capture::encoding_adapters()?.first() {
-                // Reasserting the render adapter can disturb a live fallback.
-                // All displays on our adapter already share its selected GPU.
-                if !targets.iter().any(|t| {
+            let driver = Heartbeat::open()?;
+            let adapters = capture::encoding_adapters()?;
+            if let Some(adapter) = adapters.first() {
+                let has_virtual = targets.iter().any(|t| {
                     t.available
                         && t.virtual_provider == Some(display::topology::VirtualProvider::OpenUuyc)
-                }) {
-                    lock(&self.driver.as_ref().unwrap().driver).render_adapter(adapter.luid)?;
+                });
+                let active = targets
+                    .iter()
+                    .filter(|t| t.active)
+                    .map(|t| t.source_adapter);
+                if select_render_adapter(adapter.luid, adapters.len(), active, has_virtual) {
+                    lock(&driver.driver).render_adapter(adapter.luid)?;
                 }
                 self.render_adapter = Some(adapter.luid);
             }
+            self.driver = Some(driver);
         }
         Ok(self.driver.as_ref().unwrap())
     }
@@ -1506,11 +1631,11 @@ impl State {
         let dpi = current_dpi()?;
         let preferences = self.preferences.clone();
         let guid = spec.guid.clone();
-        let result = self.create_inner(spec, lease, super_screen);
+        let result = self.create_inner(spec, lease, super_screen, &before);
         if result.is_err() && self.journal.owned.iter().any(|o| o.guid == guid) {
             let recovery = (|| -> Result<()> {
                 if !before.targets.is_empty() {
-                    before.apply()?;
+                    self.apply_virtual_layout(&before, super_screen)?;
                     restore_dpi(&dpi)?;
                 }
                 let driver = self.driver()?.driver.clone();
@@ -1526,24 +1651,44 @@ impl State {
         }
         result
     }
+    fn apply_virtual_layout(&self, layout: &SavedTopology, exclusive: bool) -> Result<()> {
+        #[cfg(not(windows))]
+        let _ = exclusive;
+        #[cfg(windows)]
+        if exclusive {
+            ensure!(layout.apply_temporary()?.is_empty(), "虛擬顯示器已中斷連線");
+            return Ok(());
+        }
+        layout.apply()?;
+        Ok(())
+    }
     fn create_inner(
         &mut self,
         spec: Virtual,
         lease: &Lease,
         super_screen: bool,
+        before_arrival: &SavedTopology,
     ) -> Result<capture::Screen> {
         let driver = self.driver()?.driver.clone();
         self.begin()?;
+        let id = uuid::Uuid::parse_str(&spec.guid)?;
         let index = self.journal.owned.len();
         self.journal.owned.push(spec.clone());
-        self.save()?;
-        ensure!(lease.requested(), "顯示操作已取消");
-        let output = lock(&driver).add(
-            uuid::Uuid::parse_str(&spec.guid)?,
-            spec.width,
-            spec.height,
-            spec.hz,
-        )?;
+        let added = (|| {
+            self.save()?;
+            ensure!(lease.requested(), "顯示操作已取消");
+            lock(&driver).add(id, spec.width, spec.height, spec.hz)
+        })();
+        let output = match added {
+            Ok(output) => output,
+            Err(error) => {
+                // 同一個 GUID 可能仍由上一個控制代碼持有。新增失敗時不能用
+                // 這個 GUID 執行移除，否則會拔掉其他連線的螢幕。
+                self.journal.owned.pop();
+                self.save()?;
+                return Err(error);
+            }
+        };
         // Monitor arrival and activation are separate from the IOCTL result.
         let deadline = std::time::Instant::now() + Duration::from_secs(5);
         let target = loop {
@@ -1563,48 +1708,25 @@ impl State {
         };
         self.journal.owned[index].identity = Some(target.identity.clone());
         self.save()?;
-        // A physical monitor may return while the IDD monitor is arriving.
-        // Preserve its current layout instead of applying the earlier empty one.
-        let mut before = Topology::query(true)?.snapshot()?;
-        before.targets.retain(|t| t.identity != target.identity);
-        let default_left = before
-            .targets
-            .iter()
-            .map(|t| i64::from(t.left) + i64::from(t.width))
-            .max()
-            .unwrap_or(0);
-        let (left, top) = spec
-            .layout
-            .as_ref()
-            .filter(|layout| {
-                !before.targets.iter().any(|old| {
-                    i64::from(layout.left) < i64::from(old.left) + i64::from(old.width)
-                        && i64::from(old.left) < i64::from(layout.left) + i64::from(spec.width)
-                        && i64::from(layout.top) < i64::from(old.top) + i64::from(old.height)
-                        && i64::from(old.top) < i64::from(layout.top) + i64::from(spec.height)
-                })
-            })
-            .map_or((default_left, 0), |layout| {
-                (i64::from(layout.left), layout.top)
-            });
-        let mut desired = before;
-        desired.targets.push(SavedTarget {
-            #[cfg(target_os = "macos")]
-            native_mode: None,
-            identity: target.identity.clone(),
-            source_group: format!("virtual/{}", spec.guid),
-            left: i32::try_from(left)?,
-            top,
-            width: spec.width,
-            height: spec.height,
-            rotation: 1,
-            refresh_numerator: spec.hz,
-            refresh_denominator: 1,
-            scan_line_ordering: 1,
-        });
+        let active = Topology::query(true)?.snapshot()?;
+        let desired = virtual_layout(&active, &target.identity, &spec, super_screen)?;
         ensure!(lease.requested(), "顯示操作已取消");
-        self.intend_layout(&desired)?;
-        desired.apply()?;
+        // Windows 可能在螢幕接上時自動還原上次配置。此時仍要記住接上前的
+        // 實體螢幕，讓斷線還原使用同一份基準。
+        let automatic = super_screen && sole_output(&active, &target.identity);
+        let baseline = if automatic { before_arrival } else { &active };
+        self.save_layout_intent(baseline, &desired)?;
+        let change = !automatic || !same_output_mode(&active.targets[0], &desired.targets[0]);
+        tracing::debug!(
+            exclusive = super_screen,
+            automatic,
+            change,
+            outputs = desired.targets.len(),
+            "virtual display layout prepared"
+        );
+        if change {
+            self.apply_virtual_layout(&desired, super_screen)?;
+        }
         if spec.dpi > 0 {
             self.intend_dpi(&target.identity, spec.dpi)?;
             match target.set_dpi(spec.dpi, || lease.requested()) {
@@ -1616,17 +1738,6 @@ impl State {
                 }
                 result => result?,
             }
-        }
-        if super_screen {
-            let mut only = desired.targets.last().cloned().context("缺少超級螢幕設定")?;
-            only.left = 0;
-            only.top = 0;
-            ensure!(lease.requested(), "顯示操作已取消");
-            let layout = SavedTopology {
-                targets: vec![only],
-            };
-            self.intend_layout(&layout)?;
-            layout.apply()?;
         }
         self.applied()?;
         let mut screen = find_screen(&target.identity)?;
@@ -1673,6 +1784,12 @@ impl State {
             screen.render_adapter = self.render_adapter;
             return Ok(screen);
         }
+        // 重建最後一個虛擬輸出時，Windows 會暫時重新啟用實體螢幕。
+        #[cfg(windows)]
+        ensure!(
+            self.privacy.is_none(),
+            "請先關閉螢幕隱私保護，再切換到需要重建虛擬螢幕的解析度"
+        );
         let result = (|| -> Result<capture::Screen> {
             ensure!(lease.requested(), "顯示操作已取消");
             self.save()?;
@@ -1807,6 +1924,8 @@ impl State {
         Ok(())
     }
     fn cleanup(&mut self) -> Result<()> {
+        #[cfg(windows)]
+        let _shield = self.take_privacy();
         // 虚拟屏和 X11 的布局恢复没关系，所以放在最前面：`dirty` 为假时下面会直接
         // 返回，而那些连接器还是得还回去。
         #[cfg(not(windows))]
@@ -1878,6 +1997,100 @@ impl State {
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => (),
             Err(e) => return Err(e.into()),
         }
+        Ok(())
+    }
+}
+
+#[cfg(all(test, windows))]
+mod reconnect_tests {
+    use super::*;
+
+    #[test]
+    fn super_identity_is_stable_only_for_the_same_device_pair() {
+        let first = super_guid("host", "viewer", false);
+        let again = super_guid("host", "viewer", false);
+        assert_eq!(first, again);
+        assert_ne!(first, super_guid("other-host", "viewer", false));
+        assert_ne!(first, super_guid("host", "other-viewer", false));
+        assert_ne!(super_guid("host", "", false), super_guid("host", "", false));
+        assert_ne!(super_guid("host", "a", true), super_guid("host", "a", true));
+        let id = uuid::Uuid::parse_str(&first).unwrap();
+        assert_ne!(id, display::virtual_driver::FALLBACK_ID);
+        assert_eq!(id.get_version_num(), 5);
+    }
+
+    #[test]
+    fn super_switch_goes_directly_to_one_monitor_and_skips_matching_modes() -> Result<()> {
+        let spec = Virtual {
+            guid: super_guid("host", "viewer", false),
+            identity: None,
+            width: 2560,
+            height: 1440,
+            hz: 144,
+            dpi: 100,
+            kind: 2,
+            resolution_type: 4,
+            modes: vec![(2560, 1440)],
+            layout: None,
+        };
+        let physical = virtual_layout(&SavedTopology::default(), "physical", &spec, false)?;
+        let extended = virtual_layout(&physical, "virtual", &spec, false)?;
+        assert_eq!(extended.targets.len(), 2);
+        assert_eq!(extended.targets[1].left, 2560);
+        assert!(!sole_output(&extended, "virtual"));
+        let mut previous = spec.clone();
+        previous.layout = Some(extended.targets[1].clone());
+        let single = virtual_layout(&extended, "virtual", &previous, true)?;
+        assert!(sole_output(&single, "virtual"));
+        assert_eq!((single.targets[0].left, single.targets[0].top), (0, 0));
+        assert!(!same_output_mode(&physical.targets[0], &single.targets[0]));
+        let mut restored = single.targets[0].clone();
+        restored.source_group = "new Windows source".into();
+        restored.refresh_numerator = 144000;
+        restored.refresh_denominator = 1000;
+        assert!(same_output_mode(&restored, &single.targets[0]));
+        restored.width = 1920;
+        assert!(!same_output_mode(&restored, &single.targets[0]));
+        restored.width = 2560;
+        restored.refresh_numerator = 60000;
+        assert!(!same_output_mode(&restored, &single.targets[0]));
+        Ok(())
+    }
+
+    #[test]
+    fn reconnect_does_not_reselect_the_only_active_gpu() {
+        assert!(!select_render_adapter(7, 1, [7, 7].into_iter(), false));
+        assert!(select_render_adapter(7, 1, [8].into_iter(), false));
+        assert!(select_render_adapter(7, 2, [7].into_iter(), false));
+        assert!(select_render_adapter(7, 1, [].into_iter(), false));
+        assert!(!select_render_adapter(7, 2, [8].into_iter(), true));
+    }
+
+    #[test]
+    #[ignore = "read-only inventory of a live Windows desktop"]
+    fn reconnect_adapter_inventory() -> Result<()> {
+        let adapters = capture::encoding_adapters()?;
+        let gpu = adapters.first().context("找不到硬體 GPU")?;
+        let targets = Topology::query(false)?.metadata()?;
+        let has_virtual = targets.iter().any(|t| {
+            t.available && t.virtual_provider == Some(display::topology::VirtualProvider::OpenUuyc)
+        });
+        let active: Vec<_> = targets
+            .iter()
+            .filter(|t| t.active)
+            .map(|t| t.source_adapter)
+            .collect();
+        let select = select_render_adapter(
+            gpu.luid,
+            adapters.len(),
+            active.iter().copied(),
+            has_virtual,
+        );
+        eprintln!(
+            "hardware GPUs={}, active paths={}, virtual={has_virtual}, set render adapter={select}",
+            adapters.len(),
+            active.len(),
+        );
         Ok(())
     }
 }

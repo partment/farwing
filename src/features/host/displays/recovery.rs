@@ -212,7 +212,7 @@ impl State {
         let current = Topology::query(true)?.snapshot()?;
         self.save_layout_intent(&current, layout)
     }
-    fn save_layout_intent(
+    pub(super) fn save_layout_intent(
         &mut self,
         current: &SavedTopology,
         layout: &SavedTopology,
@@ -320,6 +320,8 @@ fn recover(path: &std::path::Path) -> Result<()> {
         render_adapter: None,
         dirty: true,
         restoring: true,
+        #[cfg(windows)]
+        privacy: None,
         // 恢复是另一个进程在做 X11 拓扑的回滚，和本进程的虚拟屏租约无关；
         // Linux 上也不会写这份日志，所以这里没有东西要还。
         #[cfg(not(windows))]
@@ -347,6 +349,73 @@ pub(crate) fn recover_abandoned() -> Result<()> {
         recover(&path)?;
     }
     Ok(())
+}
+
+#[cfg(all(test, windows))]
+#[test]
+fn privacy_restores_the_previous_layout_or_the_session_baseline_after_a_crash() {
+    let target = |name: &str, left, width| SavedTarget {
+        identity: name.into(),
+        source_group: name.into(),
+        left,
+        top: 0,
+        width,
+        height: 1080,
+        rotation: 1,
+        refresh_numerator: 60,
+        refresh_denominator: 1,
+        scan_line_ordering: 1,
+    };
+    let baseline = SavedTopology {
+        targets: vec![target("main", 0, 1920), target("left", -1920, 1920)],
+    };
+    let mut previous = baseline.clone();
+    previous.targets[0].width = 1600;
+    let private = SavedTopology {
+        targets: vec![target("private", 0, 1600)],
+    };
+    let mut changes = vec![];
+    record_changes(&mut changes, &baseline, &previous);
+    record_changes(&mut changes, &previous, &private);
+    let journal = Journal {
+        mode_changes: Some(changes),
+        owner_pid: 1,
+        owner_birth: 1,
+        retired: false,
+        token: String::new(),
+        baseline: baseline.clone(),
+        dpi: vec![],
+        owned: vec![Virtual {
+            guid: String::new(),
+            identity: Some("private".into()),
+            width: 1600,
+            height: 1080,
+            hz: 60,
+            dpi: 100,
+            kind: 2,
+            resolution_type: 4,
+            modes: vec![],
+            layout: None,
+        }],
+        super_baseline: Some(previous.clone()),
+        super_dpi: vec![],
+        applied: Some(private.clone()),
+        desired: None,
+        applied_dpi: vec![],
+        desired_dpi: vec![],
+    };
+    assert_eq!(
+        plan_restore(&journal, &previous, &private, true).0,
+        previous
+    );
+    let saved: Journal = serde_json::from_slice(&serde_json::to_vec(&journal).unwrap()).unwrap();
+    assert_eq!(plan_restore(&saved, &baseline, &private, false).0, baseline);
+    let mut changed = private;
+    changed.targets.push(target("main", 1600, 1280));
+    let recovered = plan_restore(&saved, &baseline, &changed, false).0;
+    assert_eq!(recovered.targets.len(), 2);
+    assert!(same_mode(&recovered.targets[0], &changed.targets[1]));
+    assert_eq!(recovered.targets[1], baseline.targets[1]);
 }
 
 #[cfg(all(test, target_os = "macos"))]

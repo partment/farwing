@@ -202,9 +202,17 @@ impl DisplayTopology {
 }
 
 pub(super) fn support(state: &StreamControlState) -> DisplayTopologySupport {
-    let available = display_settings::supported(state) && state.peer_capture_setting >= 5;
+    let private = state.privacy.changing_or_enabled()
+        && state
+            .features
+            .as_ref()
+            .is_some_and(|policy| policy.is_windows());
+    let available =
+        !private && display_settings::supported(state) && state.peer_capture_setting >= 5;
     let super_screen = state.screens.iter().any(|s| s.display.screen_type == 2);
-    let create_unavailable = if !available {
+    let create_unavailable = if private {
+        Some("請先關閉螢幕隱私保護")
+    } else if !available {
         Some("遠端未開放虛擬螢幕")
     } else if super_screen {
         Some("請先結束超級螢幕")

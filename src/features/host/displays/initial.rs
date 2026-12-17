@@ -39,8 +39,28 @@ impl Session {
             validate_modes(&modes)?;
         }
         tokio::task::spawn_blocking(recovery::recover_abandoned).await??;
-        self.run(move |state, lease| state.prepare(options, modes, lease))
-            .await
+        self.run(move |state, lease| {
+            #[cfg(windows)]
+            let shield =
+                if !lease.is_assistance() && super::super::privacy::private_screen_requested()? {
+                    Some(crate::platform::privacy::Blackout::new()?)
+                } else {
+                    None
+                };
+            let screen = state.prepare(
+                options,
+                modes,
+                lease,
+                #[cfg(windows)]
+                shield.is_some(),
+            )?;
+            #[cfg(windows)]
+            if let Some(shield) = shield {
+                return state.isolate(screen, lease, shield);
+            }
+            Ok(screen)
+        })
+        .await
     }
     pub(crate) fn initial_screen(&self, screen: &capture::Screen) -> capture::Screen {
         let state = lock(&self.state);
@@ -132,6 +152,7 @@ impl State {
         options: ConnectOptions,
         modes: Vec<(u32, u32)>,
         lease: &Lease,
+        #[cfg(windows)] private: bool,
     ) -> Result<capture::Screen> {
         #[cfg(windows)]
         if self.fallback_pin.is_none() {
@@ -352,6 +373,16 @@ impl State {
                 .into_iter()
                 .find(|t| selected.identity.as_deref() == Some(t.identity.as_str()))
                 .context("缺少初始顯示目標")?;
+            #[cfg(windows)]
+            if private && target.virtual_provider.is_none() {
+                // 這份資料只用來建立隱私螢幕。保留原本的顯示器 ID 供還原，
+                // 將要求的尺寸直接交給 isolate，避免先更動遊戲所在的實體螢幕。
+                return Ok(capture::Screen {
+                    width,
+                    height,
+                    ..selected
+                });
+            }
             if !target
                 .modes
                 .iter()

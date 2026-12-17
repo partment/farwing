@@ -367,6 +367,14 @@ impl SavedTopology {
     /// Rebind saved monitor identities to current Windows IDs. Removed monitors
     /// are returned to the caller; their old integer target IDs are never reused.
     pub(crate) fn apply(&self) -> Result<Vec<String>> {
+        self.apply_inner(true)
+    }
+
+    pub(crate) fn apply_temporary(&self) -> Result<Vec<String>> {
+        self.apply_inner(false)
+    }
+
+    fn apply_inner(&self, persist: bool) -> Result<Vec<String>> {
         use std::collections::{HashMap, HashSet};
         ensure!(
             !self.targets.is_empty() && self.targets.len() <= 64,
@@ -493,13 +501,11 @@ impl SavedTopology {
         let flags = SDC_USE_SUPPLIED_DISPLAY_CONFIG | SDC_ALLOW_CHANGES;
         let status = unsafe { SetDisplayConfig(Some(&paths), Some(&modes), flags | SDC_VALIDATE) };
         ensure!(status == 0, "顯示驅動程式拒絕目標設定：{}", status);
-        let status = unsafe {
-            SetDisplayConfig(
-                Some(&paths),
-                Some(&modes),
-                flags | SDC_APPLY | SDC_SAVE_TO_DATABASE,
-            )
-        };
+        let mut flags = flags | SDC_APPLY;
+        if persist {
+            flags |= SDC_SAVE_TO_DATABASE;
+        }
+        let status = unsafe { SetDisplayConfig(Some(&paths), Some(&modes), flags) };
         ensure!(status == 0, "套用顯示設定失敗：{}", status);
         Ok(missing)
     }
