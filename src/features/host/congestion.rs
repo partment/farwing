@@ -58,9 +58,14 @@ pub(crate) struct Controller {
     bounds: super::parameters::Bounds,
     video_configured: bool,
     lan_starting: bool,
+    recover_until: i64,
+    retry_at: i64,
+    probe_from: u32,
+    udp_lan: bool,
     sequence: i64,
     history: BTreeMap<i64, Tracked>,
     flight: usize,
+    busy_since: i64,
     reference: Option<i64>,
     remote_offset: Option<i64>,
     available: bool,
@@ -127,9 +132,14 @@ impl Controller {
             bounds,
             video_configured: bounds.maximum > 0,
             lan_starting: false,
+            recover_until: 0,
+            retry_at: 0,
+            probe_from: 0,
+            udp_lan: false,
             sequence: rand::random::<u16>().into(),
             history: BTreeMap::new(),
             flight: 0,
+            busy_since: 0,
             reference: None,
             remote_offset: None,
             available: false,
@@ -203,7 +213,16 @@ impl Controller {
                 .bps_or(self.maximum as i64)
                 .clamp(1, u32::MAX as i64) as u32;
         }
-        self.probes.extend(update.probe_cluster_configs);
+        for mut probe in update.probe_cluster_configs {
+            // A large slider jump is not evidence of spare capacity. Avoid
+            // pouring a full-ceiling probe into the same queue as audio.
+            if self.recovering() && self.pressure.end.is_some() && !self.clean_lan() {
+                probe.target_data_rate = probe
+                    .target_data_rate
+                    .min(DataRate::from_bits_per_sec(self.recovery_rate().into()));
+            }
+            self.probes.push_back(probe);
+        }
     }
     pub fn network(&mut self, available: bool) {
         if self.available == available {
@@ -218,6 +237,7 @@ impl Controller {
         self.apply(update);
         if !available {
             self.probes.clear();
+            self.recover_until = 0;
             self.delivery = delivery::Delivery::default();
         }
     }
@@ -225,6 +245,18 @@ impl Controller {
         self.generation = self.generation.wrapping_add(1);
         self.route_at = self.now();
         self.lan_starting = udp_lan;
+        // Routed private addresses need the same measured ramp as WAN.
+        self.recover_until = if udp_lan {
+            0
+        } else {
+            self.route_at.us() + 9_000_000
+        };
+        self.retry_at = self.route_at.us() + 700_000;
+        self.probe_from = 0;
+        self.udp_lan = udp_lan;
+        // Capacity confirmed on the old route is not a startup allowance.
+        self.bounds.expanded = 0;
+        self.maximum = self.bounds.network_maximum();
         let startup = self.bounds.startup_rate(udp_lan);
         let update = self.core.on_network_route_change(NetworkRouteChange {
             at_time: self.route_at,
@@ -243,7 +275,34 @@ impl Controller {
     pub fn video_queued(&mut self) {
         self.lan_starting = false;
     }
-    pub fn configure(&mut self, bounds: super::parameters::Bounds, video: bool) {
+    // Raising the GoogCC ceiling can immediately trigger a probe at that
+    // ceiling. Open one step at a time instead of probing 500 Mbps on an
+    // unknown path. This only permits a probe; it never raises send_budget.
+    fn probe_ceiling(&self, bounds: super::parameters::Bounds) -> u32 {
+        let ordinary = bounds.maximum.max(bounds.probe);
+        if bounds.expanded <= ordinary {
+            return 0;
+        }
+        let previous = self.bounds.expanded.clamp(ordinary, bounds.expanded);
+        if self.available
+            && previous < bounds.expanded
+            && self.target >= previous - previous / 5
+            && !self.impaired()
+            && !self.delay_overuse()
+            && self.loss < 0.02
+            && self.delivery.queue_ms() < 12
+            && self
+                .delivery
+                .last_feedback
+                .is_some_and(|at| self.now().us() - at < 250_000)
+        {
+            previous.saturating_mul(2).min(bounds.expanded)
+        } else {
+            previous
+        }
+    }
+    pub fn configure(&mut self, mut bounds: super::parameters::Bounds, video: bool) {
+        bounds.expanded = self.probe_ceiling(bounds);
         // A CaptureSetting can raise the effective LAN cap before the first frame.
         // Once video is queued, further settings only update the estimator's limits.
         let startup = bounds.startup_rate(self.lan_starting);
@@ -255,6 +314,22 @@ impl Controller {
             return;
         }
         let maximum = bounds.network_maximum();
+        // A lower user ceiling (including audio alone) must also rebase
+        // the delay estimator. Its increase-only floor otherwise rejects
+        // successful probes below the *old* ceiling on the way back up.
+        let start = start.or_else(|| (maximum > 0 && maximum < self.target).then_some(maximum));
+        if video
+            && self.available
+            && self.pressure.end.is_some()
+            && bounds.maximum > self.bounds.maximum.saturating_add(self.bounds.maximum / 4)
+        {
+            let now = self.now().us();
+            self.recover_until = now + 8_500_000;
+            self.retry_at = now + 250_000;
+            self.probe_from = 0;
+        } else if bounds.maximum < self.bounds.maximum {
+            self.recover_until = 0;
+        }
         self.maximum = maximum;
         self.bounds = bounds;
         let update = self
@@ -308,6 +383,9 @@ impl Controller {
             data_in_flight: DataSize::from_bytes(self.flight as i64),
             ..Default::default()
         };
+        if self.flight <= 12_000 {
+            self.busy_since = now.us();
+        }
         self.flight = self.flight.saturating_add(bytes);
         self.history.insert(
             sequence,
@@ -330,12 +408,114 @@ impl Controller {
         self.apply(update);
     }
     pub fn tick(&mut self, queued_bytes: usize) {
-        self.burst.tick(self.now().us(), self.rtt.us().max(0));
+        let lan_budget = if self.bounds.expanded > self.bounds.maximum
+            && self.target > self.bounds.maximum
+            && !self.impaired()
+            && self.clean_lan()
+        {
+            self.target
+        } else {
+            0
+        };
+        self.burst
+            .tick(self.now().us(), self.rtt.us().max(0), lan_budget);
         let update = self.core.on_process_interval(ProcessInterval {
             at_time: self.now(),
             pacer_queue: Some(DataSize::from_bytes(queued_bytes as i64)),
         });
         self.apply(update);
+        if let Some((when, rate)) = self.delivery.full_queue.take() {
+            let at = self.now();
+            let next = rate
+                .max(self.target / 100 * 85)
+                .max(super::parameters::NETWORK_FLOOR);
+            if self.available
+                && at.us() - when < 250_000
+                && next < self.target
+                && self.send_budget() == self.target
+            {
+                // Drain a persistently full link without changing the requested
+                // ceiling or compounding a short-term backoff.
+                tracing::info!(
+                    previous_bps = self.target,
+                    target_bps = next,
+                    "host queue backoff"
+                );
+                let update =
+                    self.core
+                        .on_target_rate_constraints(constraints(at, self.maximum, Some(next)));
+                self.apply(update);
+                self.retry_at = self.retry_at.max(at.us() + 2_000_000);
+            }
+        }
+        self.probe_recovery();
+    }
+    // Keep the first few measurements useful at low rates, but do not
+    // double a fast video burst on top of an already lossy stream.
+    fn recovery_rate(&self) -> u32 {
+        if self.target > 8_000_000
+            && (self.loss >= 0.01 || self.delivery.disturbed(self.now().us()))
+        {
+            (u64::from(self.target) * 18 / 10).min(u64::from(u32::MAX)) as u32
+        } else {
+            self.target.saturating_mul(2)
+        }
+    }
+    pub(super) fn recovering(&self) -> bool {
+        self.now().us() < self.recover_until
+    }
+    fn probe_recovery(&mut self) {
+        let at = self.now();
+        let now = at.us();
+        let recent = self
+            .delivery
+            .proven
+            .filter(|(t, _)| now - *t <= 5_000_000)
+            .map_or(0, |(_, b)| b.min(12_000_000));
+        if (now >= self.recover_until && recent <= self.target.saturating_mul(2))
+            || now < self.retry_at
+            || !self.probes.is_empty()
+            || !self.available
+            || self.target >= self.bounds.maximum - self.bounds.maximum / 8
+            || self.loss > 0.10
+            || self.impaired()
+            || self.delay_overuse()
+            || self.delivery.queue_ms() >= 8
+            || self
+                .delivery
+                .last_feedback
+                .is_none_or(|t| now - t >= 250_000)
+            || self
+                .pressure
+                .end
+                .is_none_or(|t| now - t * 100_000 >= 300_000)
+        {
+            return;
+        }
+        let goal = self.bounds.maximum.min(self.recovery_rate().max(recent));
+        let probes = self
+            .core
+            .probe_recovery(at, DataRate::from_bits_per_sec(goal.into()));
+        if !probes.is_empty() {
+            // Near the audio-only floor one lost response can exhaust the
+            // recovery window. Allow another small measurement while feedback
+            // stays healthy, but back off failed high-rate probes much longer.
+            self.retry_at = now
+                + if self.target > self.probe_from.saturating_add(self.probe_from / 8) {
+                    500_000
+                } else if self.target < 4_000_000 {
+                    750_000
+                } else {
+                    3_500_000
+                };
+            self.probe_from = self.target;
+            tracing::info!(
+                target_bps = self.target,
+                probe_bps = probes[0].target_data_rate.bps_or(0),
+                "host recovery probe"
+            );
+            self.probes.extend(probes);
+        }
     }
     // Use the same delivery signals for frame pacing, capture and bulk transfers.
     pub(super) fn impaired(&self) -> bool {
@@ -347,32 +527,85 @@ impl Controller {
 
     /// New frames and cached repeats respectively. The encoder's configured
     /// rate stays stable when congestion comes and goes.
-    pub(super) fn capture_rates(&self, fps: u32, background: bool) -> (u32, u32) {
+    pub(super) fn capture_rates(&self, fps: u32, background: bool, refining: bool) -> (u32, u32) {
         use super::parameters::{capture_fps, smooth_fps_floor};
         if self.impaired() {
             let requested = if background { fps.min(10) } else { fps };
-            let active = capture_fps(requested, self.target, self.send_budget());
+            let active = capture_fps(
+                requested,
+                self.target.min(self.bounds.maximum),
+                self.send_budget(),
+            );
             return (active, active.min(30));
         }
         // The background encoder already runs at the floor for its screen.
         let idle = if background {
             fps
+        } else if refining {
+            // Refine newly stationary text promptly, without turning a
+            // 120/144 Hz source into a full-rate idle encoder.
+            smooth_fps_floor(fps).max(fps.min(60))
         } else {
             smooth_fps_floor(fps)
         };
         (fps, idle)
     }
+    pub(super) fn protect_audio(&self, extra_bps: u32) -> bool {
+        let now = self.now().us();
+        // Use actual packet loss, not private addresses or an RTT spike.
+        // Even at the transition, leave most of the link for primary data.
+        self.available
+            && self.send_budget() >= extra_bps.saturating_mul(6)
+            && self
+                .delivery
+                .last_loss
+                .is_some_and(|at| now - at <= 2_000_000)
+            && self
+                .delivery
+                .last_feedback
+                .is_some_and(|at| now - at < 250_000)
+    }
+    pub(super) fn charge_probes(&self) -> bool {
+        !self.udp_lan || self.delivery.disturbed(self.now().us())
+    }
+    pub(super) fn clean_lan(&self) -> bool {
+        self.udp_lan
+            && (1..15_000).contains(&self.rtt.us())
+            && self.loss == 0.0
+            && !self.delay_overuse()
+            && self.delivery.clean(self.now().us())
+    }
     // Bytes per second and bytes per burst. Queue age cannot create bandwidth.
     pub fn pacing_limits(&self) -> (f64, f64) {
         let budget = self.send_budget();
-        let impaired = self.impaired();
-        let rate = if impaired {
-            f64::from(budget.max(120_000)) * 1.10 / 8.0
+        let (bps, seconds) = if self.impaired() {
+            (
+                f64::from(budget.max(120_000)) * 1.05,
+                if self.burst_loss() { 0.0016 } else { 0.004 },
+            )
+        } else if self
+            .delivery
+            .last_loss
+            .is_some_and(|at| self.now().us() - at < 1_000_000)
+        {
+            // Spread packets on a lossy path without changing encoder quality.
+            (f64::from(budget.max(120_000)) * 1.15, 0.002)
+        } else if self.clean_lan() {
+            // Use the current, feedback-limited burst cap. This does not
+            // increase the encoder allocation.
+            (
+                f64::from(self.pacing.max(300_000)).max(f64::from(budget) * 2.0),
+                0.010,
+            )
         } else {
-            f64::from(self.pacing.max(300_000)) / 8.0
+            (f64::from(self.pacing.max(300_000)), 0.008)
         };
-        let burst = (rate * if impaired { 0.004 } else { 0.008 }).min(self.burst.bytes as f64);
+        let rate = bps / 8.0;
+        let burst = (rate * seconds).min(self.burst.bytes as f64);
         (rate, burst)
+    }
+    pub(super) fn smooth_playout(&self) -> bool {
+        self.impaired() || self.loss >= 0.005 || self.delivery.disturbed(self.now().us())
     }
     pub fn delay_overuse(&self) -> bool {
         self.core.delay_state() == BandwidthUsage::Overusing
@@ -392,20 +625,26 @@ impl Controller {
             && self.send_budget() == self.target
     }
     pub fn send_budget(&self) -> u32 {
-        self.delivery.rate(self.target)
+        let rate = self.delivery.rate(self.target);
+        if self.bounds.expanded > self.bounds.maximum && rate > self.bounds.maximum {
+            self.delivery
+                .surplus_rate(self.now().us(), self.bounds.maximum, rate)
+        } else {
+            rate
+        }
     }
     pub fn feedback_stalled(&self) -> bool {
         self.flight > 12_000
-            && self
-                .delivery
-                .last_feedback
-                .is_some_and(|at| self.now().us() - at > (3 * self.rtt.us()).max(300_000))
+            && self.delivery.last_feedback.is_some_and(|at| {
+                self.now().us() - at.max(self.busy_since) > (3 * self.rtt.us()).max(300_000)
+            })
     }
     pub fn probe_is_current(&self, cluster: &ProbeClusterConfig) -> bool {
         self.available
             && !self.burst_loss()
             && !self.feedback_stalled()
             && self.send_budget() == self.target
+            && cluster.target_data_rate.bps_or(0) <= i64::from(self.maximum)
             && cluster.at_time >= self.route_at
             && self.now() - cluster.at_time <= TimeDelta::from_seconds(5)
     }
@@ -566,7 +805,12 @@ struct Pressure {
 impl Pressure {
     fn update(&mut self, packets: &[PacketResult]) {
         let previous = self.end;
-        for packet in packets.iter().filter(|p| !p.sent_packet.audio) {
+        // Synthetic probe traffic is neither fresh video demand nor
+        // evidence of a correlation between normal traffic and packet loss.
+        for packet in packets.iter().filter(|p| {
+            !p.sent_packet.audio
+                && p.sent_packet.pacing_info.probe_cluster_id == PacedPacketInfo::NOT_APROBE
+        }) {
             let group = packet.sent_packet.send_time.us() / 100_000;
             if self.end.is_some_and(|end| group - end >= 100) {
                 *self = Self::default();
@@ -688,12 +932,98 @@ mod tests {
     use crate::features::host::{allocation, parameters::Bounds};
 
     #[test]
+    fn a_full_queue_rebases_once_without_lowering_the_user_limit() {
+        let bounds = Bounds {
+            reservation: 300_000,
+            maximum: 100_000_000,
+            initial: 3_000_000,
+            probe: 0,
+            expanded: 0,
+        };
+        let mut c = Controller::new(bounds);
+        c.route_changed(true);
+        c.network(true);
+        c.video_queued();
+        c.tick(0);
+        let initial = c.target;
+        c.delivery.full_queue = Some((c.now().us() - 300_000, initial / 2));
+        c.tick(0);
+        assert_eq!(c.target, initial);
+        c.delivery.full_queue = Some((c.now().us(), initial / 2));
+        c.tick(0);
+        let after = c.target;
+        assert_eq!(after, initial / 100 * 85);
+        assert_eq!(c.maximum, bounds.maximum);
+        assert!(c.delivery.full_queue.is_none());
+        c.tick(0);
+        assert_eq!(c.target, after);
+    }
+
+    #[test]
+    fn resume_from_audio_only_probes_without_overwriting_the_estimate() {
+        let video = Bounds {
+            reservation: 454_000,
+            maximum: 15_154_000,
+            initial: 3_000_000,
+            probe: 0,
+            expanded: 0,
+        };
+        let mut c = Controller::new(video);
+        c.route_changed(true);
+        c.network(true);
+        c.video_queued();
+        c.pressure.end = Some(c.now().us() / 100_000);
+        c.configure(
+            Bounds {
+                reservation: 154_000,
+                maximum: 154_000,
+                initial: 154_000,
+                ..video
+            },
+            false,
+        );
+        c.configure(
+            Bounds {
+                maximum: 100_154_000,
+                ..video
+            },
+            true,
+        );
+        c.origin -= std::time::Duration::from_secs(2);
+        c.tick(0);
+        c.probes.clear();
+        let current = c.send_budget();
+        let now = c.now().us();
+        c.delivery.proven = Some((now - 2_000_000, 11_000_000));
+        c.delivery.last_feedback = Some(now);
+        c.probe_recovery();
+        assert!(c.probes.is_empty(), "no recent video");
+        c.pressure.end = Some(now / 100_000);
+        c.loss = 0.2;
+        c.probe_recovery();
+        assert!(c.probes.is_empty(), "loss too high");
+        c.loss = 0.06;
+        c.probe_recovery();
+        assert_eq!(c.probes.len(), 1);
+        let probe = c.probes.pop_front().unwrap();
+        assert_eq!(probe.target_data_rate.bps_or(0), 11_000_000);
+        assert_eq!(c.send_budget(), current);
+        assert!(current < 1_000_000);
+        c.probe_recovery();
+        assert!(c.probes.is_empty(), "no immediate second probe");
+        c.route_changed(false);
+        assert!(!c.probe_is_current(&probe));
+        assert!(c.delivery.proven.is_none());
+    }
+
+    #[test]
     fn random_loss_needs_fresh_feedback_and_stops_during_bursts() {
         let mut c = Controller::new(Bounds {
             reservation: 300_000,
             maximum: 4_000_000,
             initial: 800_000,
             probe: 8_000_000,
+            expanded: 0,
         });
         c.origin -= std::time::Duration::from_secs(2);
         let now = c.now().us();
@@ -741,13 +1071,14 @@ mod tests {
             maximum: 8_000_000,
             initial: 8_000_000,
             probe: 0,
+            expanded: 0,
         });
         let mut config = crate::features::host::VideoConfig {
             fps: 144,
             ..Default::default()
         };
         let rates = |c: &Controller, v: &crate::features::host::VideoConfig| {
-            c.capture_rates(v.output_fps(144), v.background_track)
+            c.capture_rates(v.output_fps(144), v.background_track, false)
         };
         assert_eq!(rates(&controller, &config), (144, 72));
         config.background_track = true;
@@ -786,12 +1117,38 @@ mod tests {
     }
 
     #[test]
+    fn delayed_feedback_does_not_reconfigure_the_encoder_or_penalize_idle_time() {
+        let mut c = Controller::new(Bounds {
+            reservation: 300_000,
+            maximum: 8_000_000,
+            initial: 8_000_000,
+            probe: 0,
+            expanded: 0,
+        });
+        assert_eq!(c.capture_rates(60, false, true), (60, 60));
+        assert_eq!(c.capture_rates(60, false, false), (60, 30));
+        assert_eq!(c.capture_rates(144, false, true), (144, 72));
+        c.delivery.last_feedback = Some(c.now().us());
+        c.origin -= std::time::Duration::from_secs(2);
+        c.sent(1, 13_000, Default::default(), None, false);
+        assert!(!c.feedback_stalled());
+        c.origin -= std::time::Duration::from_millis(410);
+        assert!(c.feedback_stalled());
+        assert_eq!(c.send_budget(), 8_000_000);
+        assert_eq!(c.capture_rates(60, false, true), (60, 30));
+        c.delivery.last_feedback = Some(c.now().us());
+        assert!(!c.feedback_stalled());
+        assert_eq!(c.capture_rates(60, false, true), (60, 60));
+    }
+
+    #[test]
     fn pacing_limits_keyframes_even_when_the_sender_queue_is_large() {
         let mut c = Controller::new(Bounds {
             reservation: 300_000,
             maximum: 100_000_000,
             initial: 5_000_000,
             probe: 0,
+            expanded: 0,
         });
         c.pacing = 8_000_000;
         assert_eq!(c.pacing_limits(), (1_000_000.0, 8000.0));
@@ -805,12 +1162,86 @@ mod tests {
         assert_eq!(c.pacing_limits().1, 63_000.0);
     }
     #[test]
+    fn only_a_clean_low_rtt_lan_gets_a_faster_burst_and_loss_revokes_it() {
+        let mut c = Controller::new(Bounds {
+            reservation: 300_000,
+            maximum: 4_000_000,
+            initial: 4_000_000,
+            probe: 0,
+            expanded: 0,
+        });
+        c.route_changed(true);
+        c.origin -= std::time::Duration::from_secs(2);
+        c.rtt = TimeDelta::from_millis(5);
+        c.pacing = 6_400_000;
+        assert_eq!(c.pacing_limits(), (800_000.0, 6400.0));
+        let now = c.now().us();
+        for seq in 0..=30 {
+            let at = now - (30 - seq) * 50_000;
+            c.delivery
+                .observe(seq, at, Some(at + 2000), 1200, at, c.target);
+        }
+        assert_eq!(c.pacing_limits(), (1_000_000.0, 10_000.0));
+        assert!(!c.smooth_playout());
+        c.delivery.observe(31, now, None, 1200, now, c.target);
+        assert!(c.smooth_playout());
+        assert_eq!(c.pacing_limits(), (575_000.0, 1150.0));
+        c.route_changed(false);
+        assert!(!c.smooth_playout());
+    }
+
+    #[test]
+    fn an_expanded_ceiling_is_not_a_bandwidth_estimate() {
+        let base = Bounds {
+            reservation: 300_000,
+            initial: 2_000_000,
+            maximum: 12_000_000,
+            probe: 0,
+            expanded: 0,
+        };
+        let request = Bounds {
+            expanded: 100_000_000,
+            ..base
+        };
+        let mut c = Controller::new(base);
+        c.route_changed(true);
+        c.network(true);
+        c.tick(0);
+        c.video_queued();
+        c.configure(request, true);
+        assert_eq!((c.maximum, c.send_budget()), (12_000_000, 12_000_000));
+        c.delivery.last_feedback = Some(c.now().us());
+        c.configure(request, true);
+        assert_eq!((c.maximum, c.send_budget()), (24_000_000, 12_000_000));
+        c.configure(request, true);
+        assert_eq!(c.maximum, 24_000_000);
+        c.target = 23_000_000;
+        c.loss = 0.10;
+        assert_eq!(c.probe_ceiling(request), 24_000_000);
+        c.loss = 0.0;
+        assert_eq!(c.probe_ceiling(request), 48_000_000);
+        let cluster = ProbeClusterConfig {
+            at_time: c.now(),
+            target_data_rate: DataRate::from_bits_per_sec(24_000_000),
+            ..Default::default()
+        };
+        assert!(c.probe_is_current(&cluster));
+        c.configure(base, true);
+        assert!(!c.probe_is_current(&cluster));
+        c.configure(request, true);
+        c.route_changed(false);
+        assert_eq!(c.maximum, 12_000_000);
+        assert!(c.send_budget() <= base.initial);
+    }
+
+    #[test]
     fn udp_lan_startup_uses_the_effective_video_budget() {
         let automatic = Bounds {
             reservation: 300_000,
             maximum: 3_000_000,
             initial: 600_000,
             probe: 9_000_000,
+            expanded: 0,
         };
         let mut controller = Controller::new(automatic);
         assert_eq!(controller.target, 600_000);
@@ -824,6 +1255,7 @@ mod tests {
             maximum: 12_000_000,
             initial: 2_400_000,
             probe: 0,
+            expanded: 0,
             ..automatic
         };
         controller.configure(custom, true);

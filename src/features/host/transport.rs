@@ -2,6 +2,7 @@
 //! is reused: a repair has its own SSRC, payload type and SRTP sequence number.
 use super::protection::{Budget, Kind};
 use super::{Lease, lock};
+use crate::media::audio::{encoder::Config as AudioConfig, red};
 use async_trait::async_trait;
 use bytes::Bytes;
 use goog_cc::{
@@ -336,6 +337,24 @@ struct Pacer {
     group: u64,
     rate: f64,
 }
+impl Pacer {
+    fn probe(&mut self, now: Instant, rate: f64, wire: usize) {
+        self.advance(now, rate);
+        // Padding competes with media at the bottleneck. Limit its *extra*
+        // debt to 4 ms, never forgive debt already owed by a real frame.
+        self.debt += (rate * 0.004 - self.debt).clamp(0.0, wire as f64);
+        self.draining = true;
+    }
+    fn advance(&mut self, now: Instant, rate: f64) {
+        self.debt = (self.debt - now.duration_since(self.at).as_secs_f64() * self.rate).max(0.0);
+        self.at = now;
+        if self.debt == 0.0 {
+            self.draining = false;
+            self.group = self.group.wrapping_add(1);
+        }
+        self.rate = rate;
+    }
+}
 struct SendRate {
     samples: VecDeque<(Instant, usize)>,
     bytes: usize,
@@ -385,8 +404,7 @@ impl SendRate {
     }
 }
 struct Network {
-    interleaved_fec: bool,
-    sparse_repeats: bool,
+    extensions: super::peer::MediaExtensions,
     negotiation: AtomicU64,
     bulk: Arc<webrtc::data_channel::BulkWindow>,
     pacer: tokio::sync::Mutex<Pacer>,
@@ -403,6 +421,9 @@ struct Network {
     next_ticket: AtomicU64,
     network_overhead: AtomicU64,
     srtp_overhead: AtomicU64,
+    audio_header: AtomicU64,
+    audio_red: AtomicBool,
+    audio_repair_bps: AtomicU64,
     automatic: Mutex<super::network::AutoSwitch>,
     counts: [AtomicU64; 4],
     streams: Mutex<Vec<std::sync::Weak<Shared>>>,
@@ -431,6 +452,7 @@ struct Shared {
     rtx_types: Mutex<HashMap<u8, u8>>,
     format_epoch: AtomicU64,
     repair_header: AtomicU64,
+    payload_per_mille: AtomicU64,
 }
 impl std::ops::Deref for Shared {
     type Target = Network;
@@ -467,14 +489,12 @@ impl Transport {
         cancel: CancellationToken,
         bounds: super::parameters::Bounds,
         policy: super::network::Policy,
-        interleaved_fec: bool,
-        sparse_repeats: bool,
+        extensions: super::peer::MediaExtensions,
         bulk: Arc<webrtc::data_channel::BulkWindow>,
     ) -> Self {
         let rate = bounds.initial;
         let connection = Arc::new(Network {
-            interleaved_fec,
-            sparse_repeats,
+            extensions,
             negotiation: AtomicU64::new(0),
             bulk,
             pacer: tokio::sync::Mutex::new(Pacer {
@@ -497,6 +517,9 @@ impl Transport {
             next_ticket: AtomicU64::new(0),
             network_overhead: AtomicU64::new(28),
             srtp_overhead: AtomicU64::new(16),
+            audio_header: AtomicU64::new(28),
+            audio_red: AtomicBool::new(false),
+            audio_repair_bps: AtomicU64::new(0),
             automatic: Mutex::new(super::network::AutoSwitch::new(policy)),
             counts: std::array::from_fn(|_| AtomicU64::new(0)),
             streams: Mutex::default(),
@@ -548,6 +571,7 @@ impl Transport {
             rtx_types: Mutex::new(HashMap::new()),
             format_epoch: AtomicU64::new(0),
             repair_header: AtomicU64::new(32),
+            payload_per_mille: AtomicU64::new(920),
         }));
         lock(&connection.streams).push(Arc::downgrade(&transport.0));
         transport
@@ -576,7 +600,52 @@ impl Transport {
             .map(Self)
     }
 
-    pub(crate) fn audio_budget(&self, bitrate: u32) {
+    fn audio_overhead_bps(&self, config: AudioConfig) -> u32 {
+        let header = self.0.audio_header.load(Ordering::Relaxed) as usize;
+        (self.wire_size(header) as u32 * 8000).div_ceil(config.packet_ms)
+    }
+    pub(super) fn negotiate_audio(
+        &self,
+        codecs: &[webrtc::rtp_transceiver::rtp_codec::RTCRtpCodecParameters],
+    ) {
+        let enabled = self.0.extensions.audio_red && red::negotiated(codecs);
+        self.0.audio_red.store(enabled, Ordering::Release);
+        if !enabled {
+            self.0.audio_repair_bps.store(0, Ordering::Release);
+        }
+        tracing::info!(audio_red = enabled, "host negotiated audio protection");
+    }
+    fn audio_red(&self) -> bool {
+        self.0.audio_red.load(Ordering::Acquire)
+    }
+    pub(super) fn audio_repair(&self) -> bool {
+        self.0.audio_repair_bps.load(Ordering::Acquire) != 0 && self.audio_red()
+    }
+    // A temporary repair share comes out of the measured wire budget. It
+    // must not raise the GoogCC ceiling or trigger a new allocation probe.
+    fn video_budget(&self, total: u32) -> u32 {
+        total.saturating_sub(self.0.audio_repair_bps.load(Ordering::Acquire) as u32)
+    }
+    pub(crate) fn audio_budget(&self, config: Option<AudioConfig>) {
+        let repair = config
+            .filter(|c| self.audio_red() && matches!(c.packet_ms, 10 | 20))
+            .map(|c| {
+                let protected = AudioConfig {
+                    packet_ms: red::protected_ms(c),
+                    ..c
+                };
+                c.bitrate
+                    + (red::HEADER * 8000).div_ceil(protected.packet_ms)
+                    + self
+                        .audio_overhead_bps(protected)
+                        .saturating_sub(self.audio_overhead_bps(c))
+            })
+            .filter(|&bps| lock(&self.0.controller).protect_audio(bps))
+            .unwrap_or(0);
+        self.0
+            .audio_repair_bps
+            .store(u64::from(repair), Ordering::Release);
+        let bitrate = config.map_or(0, |c| c.bitrate + self.audio_overhead_bps(c));
         let mut allocations = lock(&self.0.allocations);
         if allocations.get(&usize::MAX).map_or(0, |b| b.maximum) == bitrate {
             return;
@@ -591,6 +660,7 @@ impl Transport {
                     maximum: bitrate,
                     initial: bitrate,
                     probe: bitrate,
+                    expanded: 0,
                 },
             );
         }
@@ -600,7 +670,8 @@ impl Transport {
             lock(&self.0.controller).configure(bounds, false);
         }
     }
-    pub(crate) fn audio_rate(&self, requested: u32) -> u32 {
+    pub(crate) fn audio_rate(&self, config: AudioConfig) -> u32 {
+        let requested = config.bitrate;
         let target = lock(&self.0.controller).send_budget();
         let streams = lock(&self.0.allocations);
         if !streams.contains_key(&usize::MAX) {
@@ -608,7 +679,11 @@ impl Transport {
         }
         let share =
             super::allocation::share(&streams, usize::MAX, target, super::allocation::View::Media);
-        requested.min(share.max(6_000))
+        requested.min(
+            share
+                .saturating_sub(self.audio_overhead_bps(config))
+                .max(6_000),
+        )
     }
     pub(crate) fn configure(&self, bounds: super::parameters::Bounds) {
         let bounds = {
@@ -656,20 +731,62 @@ impl Transport {
         }
         self.0.feedback_wake.notify_waiters();
     }
-    pub(super) fn sparse_repeats(&self) -> bool {
-        self.0.sparse_repeats
+    pub(super) fn video_headroom(&self) -> bool {
+        self.0.extensions.video_headroom
     }
-    pub(super) fn capture_rates(&self, fps: u32, background: bool) -> (u32, u32) {
-        lock(&self.0.controller).capture_rates(fps, background)
+    pub(super) fn sparse_repeats(&self) -> bool {
+        self.0.extensions.sparse_repeats
+    }
+    pub(super) fn capture_rates(&self, fps: u32, background: bool, quiet: Duration) -> (u32, u32) {
+        let controller = lock(&self.0.controller);
+        // Extra repeats compete with the next real frame. Spend only
+        // negotiated payload surplus, never probe or repair credit.
+        let refining =
+            !background && self.sparse_repeats() && quiet < Duration::from_millis(200) && {
+                let (total, headroom, nominal) = self.media_allocation(&controller);
+                total > nominal
+                    && self.encoder_rate(&lock(&self.0.budget), total, headroom, nominal) > nominal
+            };
+        controller.capture_rates(fps, background, refining)
+    }
+
+    pub(super) fn playout_delay(&self) -> Bytes {
+        // In our low-latency receiver a positive ceiling enables 8 ms
+        // decode spacing after a burst. Never impose a minimum render delay
+        // or limit high-refresh streams to 125 Hz.
+        if self.0.extensions.adaptive_playout && self.0.fps.load(Ordering::Relaxed) <= 120 {
+            let controller = lock(&self.0.controller);
+            if controller.smooth_playout() {
+                return Bytes::from_static(&[0, 0, 1]);
+            }
+        }
+        Bytes::from_static(&[0, 0, 0])
     }
     pub(crate) fn media_rate(&self) -> u32 {
         let controller = lock(&self.0.controller);
-        let (total, headroom) = self.media_allocation(&controller);
+        let (total, headroom, nominal) = self.media_allocation(&controller);
         drop(controller);
-        lock(&self.0.budget).media_rate(total, headroom)
+        self.encoder_rate(&lock(&self.0.budget), total, headroom, nominal)
     }
-    fn media_allocation(&self, controller: &super::congestion::Controller) -> (u32, u32) {
-        let target = controller.send_budget();
+    fn encoder_rate(&self, budget: &Budget, total: u32, headroom: u32, nominal: u32) -> u32 {
+        let rate = budget.media_rate(total, headroom);
+        if rate <= nominal {
+            return rate;
+        }
+        // Only the surplus pays the header margin. A thin link gets exactly
+        // the pre-extension media budget, not a second percentage cut.
+        let payload = self.0.payload_per_mille.load(Ordering::Relaxed);
+        let payload = nominal.max((u64::from(rate) * payload / 1000) as u32);
+        // A marginal surplus belongs to pacing and repair. Apply the same
+        // 10% / 10 Mbps threshold even if the driver opens mid-ramp.
+        if crate::media::encoding::rate::bitrate_changed(nominal, payload) {
+            payload
+        } else {
+            nominal
+        }
+    }
+    fn media_allocation(&self, controller: &super::congestion::Controller) -> (u32, u32, u32) {
+        let target = self.video_budget(controller.send_budget());
         let streams = lock(&self.0.allocations);
         let total = super::allocation::share(
             &streams,
@@ -682,14 +799,15 @@ impl Transport {
         } else {
             0
         };
-        (total, headroom)
+        let nominal = streams.get(&self.0.index).map_or(0, |b| b.maximum);
+        (total, headroom, nominal)
     }
     pub(crate) fn automatic_rates(&self) -> super::parameters::NetworkSample {
         let (target, lower, loss, generation) = lock(&self.0.controller).estimates();
 
         super::parameters::NetworkSample {
-            probe: self.allocation(target, super::allocation::View::Probe),
-            lower: self.allocation(lower, super::allocation::View::Probe),
+            probe: self.allocation(self.video_budget(target), super::allocation::View::Probe),
+            lower: self.allocation(self.video_budget(lower), super::allocation::View::Probe),
             loss,
             generation,
         }
@@ -774,12 +892,22 @@ impl Transport {
         } else {
             0
         };
-        PACKET_LIMIT.saturating_sub(header + repair.max(2))
+        let payload = PACKET_LIMIT.saturating_sub(header + repair.max(2));
+        if payload != 0 {
+            self.0.payload_per_mille.store(
+                (1000 * payload / self.wire_size(header + payload)) as u64,
+                Ordering::Relaxed,
+            );
+        }
+        payload
     }
     pub(crate) fn media_ready(&self) -> bool {
         lock(&self.0.history).primary.is_some()
     }
     pub(crate) fn network(&self, available: bool) {
+        if !available {
+            self.0.audio_repair_bps.store(0, Ordering::Release);
+        }
         if self.0.network.swap(available, Ordering::AcqRel) != available {
             lock(&self.0.automatic).reset_samples();
         }
@@ -789,8 +917,10 @@ impl Transport {
         }
         self.0.feedback_wake.notify_waiters();
     }
-    pub(crate) fn route_changed(&self, udp_lan: bool) {
-        lock(&self.0.controller).route_changed(udp_lan);
+    pub(crate) fn route_changed(&self, local_start: bool) {
+        self.0.rtt_us.store(0, Ordering::Relaxed);
+        self.0.audio_repair_bps.store(0, Ordering::Release);
+        lock(&self.0.controller).route_changed(local_start);
         lock(&self.0.automatic).reset_samples();
         for stream in self.streams() {
             lock(&stream.0.budget).reset(true);
@@ -824,8 +954,10 @@ impl Transport {
             for stream in self.streams() {
                 // Probe headroom is only an observation for automatic quality.
                 // Repair budgets must use the same ordinary share as media.
-                let allocation =
-                    stream.allocation(controller.send_budget(), super::allocation::View::Media);
+                let allocation = stream.allocation(
+                    stream.video_budget(controller.send_budget()),
+                    super::allocation::View::Media,
+                );
                 stream.0.repair_rate.store(
                     lock(&stream.0.send_rate).limit(allocation),
                     Ordering::Release,
@@ -858,7 +990,7 @@ impl Transport {
             if report_at.elapsed() >= Duration::from_secs(5) {
                 let span = report_at.elapsed().as_secs_f64();
                 for stream in self.streams() {
-                    let (allocation, headroom) = stream.media_allocation(&controller);
+                    let (allocation, headroom, nominal) = stream.media_allocation(&controller);
                     let budget = lock(&stream.0.budget);
                     let totals = budget.sent_totals();
                     let rates = reported_bytes
@@ -872,7 +1004,9 @@ impl Transport {
                     tracing::info!(
                         stream = stream.0.index,
                         allocation_bps = allocation,
-                        encoder_allocation_bps = budget.media_rate(allocation, headroom),
+                        preset_bps = nominal,
+                        encoder_allocation_bps =
+                            stream.encoder_rate(&budget, allocation, headroom, nominal),
                         sample_ms = (span * 1000.0).round() as u64,
                         media_wire_bps = rates.map(|r| r[0]),
                         rtx_wire_bps = rates.map(|r| r[1]),
@@ -885,6 +1019,11 @@ impl Transport {
                     target_bps = controller.target,
                     pacing_bps = (controller.pacing_limits().0 * 8.0) as u32,
                     short_term_bps = controller.send_budget(),
+                    forward_queue_ms = controller.delivery.queue_ms(),
+                    audio_repair_bps = self.0.audio_repair_bps.load(Ordering::Acquire),
+                    clean_lan = controller.clean_lan(),
+                    probing_recovery = controller.recovering(),
+                    playout_pressure = controller.smooth_playout(),
                     random_loss = controller.random_loss(),
                     feedback_stalled = controller.feedback_stalled(),
                     burst_loss = controller.burst_loss(),
@@ -1010,15 +1149,7 @@ impl Transport {
             }
             let (rate, burst) = lock(&self.0.controller).pacing_limits();
             let mut pacer = self.0.pacer.lock().await;
-            let now = Instant::now();
-            pacer.debt =
-                (pacer.debt - now.duration_since(pacer.at).as_secs_f64() * pacer.rate).max(0.0);
-            pacer.at = now;
-            if pacer.debt == 0.0 {
-                pacer.draining = false;
-                pacer.group = pacer.group.wrapping_add(1);
-            }
-            pacer.rate = rate;
+            pacer.advance(Instant::now(), rate);
             // T38197A: send a burst, then repay the full media debt. Idle
             // time cannot accumulate credit for a later oversized burst.
             if !pacer.draining && pacer.debt < burst {
@@ -1261,6 +1392,17 @@ impl Transport {
             }]
             .fetch_add(1, Ordering::Relaxed);
             lock(&self.0.budget).record(kind, wire);
+            if matches!(kind, Kind::Probe) {
+                let rate = {
+                    let controller = lock(&self.0.controller);
+                    controller
+                        .charge_probes()
+                        .then(|| controller.pacing_limits().0)
+                };
+                if let Some(rate) = rate {
+                    self.0.pacer.lock().await.probe(Instant::now(), rate, wire);
+                }
+            }
             if primary {
                 self.remember(&packet);
                 self.fec_source(&packet);
@@ -1292,7 +1434,7 @@ impl Transport {
         let (loss, rtt, target, interleave) = {
             let c = lock(&self.0.controller);
             let target = c.send_budget();
-            let interleave = self.0.interleaved_fec
+            let interleave = self.0.extensions.interleaved_fec
                 && can_interleave
                 && c.burst_loss()
                 && !c.feedback_stalled()
@@ -1748,9 +1890,17 @@ impl Transport {
             if stored.serial != repair.serial || Instant::now() >= deadline {
                 return Ok(());
             }
+            // Ignore a burst of duplicate NACKs, but allow the first retry
+            // to beat a full high-RTT round trip if the repair itself was lost.
+            // Subsequent attempts still use the full RTT and repair budget.
+            let cooldown = if stored.repairs == 1 {
+                (rtt.saturating_mul(3) / 4).clamp(10_000, 80_000)
+            } else {
+                rtt.max(10_000)
+            };
             if stored
                 .repair_at
-                .is_some_and(|at| rtt > 0 && at.elapsed() < Duration::from_micros(rtt))
+                .is_some_and(|at| at.elapsed() < Duration::from_micros(cooldown))
             {
                 return Ok(());
             }
@@ -1850,13 +2000,13 @@ fn keyframe_tail_precedes_repeated_old_delta_repair() {
     );
 }
 
-#[tokio::test]
-async fn pacer_wakes_competitors_and_releases_cancelled_tickets() {
+#[cfg(test)]
+fn test_transport(adaptive_playout: bool) -> Transport {
     // This in-memory handle has no account, store or network connection.
     let handle = super::Handle::default();
     handle.set_allowed(true);
     let request = handle.subscribe().borrow().clone().unwrap();
-    let stream = Transport::new(
+    Transport::new(
         handle.lease(&request),
         CancellationToken::new(),
         super::parameters::Bounds {
@@ -1864,18 +2014,184 @@ async fn pacer_wakes_competitors_and_releases_cancelled_tickets() {
             initial: 2_000_000,
             maximum: 4_000_000,
             probe: 4_000_000,
+            expanded: 0,
         },
         Default::default(),
-        false,
-        true,
+        super::peer::MediaExtensions {
+            sparse_repeats: true,
+            adaptive_playout,
+            audio_red: adaptive_playout,
+            ..Default::default()
+        },
         Default::default(),
+    )
+}
+
+#[test]
+fn expanded_video_uses_only_measured_capacity_after_headers() {
+    let stream = test_transport(false);
+    let nominal = 12_000_000;
+    let mut bounds = lock(&stream.0.allocations)[&0];
+    bounds.maximum = nominal;
+    bounds.expanded = 500_000_000;
+    stream.configure(bounds);
+    let payload = stream.payload_limit(48, 32);
+    let rate = |target| {
+        lock(&stream.0.controller).target = target;
+        stream.media_rate()
+    };
+    assert_eq!(rate(3_000_000), 3_000_000);
+    assert_eq!(rate(nominal), nominal);
+    assert_eq!(rate(13_500_000), nominal);
+    let available = rate(100_000_000);
+    assert!(available > 90_000_000 && available < 100_000_000);
+    assert!(
+        u64::from(available) * stream.wire_size(48 + payload) as u64
+            <= 100_000_000 * payload as u64
     );
+    bounds.expanded = 0;
+    stream.configure(bounds);
+    assert_eq!(rate(100_000_000), nominal);
+}
+
+#[test]
+fn text_refinement_never_raises_the_motion_rate_under_congestion() {
+    let stream = test_transport(true);
+    let rates = |ms| stream.capture_rates(60, false, Duration::from_millis(ms));
+    assert_eq!(rates(0), (60, 30));
+    let mut bounds = lock(&stream.0.allocations)[&0];
+    bounds.expanded = 100_000_000;
+    stream.configure(bounds);
+    assert_eq!(rates(0), (60, 30));
+    lock(&stream.0.controller).target = 12_000_000;
+    assert_eq!(rates(0), (60, 60));
+    assert_eq!(rates(199), (60, 60));
+    assert_eq!(rates(200), (60, 30));
+    {
+        let mut c = lock(&stream.0.controller);
+        c.target = 4_000_000;
+        let mut arrival = 0;
+        for seq in 0..400 {
+            arrival += if seq < 200 { 1000 } else { 3000 };
+            c.delivery
+                .observe(seq, seq * 1000, Some(arrival), 1000, arrival, 4_000_000);
+        }
+        assert!((2_000_000..3_000_000).contains(&c.send_budget()));
+    }
+    let (active, idle) = rates(0);
+    assert!(active < 60 && idle <= 30);
+}
+
+#[test]
+fn only_negotiated_low_latency_receivers_space_burst_decodes() {
+    for supported in [false, true] {
+        let stream = test_transport(supported);
+        assert_eq!(&stream.playout_delay()[..], &[0, 0, 0]);
+        lock(&stream.0.controller).loss = 0.03;
+        assert_eq!(&stream.playout_delay()[..], &[0, 0, u8::from(supported)]);
+        stream.fps(144);
+        assert_eq!(&stream.playout_delay()[..], &[0, 0, 0]);
+    }
+}
+
+#[test]
+fn probe_debt_is_bounded_and_never_forgives_real_media() {
+    let now = Instant::now();
+    let mut pacer = Pacer {
+        at: now,
+        rate: 1_000_000.0,
+        debt: 0.0,
+        draining: false,
+        group: 1,
+    };
+    for _ in 0..20 {
+        pacer.probe(now, 1_000_000.0, 1000);
+    }
+    assert_eq!(pacer.debt, 4000.0);
+    assert!(pacer.draining);
+    pacer.debt = 9100.0;
+    pacer.probe(now, 1_000_000.0, 1000);
+    assert_eq!(pacer.debt, 9100.0);
+}
+
+#[test]
+fn audio_repair_uses_spare_budget_only_on_a_negotiated_lossy_path() {
+    let stream = test_transport(true);
+    stream.network(true);
+    let config = AudioConfig::negotiated("stereo=1;useinbandfec=1", None).unwrap();
+    stream.audio_budget(Some(config));
+    let base = stream.media_rate();
+    {
+        let mut c = lock(&stream.0.controller);
+        c.delivery.last_feedback = Some(1_000_000);
+        c.delivery.last_loss = Some(1_000_000);
+    }
+    stream.audio_budget(Some(config));
+    assert!(!stream.audio_repair());
+    stream.0.audio_red.store(true, Ordering::Release);
+    stream.audio_budget(Some(config));
+    assert!(stream.audio_repair());
+    assert_eq!(stream.audio_rate(config), 128_000);
+    assert_eq!(base - stream.media_rate(), 130_000);
+    lock(&stream.0.controller).target = 600_000;
+    stream.audio_budget(Some(config));
+    assert!(!stream.audio_repair());
+    {
+        let mut c = lock(&stream.0.controller);
+        c.target = 2_000_000;
+        c.delivery.last_feedback = Some(0);
+    }
+    stream.audio_budget(Some(config));
+    assert!(!stream.audio_repair());
+    stream.negotiate_audio(&[]);
+    assert!(!stream.audio_red());
+}
+
+#[tokio::test]
+async fn audio_bypasses_video_and_pays_for_headers_once() {
+    struct Encrypted;
+    #[async_trait]
+    impl RTPWriter for Encrypted {
+        async fn write(&self, packet: &Packet, _: &Attributes) -> Result<usize> {
+            Ok(packet.marshal_size() + 16)
+        }
+    }
+    let stream = test_transport(true);
+    stream.network(true);
+    let pending = stream.ticket(1, 1000);
+    let writer = AudioWriter {
+        parent: Arc::new(Encrypted),
+        transport: stream.clone(),
+        tcc: 3,
+    };
+    let mut packet = Packet::default();
+    packet.payload = Bytes::from(vec![0; 320]);
+    let size = writer.write(&packet, &Attributes::new()).await.unwrap();
+    assert!(pending.first());
+    assert_eq!(stream.0.pacer.lock().await.debt, (size + 28) as f64);
+    let config = AudioConfig::negotiated("stereo=1", Some(20)).unwrap();
+    stream.audio_budget(Some(config));
+    let reserved = lock(&stream.0.allocations)[&usize::MAX].maximum;
+    assert_eq!(reserved, (size as u32 + 28) * 8 * 50);
+    assert_eq!(stream.audio_rate(config), 128_000);
+    stream.audio_budget(None);
+    assert!(!lock(&stream.0.allocations).contains_key(&usize::MAX));
+}
+
+#[tokio::test]
+async fn pacer_wakes_competitors_and_releases_cancelled_tickets() {
+    let stream = test_transport(false);
     let second = stream.fork(1);
     let revision = stream.negotiation();
     second.renegotiated();
     assert_ne!(stream.negotiation(), revision);
     assert!(second.sparse_repeats());
 
+    let before = stream.media_rate();
+    let queued = stream.queued_frame(100_000);
+    assert_ne!(before, 0);
+    assert_eq!(stream.media_rate(), before);
+    drop(queued);
     let media = stream.ticket(2, 0);
     let next = second.ticket(2, 0);
     assert!(media.first() && !next.first());
@@ -2157,8 +2473,24 @@ impl RTPWriter for AudioWriter {
         {
             return Ok(0);
         }
+        let _priority = self.transport.ticket(0, 0);
         let _egress = tokio::select! { _=shared.cancel.cancelled()=>return Err(Error::ErrIoEOF), guard=shared.egress.lock()=>guard };
+        if !shared.network.load(Ordering::Acquire) || !shared.lease.requested() {
+            return Ok(0);
+        }
         let mut packet = packet.clone();
+        if let Some(&primary_len) = attributes.get(&red::ATTRIBUTE) {
+            if self.transport.audio_red()
+                && packet.header.payload_type == red::OPUS
+                && packet.marshal_size() + 8 <= PACKET_LIMIT
+            {
+                packet.header.payload_type = red::PT;
+            } else {
+                packet.payload = packet
+                    .payload
+                    .slice(packet.payload.len().saturating_sub(primary_len)..);
+            }
+        }
         let seq = if self.tcc != 0 {
             let seq = lock(&shared.controller).next_sequence();
             packet.header.set_extension(
@@ -2171,15 +2503,22 @@ impl RTPWriter for AudioWriter {
         };
         let size = tokio::select! { _=shared.cancel.cancelled()=>return Err(Error::ErrIoEOF), result=self.parent.write(&packet,attributes)=>result? };
         if size > 0 {
-            if let Some(seq) = seq {
-                lock(&shared.controller).sent(
-                    seq,
-                    self.transport.wire_size(size),
-                    PacedPacketInfo::default(),
-                    None,
-                    true,
-                );
-            }
+            // The SRTP writer returns the encrypted length. Audio goes first,
+            // but video must repay its share of the same wire budget.
+            let wire = size + self.transport.network_overhead();
+            shared
+                .audio_header
+                .store(packet.header.marshal_size() as u64, Ordering::Relaxed);
+            let rate = {
+                let mut controller = lock(&shared.controller);
+                if let Some(seq) = seq {
+                    controller.sent(seq, wire, PacedPacketInfo::default(), None, true);
+                }
+                controller.pacing_limits().0
+            };
+            let mut pacer = shared.pacer.lock().await;
+            pacer.advance(Instant::now(), rate);
+            pacer.debt += wire as f64;
         }
         Ok(size)
     }

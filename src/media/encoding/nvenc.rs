@@ -637,18 +637,52 @@ fn set_rate(
     buffer_fps: u32,
     size: (u32, u32),
 ) {
-    config.rcParams.averageBitRate = rate.target;
     config.rcParams.maxBitRate = rate.peak.max(rate.target);
     // VBV is a bit allocation window, not queued input frames. A time floor
     // preserves detail during IDR recovery at high FPS; retain the existing
     // larger allowance when input FPS is low. No startup buffering is added.
     let frames = if codec == Codec::Av1 { 1 } else { 5 };
-    config.rcParams.vbvBufferSize = (u64::from(rate.target) * frames / u64::from(buffer_fps.max(1)))
-        .max(u64::from(rate.target) / 8)
-        .min(u64::from(u32::MAX)) as u32;
+    let nominal = rate.target.min(rate.quality_target.bitrate);
+    let extra = rate.target - nominal;
+    let window = |bps: u32| {
+        let bits = u64::from(bps);
+        (bits * frames / u64::from(buffer_fps.max(1))).max(bits / 8)
+    };
+    // VBR may spend the full measured peak. Do not turn the entire
+    // surplus into one 125 ms scene cut: the next input would sit behind it.
+    let one_frame = u64::from(extra) / u64::from(rate.fps.clamp(1, 60));
+    let (reserve, extra_bits) = if rate.quality_target.fps > 60 {
+        // At high refresh, preserve the nominal VBV slope through small
+        // increases. Keep enough working space for several short frames.
+        let protected = window(extra.min(nominal / 3));
+        (
+            extra.saturating_sub(nominal.saturating_mul(2)) / 4,
+            protected.max(u64::from(extra) / 30),
+        )
+    } else if codec == Codec::Av1 {
+        (extra / 4, one_frame)
+    } else {
+        // AVC/HEVC need room to refine text on modest links. Allow two
+        // 60 Hz frames of surplus up to one megabit, always at least one
+        // frame. Beyond that point, ease in up to 25% peak headroom.
+        let bonus = extra.min(30_000_000);
+        let reserve = ((extra - bonus) / 2).min(extra / 4);
+        (reserve, one_frame.max(u64::from(bonus) / 30))
+    };
+    config.rcParams.averageBitRate = rate.target - reserve;
+    config.rcParams.vbvBufferSize = (window(nominal) + extra_bits).min(u64::from(u32::MAX)) as u32;
     config.rcParams.vbvInitialDelay = 0;
     if codec == Codec::Av1 {
-        let qp = av1_minimum_qp(rate.quality_target.bitrate, size, rate.quality_target.fps);
+        let quality = rate.quality_target;
+        let floor = av1_minimum_qp(quality.bitrate, size, quality.fps);
+        let qp = if extra > 0 {
+            // Fully unlocking near-lossless coding can turn a text scroll
+            // into a multi-burst frame. Retain a small precision floor,
+            // without ever raising the one requested by the user.
+            av1_minimum_qp(rate.target, size, quality.fps).max(floor.min(6))
+        } else {
+            floor
+        };
         config.rcParams.set_enableMinQP(u32::from(qp != 0));
         config.rcParams.minQP = nv::NV_ENC_QP {
             qpInterP: qp,
@@ -657,8 +691,39 @@ fn set_rate(
         };
     }
 }
+#[test]
+fn spare_capacity_preserves_the_preset_window_without_funding_a_full_extra_burst() {
+    let mut config = nv::NV_ENC_CONFIG::default();
+    let nominal = 12_000_000;
+    for (target, average, extra_bits) in [
+        (6_000_000, 6_000_000, 0),
+        (nominal, nominal, 0),
+        (36_000_000, 36_000_000, 800_000),
+        (60_000_000, 51_000_000, 1_000_000),
+        (90_000_000, 70_500_000, 1_300_000),
+    ] {
+        let rate = Rate {
+            target,
+            peak: target,
+            fps: 60,
+            quality: 3,
+            quality_target: super::QualityTarget {
+                bitrate: nominal,
+                fps: 60,
+            },
+        };
+        set_rate(&mut config, Codec::H265, rate, 60, (1920, 1080));
+        assert_eq!(config.rcParams.maxBitRate, target);
+        assert_eq!(config.rcParams.averageBitRate, average);
+        assert_eq!(
+            config.rcParams.vbvBufferSize,
+            target.min(nominal) / 8 + extra_bits
+        );
+    }
+}
+
 fn av1_minimum_qp(bitrate: u32, size: (u32, u32), fps: u32) -> u32 {
-    // The selected ceiling/FPS stay stable through congestion and idle input.
+    // Baseline quality/FPS stay stable; use any negotiated surplus for precision.
     // One policy for every tier, custom rate and bit depth. Keep the measured
     // conservative floor at <=0.1 bits/pixel/frame, then smoothly release it
     // by 0.2 so a generous budget can still improve precision. This limits

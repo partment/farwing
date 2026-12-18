@@ -6,7 +6,30 @@ use serde_json::Value;
 
 pub const MAX_MESSAGE: usize = 256 * 1024;
 
-pub(crate) const MOTION_CHANNEL: &str = "OPENUUYC_MOTION_V1";
+pub(crate) mod compact;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Motion {
+    Original,
+    Compact,
+    PositionedPress,
+}
+impl Motion {
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Original => "OPENUUYC_MOTION_V1",
+            Self::Compact => "OPENUUYC_MOTION_V2",
+            Self::PositionedPress => "OPENUUYC_MOTION_V3",
+        }
+    }
+
+    pub fn from_label(label: &str) -> Option<Self> {
+        [Self::Original, Self::Compact, Self::PositionedPress]
+            .into_iter()
+            .find(|v| v.label() == label)
+    }
+}
+
 /// The ordered channel establishes an anchor. Only position previews may
 /// arrive unordered, and only while that same anchor is still current.
 #[derive(Clone, Copy, Serialize, Deserialize)]

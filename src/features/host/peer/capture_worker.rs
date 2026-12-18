@@ -192,7 +192,8 @@ pub(super) fn capture_loop(
             *active = wanted;
         }
 
-        if let Some(policy) = media_policy.as_ref().map(|policy| *policy.borrow()) {
+        let policy = media_policy.as_ref().map(|policy| *policy.borrow());
+        if let Some(policy) = policy {
             let requested = (wanted, policy);
             if let Some((previous, effective)) = effective_config
                 && requested == previous
@@ -331,12 +332,22 @@ pub(super) fn capture_loop(
             // quality budget and QoS label, not only the GPU texture size.
             wanted.quality = wanted.quality.min(maximum_quality);
         }
-        let bounds = wanted.bitrate_bounds(budget_size, initial_auto);
+        let mut bounds = wanted.bitrate_bounds(budget_size, initial_auto);
+        if transport.video_headroom()
+            && let Some(policy) = policy
+        {
+            bounds.expanded = policy.video_headroom(&wanted);
+        }
         if automatic.is_some() {
             wanted.quality = wanted.auto_quality;
         }
         let quality_target = crate::features::host::format::QualityTarget {
-            bitrate: bounds.maximum,
+            // QSV needs a constant scale and VBV across bitrate changes.
+            bitrate: if candidate.capability.backend == Backend::Intel {
+                bounds.media_maximum()
+            } else {
+                bounds.maximum
+            },
             fps: wanted.fps,
         };
         if wanted.sending && wanted.capturing {
@@ -397,7 +408,7 @@ pub(super) fn capture_loop(
             // same policy and reread settings after either native open path.
             continue;
         }
-        if transport.media_rate().min(bounds.maximum)
+        if transport.media_rate().min(bounds.media_maximum())
             < crate::features::host::parameters::MIN_ENCODER_RATE
         {
             // Keep source/cursor/recovery observations alive during a transport
@@ -462,7 +473,7 @@ pub(super) fn capture_loop(
         // 用一个能建起来的下限起步；真正的码率每帧由 submit 时的 rate 重配。
         let initial_peak = transport
             .media_rate()
-            .min(bounds.maximum)
+            .min(bounds.media_maximum())
             .max(crate::features::host::parameters::MIN_ENCODER_RATE);
         let pipeline_target = desktop
             .as_ref()
@@ -557,7 +568,14 @@ pub(super) fn capture_loop(
                 }
             }
         }
-        let (capture_fps, idle_fps) = transport.capture_rates(wanted.fps, wanted.background_track);
+        let capture_started = Instant::now();
+        if last_frame.is_none() || changed {
+            last_change = capture_started;
+            last_repeat_tick = None;
+        }
+        let quiet = capture_started.saturating_duration_since(last_change);
+        let (capture_fps, idle_fps) =
+            transport.capture_rates(wanted.fps, wanted.background_track, quiet);
         transport.fps(capture_fps);
         // Recheck the link even if its temporary allowance falls to a few FPS.
         let wait_ms = ((1000.0 / f64::from(capture_fps)).round() as u32).clamp(1, 100);
@@ -569,15 +587,10 @@ pub(super) fn capture_loop(
                 next_frame_at = Some(last + period);
             }
         }
-        let capture_started = Instant::now();
-        if last_frame.is_none() || changed {
-            last_change = capture_started;
-            last_repeat_tick = None;
-        }
         let idle_fps = repeat_rate(
             idle_fps,
             transport.sparse_repeats(),
-            capture_started.saturating_duration_since(last_change),
+            quiet,
             keyframe.load(Ordering::Acquire),
         );
         // AcquireNextFrame already blocks until the next desktop present (or
@@ -644,7 +657,7 @@ pub(super) fn capture_loop(
                     _ => raw.captured + period,
                 });
             }
-            let peak = transport.media_rate().min(bounds.maximum);
+            let peak = transport.media_rate().min(bounds.media_maximum());
             let codec_minimum = crate::features::host::parameters::MIN_ENCODER_RATE;
             if peak < codec_minimum {
                 continue;
@@ -876,7 +889,7 @@ pub(super) fn capture_loop(
                 _ => frame.captured + period,
             });
         }
-        let peak = transport.media_rate().min(bounds.maximum);
+        let peak = transport.media_rate().min(bounds.media_maximum());
         // A zero/tiny allocation is a transport pause, not an encoder failure.
         // Do not fabricate bandwidth by clamping it back to a quality floor.
         let codec_minimum = crate::features::host::parameters::MIN_ENCODER_RATE;

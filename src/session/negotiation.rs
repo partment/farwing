@@ -91,6 +91,7 @@ fn build_control_frames_with_id(
         "control_id": app_control_id,
         "openuuyc_audio_only": purpose == ControlPurpose::Audio,
         "openuuyc_audio_control": 1,
+        "openuuyc_audio_red": 1,
         "openuuyc_display_geometry": 1,
         // 终端会话必须把 BINARY_DATA_CHANNEL 留给 TERM 帧；被控端看到
         // 这个扩展就会把同一条通道绑定到诊断下载，终端请求没人接。
@@ -99,6 +100,10 @@ fn build_control_frames_with_id(
         "openuuyc_interleaved_fec": 1,
         "openuuyc_sparse_repeats": 1,
         "openuuyc_input_sync": 1,
+        "openuuyc_compact_input": 1,
+        "openuuyc_positioned_press": 1,
+        "openuuyc_adaptive_playout": 1,
+        "openuuyc_video_headroom": 1,
         "device_capability": decoder_support
     });
     if let Some(limit) = public_bitrate_limit_mbps {
@@ -337,6 +342,12 @@ mod tests {
         let streamer: serde_json::Value =
             serde_json::from_str(event[1]["streamer_data"].as_str().unwrap())?;
         assert_eq!(streamer["openuuyc_sparse_repeats"].as_u64(), Some(1));
+        assert_eq!(streamer["openuuyc_audio_red"].as_u64(), Some(1));
+        assert_eq!(streamer["openuuyc_input_sync"].as_u64(), Some(1));
+        assert_eq!(streamer["openuuyc_compact_input"].as_u64(), Some(1));
+        assert_eq!(streamer["openuuyc_positioned_press"].as_u64(), Some(1));
+        assert_eq!(streamer["openuuyc_adaptive_playout"].as_u64(), Some(1));
+        assert_eq!(streamer["openuuyc_video_headroom"].as_u64(), Some(1));
         Ok(())
     }
 

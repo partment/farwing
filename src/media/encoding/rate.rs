@@ -96,7 +96,7 @@ impl Controller {
         self.applied = update;
     }
 }
-fn bitrate_changed(previous: u32, wanted: u32) -> bool {
+pub(crate) fn bitrate_changed(previous: u32, wanted: u32) -> bool {
     if previous == wanted {
         return false;
     }

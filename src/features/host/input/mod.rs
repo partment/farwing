@@ -111,13 +111,20 @@ fn named_screen(event: &wire::Event) -> Option<i32> {
 
 struct Envelope {
     generation: u64,
+    // A positioned press is one queue item. Never coalesce away its point
+    // or execute the button alone if the layout changes.
+    press: Option<u8>,
     event: wire::Event,
     geometry: Geometry,
     queued_at: std::time::Instant,
 }
 impl Envelope {
     fn coalesce(&mut self, next: &Self) -> bool {
-        if self.generation != next.generation || self.geometry != next.geometry {
+        if self.press.is_some()
+            || next.press.is_some()
+            || self.generation != next.generation
+            || self.geometry != next.geometry
+        {
             return false;
         }
         match (&mut self.event, &next.event) {
@@ -153,7 +160,6 @@ struct Gate {
     last_execution: Duration,
     drag_pointer: bool,
     position: Option<(wire::Position, Geometry, u64)>,
-    input_sync: bool,
     last_snapshot: u64,
 }
 impl Gate {
@@ -194,13 +200,17 @@ impl Gate {
     }
     fn batch(&mut self, first: Envelope) -> (u64, Geometry, Vec<wire::Event>) {
         let mut events = Vec::with_capacity(MAX_BATCH);
-        let moving = motion(&first.event);
+        let moving = first.press.is_none() && motion(&first.event);
         events.push(first.event);
+        if let Some(button) = first.press {
+            events.push(wire::Event::Button { button, down: true });
+        }
         while moving
             && events.len() < MAX_BATCH
             && self.pending.front().is_some_and(|next| {
                 next.generation == first.generation
                     && next.geometry == first.geometry
+                    && next.press.is_none()
                     && motion(&next.event)
             })
         {
@@ -217,6 +227,7 @@ impl Gate {
 }
 struct Shared {
     gate: Mutex<Gate>,
+    motion: std::sync::OnceLock<wire::Motion>,
     lease: Lease,
     cancel: CancellationToken,
     connected: Arc<AtomicBool>,
@@ -250,6 +261,7 @@ impl Session {
         let (tx, rx) = mpsc::sync_channel(1);
         let shared = Arc::new(Shared {
             gate: Default::default(),
+            motion: Default::default(),
             lease,
             cancel,
             connected,
@@ -337,22 +349,51 @@ impl Receiver {
         let mut gate = lock(&self.shared.gate);
         gate.generation = gate.generation.wrapping_add(1);
     }
-    /// Return true for input envelopes, including rejected/unknown JSON actions.
-    /// Never route malformed input into another business handler or log payloads.
-    pub(crate) fn enable_input_sync(&self) {
-        lock(&self.shared.gate).input_sync = true;
+    pub(crate) fn enable_input_sync(&self, motion: wire::Motion) {
+        let _ = self.shared.motion.set(motion);
     }
     pub(crate) fn preview(&self, bytes: &[u8]) {
-        if let Some(p) = wire::Position::decode(bytes).filter(|p| p.revision != 0) {
-            self.enqueue(None, p.event(), Some(p));
+        let Some(version) = self.shared.motion.get() else {
+            return;
+        };
+        let position = match version {
+            wire::Motion::Original => wire::Position::decode(bytes).filter(|p| p.revision != 0),
+            wire::Motion::Compact | wire::Motion::PositionedPress => {
+                wire::compact::read_preview(bytes)
+            }
+        };
+        if let Some(p) = position {
+            self.enqueue(None, p.event(), Some(p), None);
         }
     }
+    /// Consume malformed input here instead of passing it to a business handler.
     pub fn receive(&self, stream: u16, bytes: &[u8]) -> Result<bool> {
-        let position = wire::Position::decode(bytes).filter(|p| p.revision == 0);
-        let json = bytes.iter().find(|b| !b.is_ascii_whitespace()) == Some(&b'{');
-        let parsed = if let Some(p) = position {
+        let mut position = None;
+        let mut press = None;
+        let parsed = if bytes.starts_with(wire::compact::PREFIX) {
+            let version = self.shared.motion.get();
+            if version == Some(&wire::Motion::PositionedPress)
+                && let Some((point, button)) = wire::compact::read_press(bytes)
+            {
+                press = Some(button);
+                Ok(Some(point))
+            } else if matches!(
+                version,
+                Some(wire::Motion::Compact | wire::Motion::PositionedPress)
+            ) && let Some((event, anchor)) = wire::compact::decode(bytes)
+            {
+                position = anchor;
+                Ok(Some(event))
+            } else {
+                return Ok(true);
+            }
+        } else if bytes.starts_with(wire::Position::PREFIX) {
+            let Some(p) = wire::Position::decode(bytes).filter(|p| p.revision == 0) else {
+                return Ok(true);
+            };
+            position = Some(p);
             Ok(Some(p.event()))
-        } else if json {
+        } else if bytes.iter().find(|b| !b.is_ascii_whitespace()) == Some(&b'{') {
             wire::json(
                 bytes,
                 crate::protocol::peer_platform::LOCAL_ACCOUNT_PLATFORM,
@@ -386,7 +427,7 @@ impl Receiver {
                 }
             });
         }
-        self.enqueue(Some(stream), event, position);
+        self.enqueue(Some(stream), event, position, press);
         Ok(true)
     }
     pub fn receive_action(&self, bytes: &[u8]) -> Result<bool> {
@@ -396,10 +437,16 @@ impl Receiver {
         let Some(event) = crate::features::stream_control::publisher::input_action(bytes)? else {
             return Ok(false);
         };
-        self.enqueue(None, event, None);
+        self.enqueue(None, event, None, None);
         Ok(true)
     }
-    fn enqueue(&self, stream: Option<u16>, event: wire::Event, position: Option<wire::Position>) {
+    fn enqueue(
+        &self,
+        stream: Option<u16>,
+        event: wire::Event,
+        position: Option<wire::Position>,
+        press: Option<u8>,
+    ) {
         let mut gate = lock(&self.shared.gate);
         if gate.drag_pointer && motion(&event) {
             return;
@@ -427,17 +474,18 @@ impl Receiver {
         if refused.is_some() {
             return;
         }
-        if position.is_some() && !gate.input_sync {
+        if position.is_some() && self.shared.motion.get().is_none() {
             return;
         }
         if let wire::Event::Sync(state) = &event {
-            if !gate.input_sync || state.serial <= gate.last_snapshot {
+            if self.shared.motion.get().is_none() || state.serial <= gate.last_snapshot {
                 return;
             }
             gate.last_snapshot = state.serial;
         }
         let item = Envelope {
             generation: gate.generation,
+            press,
             event,
             geometry: (self.shared.geometry)(),
             queued_at: std::time::Instant::now(),
@@ -754,6 +802,7 @@ fn layout_change_discards_old_backlog_without_merging_key_boundaries() {
     for i in 0..64 {
         gate.pending.push_back(Envelope {
             generation: 1,
+            press: None,
             event: if i == 32 {
                 wire::Event::Button {
                     button: 1,
@@ -775,4 +824,45 @@ fn layout_change_discards_old_backlog_without_merging_key_boundaries() {
         wire::Event::Button { down: false, .. }
     ));
     assert!(!gate.faulted);
+}
+
+#[test]
+fn positioned_press_is_one_layout_checked_item_between_motion_and_drag() {
+    let item = |x, press| Envelope {
+        generation: 1,
+        event: wire::Event::Absolute {
+            screen: Some(0),
+            x,
+            y: 0.5,
+        },
+        press,
+        geometry: Geometry::default(),
+        queued_at: std::time::Instant::now(),
+    };
+    let mut gate = Gate::default();
+    let mut prior = item(0.1, None);
+    let mut hit = item(0.2, Some(1));
+    let drag = item(0.3, None);
+    assert!(!prior.coalesce(&hit));
+    assert!(!hit.coalesce(&drag));
+    gate.pending.extend([hit, drag]);
+    assert_eq!(gate.batch(prior).2.len(), 1);
+    let hit = gate.pending.pop_front().unwrap();
+    assert!(matches!(
+        gate.batch(hit).2.as_slice(),
+        [
+            wire::Event::Absolute { x: 0.2, .. },
+            wire::Event::Button {
+                button: 1,
+                down: true
+            }
+        ]
+    ));
+    assert_eq!(gate.pending.len(), 1);
+    gate.pending.push_back(item(0.4, Some(1)));
+    gate.discard_old_motion(&Geometry {
+        current: 1,
+        ..Default::default()
+    });
+    assert!(gate.pending.is_empty());
 }

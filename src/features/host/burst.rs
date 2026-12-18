@@ -100,7 +100,7 @@ impl Burst {
             }
         }
     }
-    pub fn tick(&mut self, now: i64, rtt_us: i64) {
+    pub fn tick(&mut self, now: i64, rtt_us: i64, lan_budget: u32) {
         let timeout = (rtt_us.max(0) + 250_000).min(1_000_000);
         let ready: Vec<_> = self
             .pending
@@ -148,6 +148,26 @@ impl Burst {
         }
         let x = self.samples.iter().map(|s| s.bytes as f64).sum::<f64>() / n;
         let y = self.samples.iter().map(|s| s.loss).sum::<f64>() / n;
+        // A negotiated low-RTT LAN can already deliver full bursts for a
+        // second without loss. Let a small scroll update leave in one go,
+        // but never grant more than 8 ms of the verified rate or bypass
+        // the existing 128 kB ceiling. A reduced cap recovers normally.
+        let lan_limit = (lan_budget as usize / 1000).min(128_000);
+        if y == 0.0
+            && self.bytes >= 63_000
+            && self.bytes < lan_limit
+            && self
+                .samples
+                .iter()
+                .filter(|s| s.bytes >= self.bytes * 9 / 10)
+                .count()
+                >= 8
+        {
+            self.bytes = lan_limit;
+            self.increase_since = None;
+            self.changed = Some(now);
+            return;
+        }
         let (mut xx, mut yy, mut xy) = (0.0, 0.0, 0.0);
         for sample in &self.samples {
             let dx = sample.bytes as f64 - x;
@@ -196,5 +216,27 @@ impl Burst {
             self.changed = Some(now);
             self.increase_since = None;
         }
+    }
+}
+
+#[test]
+fn faster_lan_bursts_require_completed_groups_and_respect_previous_backoff() {
+    for (budget, original, delivered, expected) in [
+        (0, 63_000, true, 63_000),
+        (100_000_000, 63_000, true, 100_000),
+        (500_000_000, 63_000, true, 128_000),
+        (100_000_000, 63_000, false, 63_000),
+        (100_000_000, 50_000, true, 50_000),
+    ] {
+        let mut burst = Burst {
+            bytes: original,
+            ..Default::default()
+        };
+        for group in 0..9 {
+            burst.sent(group, group as i64, original, 1_000_000);
+            burst.feedback(group, group as i64, delivered || group != 4, 1_010_000);
+        }
+        burst.tick(1_020_000, 5_000, budget);
+        assert_eq!(burst.bytes, expected);
     }
 }

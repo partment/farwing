@@ -294,7 +294,7 @@ impl DataChannels {
     pub(super) fn attach_remote_channel(&self, channel: Arc<RTCDataChannel>) {
         let label = channel.label().to_owned();
         tracing::info!(%label, "remote UU data channel received");
-        if label == crate::features::host::input::wire::MOTION_CHANNEL {
+        if crate::features::host::input::wire::Motion::from_label(&label).is_some() {
             self.uu_kcp.bind_stream(channel.id(), false);
             *std_mutex_lock(&self.motion) = Arc::downgrade(&channel);
             std_mutex_lock(&self.incoming_channels).push(channel);
@@ -419,7 +419,10 @@ pub(super) async fn send_remote_input(
     stream_control: StreamControlHandle,
     motion: MotionChannel,
 ) {
-    use crate::features::{host::input::wire::Position, remote_input::InputEvent};
+    use crate::features::{
+        host::input::wire::{Motion, Position, compact},
+        remote_input::InputEvent,
+    };
     use crate::transport::uu_kcp::INPUT_SEND_BUDGET_BYTES;
     let mouse = stream_control.mouse().clone();
     let mut heartbeat = tokio::time::interval(Duration::from_millis(15));
@@ -456,6 +459,8 @@ pub(super) async fn send_remote_input(
         let fast = std_mutex_lock(&motion)
             .upgrade()
             .filter(|c| c.ready_state() == RTCDataChannelState::Open);
+        let version = fast.as_ref().and_then(|c| Motion::from_label(c.label()));
+        let compact = matches!(version, Some(Motion::Compact | Motion::PositionedPress));
         let send = async {
             let release = event.event.release();
             if !release {
@@ -473,23 +478,36 @@ pub(super) async fn send_remote_input(
                     && prior == epoch
                     && *screen == p.screen
                 {
-                    // Preview only during backpressure. The final position is always
-                    // submitted on CONTROL before any click or wheel event.
-                    let mut timer = tokio::time::interval(Duration::from_millis(8));
-                    timer.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
-                    loop {
+                    if compact {
+                        // Checkpoint continuous motion regularly. If CONTROL
+                        // is blocked, keep sending replaceable previews until
+                        // it has credit or a reliable input edge is waiting.
                         tokio::select! {
-                            biased;
-                            result = &mut capacity => { result?; break; }
-                            _ = timer.tick() => {
-                                anyhow::ensure!(mouse.refresh_pending(&mut event), "stale pointer");
-                                let InputEvent::Absolute { x, y, .. } = event.event else { unreachable!() };
-                                if (p.x, p.y) != (x, y) && fast.buffered_amount().await < 1024 {
-                                    p.x = x;
-                                    p.y = y;
-                                    p.revision += 1;
-                                    let bytes = Bytes::from(p.encode());
-                                    let _ = tokio::time::timeout(Duration::from_millis(2), fast.send(&bytes)).await;
+                            _ = preview_hover(&mouse, &mut event, fast, p) => capacity.await?,
+                            result = async {
+                                tokio::time::sleep(Duration::from_millis(80)).await;
+                                (&mut capacity).await
+                            } => result?,
+                        }
+                    } else {
+                        // V1 previews only during backpressure. The final position is always
+                        // submitted on CONTROL before any click or wheel event.
+                        let mut timer = tokio::time::interval(Duration::from_millis(8));
+                        timer.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+                        loop {
+                            tokio::select! {
+                                biased;
+                                result = &mut capacity => { result?; break; }
+                                _ = timer.tick() => {
+                                    anyhow::ensure!(mouse.refresh_pending(&mut event), "stale pointer");
+                                    let InputEvent::Absolute { x, y, .. } = event.event else { unreachable!() };
+                                    if (p.x, p.y) != (x, y) && fast.buffered_amount().await < 1024 {
+                                        p.x = x;
+                                        p.y = y;
+                                        p.revision += 1;
+                                        let bytes = Bytes::from(p.encode());
+                                        let _ = tokio::time::timeout(Duration::from_millis(2), fast.send(&bytes)).await;
+                                    }
                                 }
                             }
                         }
@@ -506,16 +524,26 @@ pub(super) async fn send_remote_input(
             let payload = if fast.is_some()
                 && let InputEvent::Absolute { screen, x, y } = event.event
             {
-                serial = serial.wrapping_add(1);
-                let p = Position {
-                    anchor: serial,
-                    revision: 0,
-                    screen,
-                    x,
-                    y,
-                };
-                anchor = Some((epoch, p));
-                p.encode()
+                if version == Some(Motion::PositionedPress)
+                    && let Some(button) = mouse.take_positioned_press(&mut event)
+                {
+                    compact::positioned_press(screen, x, y, button)
+                } else {
+                    serial = serial.wrapping_add(1);
+                    let p = Position {
+                        anchor: serial,
+                        revision: 0,
+                        screen,
+                        x,
+                        y,
+                    };
+                    anchor = Some((epoch, p));
+                    if compact {
+                        compact::anchor(p)
+                    } else {
+                        p.encode()
+                    }
+                }
             } else if fast.is_some()
                 && matches!(event.event, InputEvent::Heartbeat)
                 && (released
@@ -525,6 +553,8 @@ pub(super) async fn send_remote_input(
                 released = false;
                 last_snapshot = Some(std::time::Instant::now());
                 mouse.held_input(serial)
+            } else if compact {
+                compact::control(&event.event)
             } else {
                 event.event.encode()
             };
@@ -598,6 +628,64 @@ pub(super) async fn send_remote_input(
         }
         released |= result.is_ok() && event.event.release();
         mouse.complete(&event, result);
+    }
+}
+
+// Previews are disposable. The caller always submits the last exact
+// position reliably before it can dequeue a click, wheel or key.
+async fn preview_hover(
+    mouse: &crate::features::remote_input::RemoteInput,
+    event: &mut crate::features::remote_input::QueuedInputEvent,
+    fast: &RTCDataChannel,
+    mut position: crate::features::host::input::wire::Position,
+) {
+    use crate::features::{host::input::wire::compact, remote_input::InputEvent};
+    use tokio::time::{Instant, timeout};
+    let mut earliest = None;
+    loop {
+        if !timeout(
+            Duration::from_millis(12),
+            mouse.hover_ready(event.epoch, position.screen, earliest),
+        )
+        .await
+        .unwrap_or(false)
+            || !mouse.refresh_pending(event)
+        {
+            return;
+        }
+        let InputEvent::Absolute { x, y, .. } = event.event else {
+            return;
+        };
+        if (x, y) == (position.x, position.y) {
+            return;
+        }
+        let queued = fast.buffered_amount().await;
+        if fast.ready_state() != RTCDataChannelState::Open {
+            return;
+        }
+        if queued >= 1024 {
+            // A saturated fast path must not push every hover into CONTROL.
+            earliest = Some(Instant::now() + Duration::from_millis(8));
+            continue;
+        }
+        position.x = x;
+        position.y = y;
+        position.revision += 1;
+        let bytes = Bytes::copy_from_slice(&compact::preview(position));
+        if !matches!(
+            timeout(Duration::from_millis(2), fast.send(&bytes)).await,
+            Ok(Ok(_))
+        ) {
+            return;
+        }
+        let interval = if queued >= 512 {
+            8
+        } else if queued >= 256 {
+            4
+        } else {
+            2
+        };
+        earliest = Some(Instant::now() + Duration::from_millis(interval));
     }
 }
 

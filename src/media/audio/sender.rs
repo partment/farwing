@@ -27,6 +27,9 @@ pub(crate) trait Source: Send + Sync {
     fn current(&self, generation: u64) -> bool;
     fn stopped(&self) -> &AtomicBool;
     fn encoding(&self) -> Option<Encoding>;
+    fn audio_repair(&self) -> bool {
+        false
+    }
     fn frames(&self) -> &ArrayQueue<Frame>;
     fn wake(&self) -> &Notify;
     fn report_wake(&self) -> &Notify;
@@ -181,10 +184,15 @@ impl Transmitter {
         let mut encoding: Option<Encoding> = None;
         let mut pcm = Vec::with_capacity(RATE as usize * 2 * 120 / 1000);
         let mut first_timestamp = 0;
+        let mut packet_ms = 0;
         let mut first_capture = Instant::now();
         let mut next_timestamp = 0;
         let mut marker = true;
         let mut output = [0u8; super::encoder::MAX_PACKET];
+        let mut history = super::red::History::default();
+        let mut report = Instant::now();
+        let mut last_sent = None::<Instant>;
+        let (mut count, mut protected, mut max_gap, mut max_age) = (0u32, 0u32, 0, 0);
         loop {
             let wake = source.wake().notified();
             tokio::pin!(wake);
@@ -238,11 +246,20 @@ impl Transmitter {
             let (Some(config), Some(encoder)) = (encoding, encoder.as_mut()) else {
                 continue;
             };
-            if !pcm.is_empty() && frame.timestamp != next_timestamp {
+            // A dropped whole packet can leave the accumulator empty too.
+            // Mark the first packet following any capture discontinuity.
+            if frame.timestamp != next_timestamp {
                 pcm.clear();
                 marker = true;
             }
             if pcm.is_empty() {
+                // Never shorten a partially accumulated packet or reset the Opus
+                // encoder just because a new loss report has arrived.
+                packet_ms = if source.audio_repair() {
+                    super::red::protected_ms(config)
+                } else {
+                    config.packet_ms
+                };
                 first_timestamp = frame.timestamp;
                 first_capture = frame.created;
             }
@@ -253,7 +270,7 @@ impl Transmitter {
                 pcm.extend(frame.samples.chunks_exact(2).map(|p| (p[0] + p[1]) * 0.5));
             }
             let channels = if config.stereo { 2 } else { 1 };
-            if pcm.len() < RATE as usize * config.packet_ms as usize / 1000 * channels {
+            if pcm.len() < RATE as usize * packet_ms as usize / 1000 * channels {
                 continue;
             }
             let loss = self.loss.load(Ordering::Relaxed).min(100) as u8;
@@ -272,6 +289,7 @@ impl Transmitter {
             let length = match encoded {
                 Ok(n) => n,
                 Err(e) => {
+                    marker = true;
                     source.fault(format!("音訊編碼失敗：{e:?}"));
                     continue;
                 }
@@ -280,6 +298,20 @@ impl Transmitter {
                 marker = true;
                 continue;
             }
+            let current = Bytes::copy_from_slice(&output[..length]);
+            let mut attributes = webrtc::interceptor::Attributes::new();
+            let payload = if let Some(pair) = history.protect(
+                first_timestamp,
+                &current,
+                packet_ms,
+                source.audio_repair(),
+                marker,
+            ) {
+                attributes.insert(super::red::ATTRIBUTE, length);
+                pair
+            } else {
+                current
+            };
             let packet = Packet {
                 header: webrtc::rtp::header::Header {
                     version: 2,
@@ -288,7 +320,7 @@ impl Transmitter {
                     timestamp: origin.wrapping_add(first_timestamp),
                     ..Default::default()
                 },
-                payload: Bytes::copy_from_slice(&output[..length]),
+                payload,
             };
             use webrtc::rtp::extension::{
                 HeaderExtension, abs_send_time_extension::AbsSendTimeExtension,
@@ -303,12 +335,36 @@ impl Transmitter {
                     wall_clock.1 + wall_clock.0.elapsed(),
                 )),
             ];
-            match track.write_rtp_with_extensions(&packet, &extensions).await {
+            match track
+                .write_rtp_with_extensions_attributes(&packet, &extensions, &attributes)
+                .await
+            {
                 Ok(n) if n > 0 => {
                     self.sent.fetch_add(1, Ordering::Relaxed);
-                    self.octets.fetch_add(length as u64, Ordering::Relaxed);
-                    let mut clock = lock(&self.sent_clock);
+                    self.octets
+                        .fetch_add(packet.payload.len() as u64, Ordering::Relaxed);
                     let now = Instant::now();
+                    count += 1;
+                    protected += u32::from(!attributes.is_empty());
+                    if let Some(last) = last_sent.replace(now) {
+                        max_gap = max_gap.max(now.duration_since(last).as_millis());
+                    }
+                    max_age = max_age.max(now.saturating_duration_since(first_capture).as_millis());
+                    if now.duration_since(report) >= Duration::from_secs(5) {
+                        tracing::info!(
+                            packets = count,
+                            red_packets = protected,
+                            packet_ms,
+                            target_bps = config.bitrate,
+                            loss_percent = loss,
+                            max_send_gap_ms = max_gap as u64,
+                            max_capture_age_ms = max_age as u64,
+                            "Opus sender interval"
+                        );
+                        (count, protected, max_gap, max_age) = (0, 0, 0, 0);
+                        report = now;
+                    }
+                    let mut clock = lock(&self.sent_clock);
                     let first = clock
                         .filter(|c| c.generation == generation)
                         .map_or(now, |c| c.first);

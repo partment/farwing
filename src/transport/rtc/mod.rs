@@ -16,7 +16,7 @@ pub use channels::DATA_CHANNEL_LABELS;
 pub(crate) use core::ConnectionCore;
 pub(crate) use negotiation::negotiated_mixed_kcp_version;
 pub use peer::{IceServer, NativePeer};
-pub(crate) use statistics::is_direct_udp_lan;
+pub(crate) use statistics::{is_direct_udp_lan, local_pacing_hint};
 pub(crate) use tracks::{
     EncodedVideoFrame, FrameSenderTiming, PlayoutDelay, VideoFrameSink, VideoReceiverFeedback,
     VideoTrackSource,

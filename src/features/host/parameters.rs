@@ -1,5 +1,6 @@
 //! Shared streaming budgets for actual output geometry and negotiated format.
-//! Quality is a bandwidth ceiling, not a promise of constant traffic or fidelity.
+//! A preset is the ordinary allocation. Only negotiated peers can use
+//! measured spare capacity, never a custom or administrative ceiling.
 use super::format::{Codec, Format};
 use std::{
     collections::VecDeque,
@@ -13,6 +14,8 @@ pub(crate) struct Bounds {
     pub maximum: u32,
     pub initial: u32,
     pub probe: u32,
+    /// Optional media ceiling above the preset, separate from probe-only credit.
+    pub expanded: u32,
 }
 impl Bounds {
     fn video(maximum: u32) -> Self {
@@ -23,6 +26,7 @@ impl Bounds {
                 .clamp(NETWORK_FLOOR, STARTUP_CEILING)
                 .min(maximum),
             probe: 0,
+            expanded: 0,
         }
     }
     pub(super) fn startup_rate(self, udp_lan: bool) -> u32 {
@@ -32,8 +36,11 @@ impl Bounds {
             self.initial
         }
     }
+    pub fn media_maximum(self) -> u32 {
+        self.maximum.max(self.expanded)
+    }
     pub fn network_maximum(self) -> u32 {
-        self.maximum.max(self.probe)
+        self.media_maximum().max(self.probe)
     }
 }
 

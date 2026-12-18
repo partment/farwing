@@ -208,3 +208,113 @@ async fn mac_rejects_windows_only_keys_and_command_but_keeps_heartbeat() {
         json!({"heartbeat":"kbd_heartbeat"})
     );
 }
+
+#[tokio::test]
+async fn hover_checkpoints_never_overtake_an_edge_drag_or_owner_change() {
+    let input = active_input(1);
+    input.absolute(OWNER, 0, 0.2, 0.3);
+    let InputWork::Event(mut event) = input.next().await else {
+        panic!()
+    };
+    let epoch = event.epoch;
+    assert!(input.hover_ready(epoch, 0, None).await);
+    input.absolute(OWNER, 0, 0.4, 0.5);
+    assert!(
+        input
+            .hover_ready(epoch, 0, Some(tokio::time::Instant::now()))
+            .await
+    );
+    assert!(!input.hover_ready(epoch, 1, None).await);
+    input.button(OWNER, 1, true);
+    input.absolute(OWNER, 0, 0.6, 0.7);
+    assert!(!input.hover_ready(epoch, 0, None).await);
+    assert!(input.refresh_pending(&mut event));
+    assert!(matches!(
+        event.event,
+        InputEvent::Absolute { x: 0.4, y: 0.5, .. }
+    ));
+    input.complete(&event, Ok(()));
+    assert_eq!(submitted(&input).await["action"], "mouse_press");
+    assert!(!input.hover_ready(epoch, 0, None).await);
+    input.pause_owner(OWNER);
+    assert!(!input.hover_ready(epoch, 0, None).await);
+}
+
+#[tokio::test]
+async fn wheel_coalescing_preserves_direction_axis_position_and_key_boundaries() {
+    let input = active_input(1);
+    for d in [15, 25, -10] {
+        input.absolute(OWNER, 0, 0.2, 0.3);
+        input.wheel(OWNER, d, false);
+    }
+    input.wheel(OWNER, 30, true);
+    input.key(OWNER, 17, true, None);
+    input.wheel(OWNER, 10, true);
+    input.absolute(OWNER, 0, 0.4, 0.3);
+    input.wheel(OWNER, 2, true);
+    assert_eq!(submitted(&input).await["abs_x"], 0.2);
+    assert_eq!(submitted(&input).await["delta_y"], 40);
+    assert_eq!(submitted(&input).await["abs_x"], 0.2);
+    assert_eq!(submitted(&input).await["delta_y"], -10);
+    assert_eq!(submitted(&input).await["delta_x"], 30);
+    assert_eq!(submitted(&input).await["action"], "kbd_press");
+    assert_eq!(submitted(&input).await["delta_x"], 10);
+    assert_eq!(submitted(&input).await["abs_x"], 0.4);
+    assert_eq!(submitted(&input).await["delta_x"], 2);
+}
+
+#[tokio::test]
+async fn positioned_press_preserves_drag_release_and_failure_recovery() {
+    let input = active_input(1);
+    input.absolute(OWNER, 0, 0.2, 0.3);
+    input.button(OWNER, 1, true);
+    input.absolute(OWNER, 0, 0.6, 0.7);
+    input.button(OWNER, 1, false);
+    let InputWork::Event(mut point) = input.next().await else {
+        panic!()
+    };
+    assert_eq!(input.take_positioned_press(&mut point), Some(1));
+    assert_eq!(input.take_positioned_press(&mut point), None);
+    assert!(input.lock().remote_held[0]);
+    input.complete(&point, Ok(()));
+    let InputWork::Event(mut drag) = input.next().await else {
+        panic!()
+    };
+    assert_eq!(input.take_positioned_press(&mut drag), None);
+    assert!(matches!(
+        drag.event,
+        InputEvent::Absolute { x: 0.6, y: 0.7, .. }
+    ));
+    input.complete(&drag, Ok(()));
+    assert_eq!(submitted(&input).await["action"], "mouse_release");
+    assert!(!input.lock().remote_held[0]);
+
+    input.absolute(OWNER, 0, 0.3, 0.4);
+    input.wheel(OWNER, 120, false);
+    input.button(OWNER, 2, true);
+    let InputWork::Event(mut point) = input.next().await else {
+        panic!()
+    };
+    assert_eq!(input.take_positioned_press(&mut point), None);
+    input.complete(&point, Ok(()));
+    assert_eq!(submitted(&input).await["delta_y"], 120);
+    assert_eq!(submitted(&input).await["action"], "mouse_press");
+    input.button(OWNER, 2, false);
+    submitted(&input).await;
+
+    input.absolute(OWNER, 0, 0.5, 0.2);
+    input.button(OWNER, 1, true);
+    let InputWork::Event(mut point) = input.next().await else {
+        panic!()
+    };
+    assert_eq!(input.take_positioned_press(&mut point), Some(1));
+    let recovery = input.pause_transport(&point).unwrap();
+    assert!(recovery.releases.iter().any(|event| matches!(
+        event,
+        InputEvent::Button {
+            button: 1,
+            down: false
+        }
+    )));
+    assert_eq!(input.take_positioned_press(&mut point), None);
+}

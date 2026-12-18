@@ -30,6 +30,15 @@ use webrtc::{
     track::track_local::{TrackLocal, track_local_static_rtp::TrackLocalStaticRTP},
 };
 
+#[derive(Clone, Copy, Default)]
+pub(crate) struct MediaExtensions {
+    pub interleaved_fec: bool,
+    pub sparse_repeats: bool,
+    pub adaptive_playout: bool,
+    pub video_headroom: bool,
+    pub audio_red: bool,
+}
+
 pub(crate) struct Peer {
     activity: Option<crate::platform::host_service::activity::Work>,
     core: ConnectionCore,
@@ -46,6 +55,7 @@ pub(crate) struct Peer {
     relay_only: AtomicBool,
     input: super::input::Session,
     audio: super::audio::Audio,
+    audio_sender: Arc<webrtc::rtp_transceiver::rtp_sender::RTCRtpSender>,
     microphone: super::microphone::Session,
     microphone_tracks: Arc<Mutex<Vec<tokio::task::JoinHandle<()>>>>,
 }
@@ -146,9 +156,8 @@ impl Peer {
         display_geometry: bool,
         diagnostics_extension: bool,
         drag_extension: bool,
-        interleaved_fec: bool,
-        sparse_repeats: bool,
-        input_sync: bool,
+        media_extensions: MediaExtensions,
+        motion: Option<super::input::wire::Motion>,
         bulk: Arc<webrtc::data_channel::BulkWindow>,
         controlling_features: Option<crate::account::feature_ability::FeatureCatalog>,
         clipboard_platform: crate::protocol::peer_platform::PeerPlatform,
@@ -189,6 +198,7 @@ impl Peer {
                 maximum: 0,
                 initial: 0,
                 probe: 0,
+                expanded: 0,
             }
         };
         let transport = super::transport::Transport::new(
@@ -196,8 +206,7 @@ impl Peer {
             cancel.clone(),
             initial_bounds,
             network,
-            interleaved_fec,
-            sparse_repeats,
+            media_extensions,
             bulk.clone(),
         );
         let mut registry = webrtc::interceptor::registry::Registry::new();
@@ -222,6 +231,9 @@ impl Peer {
             },
             RTPCodecType::Audio,
         )?;
+        if media_extensions.audio_red {
+            crate::media::audio::red::register(&mut media)?;
+        }
         media.register_codec(
             RTCRtpCodecParameters {
                 capability: RTCRtpCodecCapability {
@@ -530,7 +542,7 @@ impl Peer {
                 }
             },
         )?;
-        if input_sync {
+        if let Some(motion) = motion {
             use webrtc::data_channel::data_channel_init::{
                 RTCDataChannelInit, RTCDataChannelPriority,
             };
@@ -541,12 +553,12 @@ impl Peer {
                 ..Default::default()
             };
             match connection
-                .create_data_channel(super::input::wire::MOTION_CHANNEL, Some(options))
+                .create_data_channel(motion.label(), Some(options))
                 .await
             {
                 Ok(channel) => {
                     let receiver = input.receiver();
-                    receiver.enable_input_sync();
+                    receiver.enable_input_sync(motion);
                     channel.on_message(Box::new(move |message| {
                         receiver.preview(&message.data);
                         Box::pin(async {})
@@ -666,12 +678,13 @@ impl Peer {
             .ice_transport()
             .on_selected_candidate_pair_change(Box::new(move |pair| {
                 let udp_lan = crate::transport::rtc::is_direct_udp_lan(&pair);
+                let local_start = crate::transport::rtc::local_pacing_hint(&pair);
                 tracing::info!(local_type=?pair.local.typ, remote_type=?pair.remote.typ,
                     local_relay_protocol=%pair.local.relay_protocol,
                     remote_relay_protocol=%pair.remote.relay_protocol,
-                    udp_lan,
+                    udp_lan, local_start,
                     "host selected transport path");
-                route_transport.route_changed(udp_lan);
+                route_transport.route_changed(local_start);
                 route_transport.selected_route(&pair);
                 let transport = route_transport.clone();
                 if let Some(policy) = &media_policy {
@@ -935,9 +948,10 @@ impl Peer {
             tokio::select! { _=report_cancel.cancelled()=>{}, _=report_audio.transmitter().send_reports(&report_audio,report_peer,report_sender)=>{} }
         }));
         let feedback_audio = audio.clone();
+        let feedback_sender = audio_sender.clone();
         let feedback_cancel = cancel.clone();
         stream_tasks.push(tokio::spawn(async move {
-            tokio::select! { _=feedback_cancel.cancelled()=>{}, _=feedback_audio.transmitter().feedback(audio_sender)=>{} }
+            tokio::select! { _=feedback_cancel.cancelled()=>{}, _=feedback_audio.transmitter().feedback(feedback_sender)=>{} }
         }));
         let peer_transport = transport.clone();
         // Only the installed Windows service hosts on behalf of a separate
@@ -1000,6 +1014,7 @@ impl Peer {
             relay_only: AtomicBool::new(relay),
             input,
             audio,
+            audio_sender,
             microphone,
             microphone_tracks,
         })
@@ -1134,6 +1149,9 @@ impl Peer {
         anyhow::ensure!(!self.ended() && self.handle.requested(), "畫面工作階段已取消");
         self.core
             .activate_control(mixed_kcp, self.control_receiver.clone())?;
+        let params = self.audio_sender.get_parameters().await;
+        self.transport
+            .negotiate_audio(&params.rtp_parameters.codecs);
         self.audio.configure(audio_config);
         Ok(sdp)
     }

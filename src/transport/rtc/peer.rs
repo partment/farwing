@@ -749,9 +749,6 @@ impl NativePeer {
                         _ => return,
                     };
                     let codec_parameters = track.codec();
-                    let audio_generation = (media_kind == MediaKind::Audio).then(|| audio.select_source(
-                        &codec_parameters.capability.mime_type, codec_parameters.capability.clock_rate,
-                        codec_parameters.capability.channels)).flatten();
                     let codec = codec_parameters.capability.mime_type;
                     let codec_fmtp = codec_parameters.capability.sdp_fmtp_line;
                     let video_annexb_sinks = Arc::new(Mutex::new(Vec::new()));
@@ -788,6 +785,18 @@ impl NativePeer {
                     // receiver codec table and must be captured from the receiver
                     // itself, before packet-driven track updates can erase it.
                     let parameters = receiver.get_parameters().await;
+                    let audio_red = media_kind == MediaKind::Audio
+                        && crate::media::audio::red::negotiated(&parameters.codecs);
+                    // The original Opus packet can be missing even at startup.
+                    let audio_generation = (media_kind == MediaKind::Audio).then(|| {
+                        let mime = if audio_red && codec.eq_ignore_ascii_case("audio/red") {
+                            "audio/opus"
+                        } else {
+                            &codec
+                        };
+                        audio.select_source(mime, codec_parameters.capability.clock_rate,
+                            codec_parameters.capability.channels)
+                    }).flatten();
                     let extmap_allow_mixed =
                         connection
                             .local_description()
@@ -869,6 +878,7 @@ impl NativePeer {
                         .iter()
                         .filter(|entry| {
                             entry.capability.mime_type.eq_ignore_ascii_case("video/red")
+                                || (audio_red && entry.payload_type == crate::media::audio::red::PT)
                         })
                         .map(|entry| entry.payload_type)
                         .collect();

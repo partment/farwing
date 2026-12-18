@@ -473,6 +473,32 @@ pub(crate) fn is_direct_udp_lan(
         })
 }
 
+// Private ICE addresses include routed VPNs. Use the fast startup hint
+// only for two direct host candidates in one likely local segment. This
+// never changes LAN entitlement or the eventual bandwidth ceiling.
+pub(crate) fn local_pacing_hint(
+    pair: &webrtc::ice_transport::ice_candidate_pair::RTCIceCandidatePair,
+) -> bool {
+    if !is_direct_udp_lan(pair)
+        || pair.local.typ != RTCIceCandidateType::Host
+        || pair.remote.typ != RTCIceCandidateType::Host
+    {
+        return false;
+    }
+    match (
+        pair.local.address.parse::<IpAddr>(),
+        pair.remote.address.parse::<IpAddr>(),
+    ) {
+        (Ok(IpAddr::V4(local)), Ok(IpAddr::V4(remote))) => {
+            local.octets()[..3] == remote.octets()[..3]
+        }
+        (Ok(IpAddr::V6(local)), Ok(IpAddr::V6(remote))) => {
+            local.octets()[..8] == remote.octets()[..8]
+        }
+        _ => false,
+    }
+}
+
 pub(super) fn connection_route(
     local_type: RTCIceCandidateType,
     local_address: &str,
@@ -547,19 +573,25 @@ mod tests {
     fn only_direct_lan_udp_qualifies_for_local_media() {
         let mut pair = RTCIceCandidatePair::new(
             RTCIceCandidate {
-                address: "192.168.88.102".into(),
+                address: "192.168.10.20".into(),
                 protocol: RTCIceProtocol::Udp,
                 typ: RTCIceCandidateType::Host,
                 ..Default::default()
             },
             RTCIceCandidate {
-                address: "192.168.88.1".into(),
+                address: "192.168.10.30".into(),
                 protocol: RTCIceProtocol::Udp,
                 typ: RTCIceCandidateType::Prflx,
                 ..Default::default()
             },
         );
         assert!(is_direct_udp_lan(&pair));
+        assert!(!local_pacing_hint(&pair));
+        pair.remote.typ = RTCIceCandidateType::Host;
+        assert!(local_pacing_hint(&pair));
+        pair.remote.address = "10.42.0.20".into();
+        assert!(is_direct_udp_lan(&pair));
+        assert!(!local_pacing_hint(&pair));
         pair.remote.protocol = RTCIceProtocol::Tcp;
         assert!(!is_direct_udp_lan(&pair));
         pair.remote.protocol = RTCIceProtocol::Udp;

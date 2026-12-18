@@ -1,9 +1,31 @@
 //! Host role of the authenticated online room; no second login or parallel room.
 use super::*;
 use crate::features::host::desktop;
-use crate::features::host::peer::Peer;
+use crate::features::host::input::wire::Motion;
+use crate::features::host::peer::{MediaExtensions, Peer};
 use prost::Message as _;
 use std::sync::Arc;
+
+fn stream_extensions(streamer: &Value, with_input: bool) -> (MediaExtensions, Option<Motion>) {
+    let supports = |name: &str| streamer.get(name).and_then(Value::as_u64) == Some(1);
+    let media = MediaExtensions {
+        sparse_repeats: supports("openuuyc_sparse_repeats"),
+        interleaved_fec: supports("openuuyc_interleaved_fec"),
+        adaptive_playout: supports("openuuyc_adaptive_playout"),
+        video_headroom: supports("openuuyc_video_headroom"),
+        audio_red: supports("openuuyc_audio_red"),
+    };
+    let motion = if !with_input || !supports("openuuyc_input_sync") {
+        None
+    } else if !supports("openuuyc_compact_input") {
+        Some(Motion::Original)
+    } else if supports("openuuyc_positioned_press") {
+        Some(Motion::PositionedPress)
+    } else {
+        Some(Motion::Compact)
+    };
+    (media, motion)
+}
 
 fn controller_encoding(
     mut settings: crate::features::host::EncodingSettings,
@@ -411,21 +433,12 @@ impl Session {
                     == Some(1);
                 let drag_extension =
                     streamer.get("openuuyc_drag_drop").and_then(Value::as_u64) == Some(1);
-                let sparse_repeats = streamer
-                    .get("openuuyc_sparse_repeats")
-                    .and_then(Value::as_u64)
-                    == Some(1);
-                let interleaved_fec = streamer
-                    .get("openuuyc_interleaved_fec")
-                    .and_then(Value::as_u64)
-                    == Some(1);
                 let audio_only = streamer
                     .get("openuuyc_audio_only")
                     .and_then(Value::as_bool)
                     .unwrap_or(false);
-                let input_sync = !data_only
-                    && !audio_only
-                    && streamer.get("openuuyc_input_sync").and_then(Value::as_u64) == Some(1);
+                let (media_extensions, motion) =
+                    stream_extensions(&streamer, !data_only && !audio_only);
                 tracing::info!(client_type=options.client_type,kind=options.kind,connect_type=options.connect_type,
                     decoders=?options.decoders,formats=?remote.video_codec_capability,
                     "host incoming media capabilities");
@@ -616,9 +629,8 @@ impl Session {
                             display_geometry,
                             diagnostics_extension,
                             drag_extension,
-                            interleaved_fec,
-                            sparse_repeats,
-                            input_sync,
+                            media_extensions,
+                            motion,
                             bulk,
                             configuration_client.controlling_features(),
                             crate::protocol::peer_platform::PeerPlatform::from_connect_client_type(
@@ -816,6 +828,34 @@ impl Channel {
         self.active_displays = Some(displays);
         Ok(())
     }
+}
+
+#[test]
+fn stream_extensions_do_not_upgrade_legacy_or_audio_only_input() {
+    let (media, motion) = stream_extensions(&Value::Null, true);
+    assert!(!media.adaptive_playout && motion.is_none());
+    let mut offer = serde_json::json!({"openuuyc_input_sync": 1});
+    let (media, motion) = stream_extensions(&offer, true);
+    assert!(!media.adaptive_playout && motion == Some(Motion::Original));
+    offer["openuuyc_compact_input"] = serde_json::json!(1);
+    offer["openuuyc_adaptive_playout"] = serde_json::json!(1);
+    let (media, motion) = stream_extensions(&offer, true);
+    assert!(media.adaptive_playout && motion == Some(Motion::Compact));
+    assert!(!media.video_headroom && !media.audio_red);
+    offer["openuuyc_audio_red"] = serde_json::json!(1);
+    assert!(stream_extensions(&offer, false).0.audio_red);
+    offer["openuuyc_positioned_press"] = serde_json::json!(1);
+    assert_eq!(
+        stream_extensions(&offer, true).1,
+        Some(Motion::PositionedPress)
+    );
+    offer["openuuyc_compact_input"] = Value::Null;
+    assert_eq!(stream_extensions(&offer, true).1, Some(Motion::Original));
+    offer["openuuyc_video_headroom"] = serde_json::json!(1);
+    assert!(stream_extensions(&offer, true).0.video_headroom);
+    assert!(stream_extensions(&offer, false).1.is_none());
+    offer["openuuyc_input_sync"] = Value::Null;
+    assert!(stream_extensions(&offer, true).1.is_none());
 }
 
 #[test]

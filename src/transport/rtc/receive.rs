@@ -181,13 +181,31 @@ pub(super) async fn forward_remote_track(
     let Some(generation) = audio_generation else {
         return;
     };
+    let mut ingress = crate::media::audio::red::Ingress::default();
+    let mut red_packets = 0u64;
+    let mut last_report = std::time::Instant::now();
     while let Ok((packet, _)) = track.read_rtp().await {
-        audio.receive(
-            generation,
-            packet.payload,
-            packet.header.timestamp,
+        let redundant = red_payload_types.contains(&packet.header.payload_type);
+        red_packets += u64::from(redundant);
+        ingress.push(
             packet.header.sequence_number,
+            packet.header.timestamp,
+            packet.payload,
+            redundant,
+            |payload, timestamp, sequence| audio.receive(generation, payload, timestamp, sequence),
         );
+        if last_report.elapsed() >= std::time::Duration::from_secs(5) {
+            if red_packets > 0 {
+                tracing::info!(
+                    red_packets,
+                    repair_candidates = ingress.candidates,
+                    "desktop audio redundancy"
+                );
+            }
+            red_packets = 0;
+            ingress.candidates = 0;
+            last_report = std::time::Instant::now();
+        }
     }
     tracing::debug!(?kind, "remote audio track ended");
 }

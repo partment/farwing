@@ -1,7 +1,9 @@
 //! One receive-only audio output per UU connection, shared by all its windows.
 pub(crate) mod dsp;
 pub(crate) mod encoder;
+mod gain;
 pub(crate) mod neteq;
+pub(crate) mod red;
 pub(crate) mod sender;
 pub(crate) mod waveform;
 
@@ -100,6 +102,7 @@ pub(crate) struct OutputDevices {
 }
 
 struct Packet {
+    received: Instant,
     data: Bytes,
     timestamp: u32,
     sequence: u16,
@@ -393,6 +396,7 @@ impl AudioPlayback {
         // No pre-player backlog, and no unbounded queue while an output device is absent.
         if shared.started.load(Ordering::Acquire) {
             shared.packets.force_push(Packet {
+                received: Instant::now(),
                 data,
                 timestamp,
                 sequence,
@@ -505,11 +509,17 @@ impl Engine {
         if generation != self.generation {
             self.reset(generation)?;
         }
+        // A device can take seconds to reopen. Do not seed a new NetEq
+        // timeline with the backlog accumulated while there was no output.
+        let startup = (!self.started).then(Instant::now);
         for _ in 0..200 {
             let Some(packet) = self.shared.packets.pop() else {
                 break;
             };
             if packet.generation != generation
+                || startup.is_some_and(|at| {
+                    at.saturating_duration_since(packet.received) > Duration::from_millis(120)
+                })
                 || self.seen.contains(&(packet.sequence, packet.timestamp))
             {
                 continue;
@@ -649,6 +659,7 @@ fn build_stream<T: cpal::SizedSample + cpal::FromSample<f32>>(
     let channels = config.channels as usize;
     ensure!(channels > 0, "輸出裝置沒有聲道");
     let mut renderer = Renderer::new(Arc::clone(&shared), config.sample_rate)?;
+    let mut gain = gain::Gain::new(config.sample_rate);
     let errors = Arc::clone(&shared);
     let decode_failed = Arc::clone(&failed);
     let stream = device
@@ -657,14 +668,14 @@ fn build_stream<T: cpal::SizedSample + cpal::FromSample<f32>>(
             move |output: &mut [T], _info| {
                 shared.callbacks.fetch_add(1, Ordering::Relaxed);
                 let bits = shared.settings.load(Ordering::Relaxed);
-                let gain = if bits & 256 != 0
-                    || shared.stopped.load(Ordering::Acquire)
-                    || !shared.audible.load(Ordering::Acquire)
-                {
+                let audible = !shared.stopped.load(Ordering::Acquire)
+                    && shared.audible.load(Ordering::Acquire);
+                let volume = if bits & 256 != 0 {
                     0.0
                 } else {
                     (bits & 255) as f32 / 100.0
                 };
+                gain.set(volume, audible);
                 let mut peaks = [0.0_f32; 2];
                 let mut input_peaks = [0.0_f32; 2];
                 for frame in output.chunks_mut(channels) {
@@ -676,24 +687,18 @@ fn build_stream<T: cpal::SizedSample + cpal::FromSample<f32>>(
                             [0.0; 2]
                         })
                     };
+                    let input = if channels == 1 {
+                        [(pair[0] + pair[1]) * 0.5; 2]
+                    } else {
+                        pair
+                    };
+                    let mixed = gain.apply(input);
+                    for channel in 0..2 {
+                        input_peaks[channel] = input_peaks[channel].max(input[channel].abs());
+                        peaks[channel] = peaks[channel].max(mixed[channel].abs());
+                    }
                     for (channel, sample) in frame.iter_mut().enumerate() {
-                        let value = if channels == 1 {
-                            (pair[0] + pair[1]) * 0.5
-                        } else {
-                            pair.get(channel).copied().unwrap_or(0.0)
-                        };
-                        let input_peak = value.abs();
-                        let value = (value * gain).clamp(-1.0, 1.0);
-                        if channels == 1 {
-                            input_peaks[0] = input_peaks[0].max(input_peak);
-                            input_peaks[1] = input_peaks[0];
-                            peaks[0] = peaks[0].max(value.abs());
-                            peaks[1] = peaks[0];
-                        } else if channel < 2 {
-                            input_peaks[channel] = input_peaks[channel].max(input_peak);
-                            peaks[channel] = peaks[channel].max(value.abs());
-                        }
-                        *sample = T::from_sample(value);
+                        *sample = T::from_sample(mixed.get(channel).copied().unwrap_or(0.0));
                     }
                 }
                 shared.input_level.record(input_peaks);
@@ -797,7 +802,8 @@ fn output_worker(shared: Arc<Shared>) {
                 Audit::Rejected(sequence) => {
                     tracing::debug!(sequence, "NetEq rejected an audio packet")
                 }
-                Audit::Statistics(stats) => tracing::debug!(
+                Audit::Statistics(stats) => tracing::info!(
+                    output_samples = stats.output_samples,
                     buffer_ms = stats.buffer_ms,
                     target_ms = stats.target_ms,
                     concealed_samples = stats.concealed_samples,
@@ -973,4 +979,67 @@ fn output_worker(shared: Arc<Shared>) {
         peak = f32::from_bits(shared.peak.load(Ordering::Relaxed)),
         "native audio output closed"
     );
+}
+
+#[test]
+fn opus_stereo_survives_loss_and_device_reopen_without_replaying_the_backlog() -> Result<()> {
+    let config = encoder::Config::negotiated("stereo=1;useinbandfec=1", None)?;
+    let mut codec = encoder::create_encoder(config).unwrap();
+    codec.set_packet_loss(5).unwrap();
+    let player = AudioPlayback::new();
+    let shared = &player.0.shared;
+    let generation = player.select_source("audio/opus", RATE, 2).unwrap();
+    shared.started.store(true, Ordering::Release);
+    let mut engine = Engine::new(Arc::clone(shared))?;
+    let mut output = [0.0; BLOCK * 2];
+    let mut encoded = [0; encoder::MAX_PACKET];
+    let phase = |n: usize, hz: f32| std::f32::consts::TAU * hz * n as f32 / RATE as f32;
+    let mut stereo = Vec::new();
+    for seq in 0..50 {
+        let mut input = [0.0; BLOCK * 4];
+        for (i, pair) in input.chunks_exact_mut(2).enumerate() {
+            let n = seq * BLOCK * 2 + i;
+            pair[0] = 0.4 * phase(n, 440.0).sin();
+            pair[1] = 0.4 * phase(n, 660.0).sin();
+        }
+        let len = codec.encode_float_to_slice(&input, &mut encoded).unwrap();
+        let data = Bytes::copy_from_slice(&encoded[..len]);
+        let timestamp = (seq * BLOCK * 2) as u32;
+        if seq == 0 {
+            shared
+                .packets
+                .push(Packet {
+                    received: Instant::now() - Duration::from_secs(1),
+                    generation,
+                    sequence: 0,
+                    timestamp,
+                    data: data.clone(),
+                })
+                .ok()
+                .unwrap();
+            engine.block(&mut output)?;
+            assert!(!engine.started && output == [0.0; BLOCK * 2]);
+        }
+        if seq != 12 {
+            player.receive(generation, data, timestamp, seq as u16);
+        }
+        for _ in 0..2 {
+            engine.block(&mut output)?;
+            if seq >= 25 {
+                stereo.extend_from_slice(&output);
+            }
+        }
+    }
+    // Compare energy at each tone, independent of encoder delay/phase.
+    let tone = |channel: usize, hz| {
+        let (mut sin, mut cos) = (0.0, 0.0);
+        for (n, pair) in stereo.chunks_exact(2).enumerate() {
+            sin += pair[channel] * phase(n, hz).sin();
+            cos += pair[channel] * phase(n, hz).cos();
+        }
+        sin.hypot(cos)
+    };
+    assert!(tone(0, 440.0) > 4.0 * tone(0, 660.0));
+    assert!(tone(1, 660.0) > 4.0 * tone(1, 440.0));
+    Ok(())
 }

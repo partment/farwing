@@ -234,11 +234,12 @@ impl Audio {
     pub fn allowed(&self) -> bool {
         self.0.media_allowed.load(Ordering::Acquire)
             && self.0.lease.requested()
-            && self.encoding().is_some()
+            && lock(&self.0.encoding).is_some()
             && !self.0.cancel.is_cancelled()
     }
     fn invalidate(&self) {
         self.0.active.store(false, Ordering::Release);
+        self.0.transmitter.reset_loss();
         self.0.generation.fetch_add(1, Ordering::AcqRel);
         while self.0.frames.pop().is_some() {}
         self.0.wake.notify_one();
@@ -430,9 +431,9 @@ impl Audio {
                 .transport
                 .audio_budget(if stream.is_some() && wanted {
                     let quality = self.quality();
-                    (*lock(&self.0.encoding)).map_or(0, |c| c.quality(quality).bitrate)
+                    (*lock(&self.0.encoding)).map(|c| c.quality(quality))
                 } else {
-                    0
+                    None
                 });
             if now >= next_status {
                 next_status = now + Duration::from_millis(250);
@@ -448,7 +449,7 @@ impl Audio {
         drop(stream);
         drop(endpoint);
         drop(devices);
-        self.0.transport.audio_budget(0);
+        self.0.transport.audio_budget(None);
         self.0.stopped.store(true, Ordering::Release);
         self.0.wake.notify_one();
         self.0.report_wake.notify_one();
@@ -470,8 +471,11 @@ impl Source for Audio {
     fn encoding(&self) -> Option<Config> {
         let config = *lock(&self.0.encoding);
         let mut config = config?.quality(self.quality());
-        config.bitrate = self.0.transport.audio_rate(config.bitrate);
+        config.bitrate = self.0.transport.audio_rate(config);
         Some(config)
+    }
+    fn audio_repair(&self) -> bool {
+        self.0.transport.audio_repair()
     }
     fn frames(&self) -> &ArrayQueue<Frame> {
         &self.0.frames

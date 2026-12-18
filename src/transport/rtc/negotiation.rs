@@ -191,6 +191,9 @@ pub(super) fn register_uu_codecs(media_engine: &mut MediaEngine) -> Result<()> {
             .with_context(|| format!("register UU audio codec {mime_type}/{payload_type}"))?;
     }
 
+    // Opus stays first, including for the unmodified microphone track.
+    crate::media::audio::red::register(media_engine)?;
+
     let primary_feedback = vec![
         RTCPFeedback {
             typ: "goog-remb".to_owned(),

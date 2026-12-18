@@ -1164,9 +1164,72 @@ impl RemoteInput {
         if !Self::claim(&mut s, owner) {
             return;
         }
-        Self::push(&mut s, InputEvent::Wheel { delta, horizontal });
+        // Windows refreshes the absolute position before each wheel event.
+        // Fold only unsent increments over the very same point and axis.
+        let mut tail = s.queue.iter().rev();
+        let repeated = matches!(
+            (tail.next(), tail.next(), tail.next()),
+            (Some(InputEvent::Absolute { screen, x, y }), Some(InputEvent::Wheel { .. }),
+             Some(InputEvent::Absolute { screen: old, x: ox, y: oy }))
+                if (screen, x, y) == (old, ox, oy)
+        );
+        if let Some(InputEvent::Wheel {
+            delta: old,
+            horizontal: axis,
+        }) = s.queue.iter_mut().rev().nth(usize::from(repeated))
+            && *axis == horizontal
+            && old.signum() == delta.signum()
+            && let Some(sum) = old.checked_add(delta)
+            && sum.unsigned_abs() <= 480
+        {
+            *old = sum;
+            if repeated {
+                s.queue.pop_back();
+            }
+        } else {
+            Self::push(&mut s, InputEvent::Wheel { delta, horizontal });
+        }
         drop(s);
         self.wake.notify_one();
+    }
+
+    /// Keep one reliable position in flight while only same-screen hover
+    /// updates follow. A click, hold, mode change or user throttle ends the
+    /// preview immediately, leaving every edge in its original queue slot.
+    pub(crate) async fn hover_ready(
+        &self,
+        epoch: u64,
+        screen: i32,
+        earliest: Option<tokio::time::Instant>,
+    ) -> bool {
+        loop {
+            let wake = self.wake.notified();
+            let moving = {
+                let s = self.lock();
+                if s.epoch != epoch
+                    || !s.ready
+                    || s.stopping
+                    || s.relative
+                    || s.throttle.is_some()
+                    || s.remote_held.contains(&true)
+                    || !s.remote_keys.is_empty()
+                    || s.queue.iter().any(
+                        |e| !matches!(e, InputEvent::Absolute { screen: id, .. } if *id == screen),
+                    )
+                {
+                    return false;
+                }
+                !s.queue.is_empty()
+            };
+            let Some(at) = earliest else { return true };
+            if !moving {
+                wake.await;
+            } else if tokio::time::Instant::now() >= at {
+                return true;
+            } else {
+                tokio::select! { _ = wake => {}, _ = tokio::time::sleep_until(at) => {} }
+            }
+        }
     }
 
     pub async fn next(&self) -> InputWork {
@@ -1353,6 +1416,27 @@ impl RemoteInput {
             s.queue.pop_front();
         }
         true
+    }
+
+    /// Never wait for a press. Take only an adjacent, already queued down
+    /// edge; the caller has saved the exact coordinates for the wire. As
+    /// with next(), record the hold before sending so recovery releases it.
+    pub(crate) fn take_positioned_press(&self, event: &mut QueuedInputEvent) -> Option<u8> {
+        let mut s = self.lock();
+        if !s.ready
+            || !s.in_flight
+            || event.epoch != s.epoch
+            || !matches!(event.event, InputEvent::Absolute { .. })
+        {
+            return None;
+        }
+        let InputEvent::Button { button, down: true } = *s.queue.front()? else {
+            return None;
+        };
+        let index = BUTTONS.iter().position(|b| *b == button)?;
+        event.event = s.queue.pop_front()?;
+        s.remote_held[index] = true;
+        Some(button as u8)
     }
 
     pub fn discard(&self, event: &QueuedInputEvent) {

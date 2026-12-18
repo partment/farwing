@@ -114,6 +114,8 @@ impl Metrics {
                 work_avg_ms = self.work.average_ms(),
                 work_max_ms = self.work.maximum_ms(),
                 bitrate_bps = self.bitrate,
+                encoded_bps =
+                    (self.encoded_bytes as f64 * 8.0 / elapsed.as_secs_f64()).round() as u64,
                 keyframes = self.keyframes,
                 forced_keyframes = self.forced_keyframes,
                 scene_keyframes = self.scene_keyframes,

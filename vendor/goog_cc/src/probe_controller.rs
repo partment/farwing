@@ -417,6 +417,23 @@ impl ProbeController {
         self.alr_end_time = Some(Timestamp::from_millis(alr_end_time));
     }
 
+    /// A publisher may have resumed after an audio-only interval or raised
+    /// its cap. Reuse the ordinary limits and IDs, without exponential follow-up.
+    pub(crate) fn probe_recovery(
+        &mut self,
+        at: Timestamp,
+        rate: DataRate,
+    ) -> Vec<ProbeClusterConfig> {
+        if !self.network_available
+            || !matches!(self.state, State::ProbingComplete)
+            || at - self.time_last_probing_initiated < TimeDelta::from_millis(500)
+            || rate <= self.estimated_bitrate
+        {
+            return Vec::new();
+        }
+        self.initiate_probing(at, &[rate], false)
+    }
+
     pub fn request_probe(&mut self, at_time: Timestamp) -> Vec<ProbeClusterConfig> {
         // Called once we have returned to normal state after a large drop in
         // estimated bandwidth. The current response is to initiate a single probe

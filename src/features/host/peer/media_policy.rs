@@ -50,6 +50,29 @@ impl MediaLimits {
 }
 
 impl MediaPolicy {
+    fn public_ceiling(self) -> u32 {
+        self.public_limits
+            .custom_bitrate
+            .min(self.public_bitrate_limit.unwrap_or(u32::MAX))
+    }
+
+    // Surplus only. Never replace a custom rate or a local administrator's
+    // ceiling, or boost a background track at the foreground's expense.
+    pub fn video_headroom(self, video: &VideoConfig) -> u32 {
+        if video.background_track
+            || video.bitrate_override_bps.is_some()
+            || !matches!(video.quality, 2..=5)
+        {
+            return 0;
+        }
+        let maximum = crate::features::stream_control::MAX_CUSTOM_BITRATE_MBPS * 1_000_000;
+        if self.udp_lan {
+            maximum
+        } else {
+            maximum.min(self.public_ceiling())
+        }
+    }
+
     // Capture keeps the controller's requested configuration. Re-evaluate the
     // copy used for encoding as soon as the host changes its sending route.
     pub fn apply(self, wanted: &mut VideoConfig) -> (u8, bool) {
@@ -58,9 +81,7 @@ impl MediaPolicy {
             return (wanted.format.chroma, wanted.color.is_hdr());
         }
         let limits = self.public_limits;
-        let custom_bitrate = limits
-            .custom_bitrate
-            .min(self.public_bitrate_limit.unwrap_or(u32::MAX));
+        let custom_bitrate = self.public_ceiling();
         let fps = limits
             .frame_rates
             .into_iter()
@@ -90,6 +111,46 @@ impl MediaPolicy {
 mod tests {
     use super::*;
     use crate::features::host::format::Color;
+
+    #[test]
+    fn spare_capacity_respects_the_route_and_explicit_settings() {
+        let mut policy = MediaPolicy {
+            udp_lan: true,
+            public_limits: MediaLimits::from_snapshot(None),
+            public_bitrate_limit: None,
+        };
+        let video = VideoConfig {
+            quality: 5,
+            ..Default::default()
+        };
+        assert_eq!(policy.video_headroom(&video), 500_000_000);
+        for restricted in [
+            VideoConfig {
+                quality: 6,
+                ..video
+            },
+            VideoConfig {
+                quality: 1,
+                ..video
+            },
+            VideoConfig {
+                bitrate_override_bps: Some(2_000_000),
+                ..video
+            },
+            VideoConfig {
+                background_track: true,
+                ..video
+            },
+        ] {
+            assert_eq!(policy.video_headroom(&restricted), 0);
+        }
+        policy.udp_lan = false;
+        assert_eq!(policy.video_headroom(&video), 8_000_000);
+        policy.public_bitrate_limit = Some(4_000_000);
+        assert_eq!(policy.video_headroom(&video), 4_000_000);
+        policy.public_limits.custom_bitrate = 0;
+        assert_eq!(policy.video_headroom(&video), 0);
+    }
 
     #[test]
     fn host_enforces_public_limits_without_a_capture_setting_request() {

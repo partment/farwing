@@ -374,6 +374,7 @@ impl Worker {
                 let packetized_at = Instant::now();
                 // The pacer stamps send-time extensions on its own copy. Only
                 // the last fragment carries the color and per-frame timing data.
+                let playout_delay = transport.playout_delay();
                 let make_header = |marker: bool| {
                     let mut header = Header {
                         version: 2,
@@ -429,7 +430,7 @@ impl Worker {
                                 Some(Bytes::from_static(if frame.is_new { &[1] } else { &[0] }))
                             }
                             "http://www.webrtc.org/experiments/rtp-hdrext/playout-delay" => {
-                                Some(Bytes::from_static(&[0, 0, 0]))
+                                Some(playout_delay.clone())
                             }
                             "http://www.webrtc.org/experiments/rtp-hdrext/color-space"
                                 if marker =>

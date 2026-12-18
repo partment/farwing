@@ -126,6 +126,10 @@ impl GoogCcNetworkController {
         self.bandwidth_estimation
             .set_random_loss_no_backoff(random_loss);
     }
+    /// Ask for a measurement, never an unconditional target-rate increase.
+    pub fn probe_recovery(&mut self, at: Timestamp, rate: DataRate) -> Vec<ProbeClusterConfig> {
+        self.probe_controller.probe_recovery(at, rate)
+    }
     pub fn delay_state(&self) -> BandwidthUsage {
         self.delay_based_bwe.last_state()
     }
