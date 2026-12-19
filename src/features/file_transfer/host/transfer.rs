@@ -13,6 +13,7 @@ struct Rpc {
     output: mpsc::Sender<Packet>,
     stop: CancellationToken,
     capabilities: Capabilities,
+    bulk_window: Arc<std::sync::atomic::AtomicU32>,
     progress: notices::Progress,
     download_path: Arc<Mutex<Option<String>>>,
 }
@@ -88,6 +89,7 @@ pub(super) async fn run(
     stop: CancellationToken,
     discard: Arc<std::sync::atomic::AtomicBool>,
     capabilities: Capabilities,
+    bulk_window: Arc<std::sync::atomic::AtomicU32>,
     journal: notices::Journal,
     download_path: Arc<Mutex<Option<String>>>,
 ) {
@@ -107,6 +109,7 @@ pub(super) async fn run(
         output,
         stop,
         capabilities,
+        bulk_window,
         progress: journal.begin(matches!(
             first.payload,
             Payload::Request(Req::ReceiveRequest(_))
@@ -431,6 +434,35 @@ async fn receive(
     }
     outcome
 }
+// The channel admits one oversized message to avoid deadlock. Size a
+// *new* block before reading it instead of splitting an admitted RPC.
+// Leave space for the envelope and keep four blocks per busy window.
+pub(super) fn send_block(speedy: bool, window: u32, file_size: u64) -> usize {
+    if !speedy || window == 0 {
+        return BLOCK;
+    }
+    let bytes = (window as usize / 4).max(8192) - 128;
+    // Block IDs are signed 32-bit. Never make a previously valid file
+    // untransferable even if the hint changes part way through.
+    bytes
+        .max(file_size.div_ceil(i32::MAX as u64).min(BLOCK as u64) as usize)
+        .min(BLOCK)
+}
+
+#[test]
+fn busy_file_blocks_keep_their_ids_and_can_grow_back() {
+    let size = 4_000_000;
+    assert_eq!(send_block(false, 25_000, size), BLOCK);
+    assert_eq!(send_block(true, 0, size), BLOCK);
+    assert_eq!(send_block(true, 16_384, size), 8064);
+    let bytes = send_block(true, 37_500, size);
+    assert_eq!(bytes, 9247);
+    assert!(4 * (bytes + 128) <= 37_500);
+    assert_eq!(send_block(true, u32::MAX, size), BLOCK);
+    let giant = BLOCK as u64 * i32::MAX as u64;
+    assert_eq!(send_block(true, 16_384, giant), BLOCK);
+}
+
 async fn send(rpc: &mut Rpc, v: FileTransferSendRequest) -> Result<()> {
     let stop = rpc.stop.clone();
     let id = v.id.clone();
@@ -552,7 +584,12 @@ async fn send(rpc: &mut Rpc, v: FileTransferSendRequest) -> Result<()> {
         let window = if rpc.capabilities.speedy { 16 } else { 1 };
         while position < info.size || !pending.is_empty() {
             if position < info.size && pending.len() < window {
-                let len = BLOCK.min((info.size - position) as usize);
+                let block = send_block(
+                    rpc.capabilities.speedy,
+                    rpc.bulk_window.load(std::sync::atomic::Ordering::Relaxed),
+                    info.size,
+                );
+                let len = (info.size - position).min(block as u64) as usize;
                 let mut data = vec![0; len];
                 tokio::select! {biased;_=rpc.stop.cancelled()=>anyhow::bail!("傳送已暫停"),r=file.read_exact(&mut data)=>{r?;}}
                 sequence = sequence.checked_add(1).context("檔案塊編號溢出")?;

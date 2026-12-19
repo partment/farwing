@@ -61,6 +61,7 @@ pub(crate) struct Controller {
     recover_until: i64,
     retry_at: i64,
     probe_from: u32,
+    last_video: Option<i64>,
     udp_lan: bool,
     sequence: i64,
     history: BTreeMap<i64, Tracked>,
@@ -135,6 +136,7 @@ impl Controller {
             recover_until: 0,
             retry_at: 0,
             probe_from: 0,
+            last_video: None,
             udp_lan: false,
             sequence: rand::random::<u16>().into(),
             history: BTreeMap::new(),
@@ -236,6 +238,7 @@ impl Controller {
         });
         self.apply(update);
         if !available {
+            self.last_video = None;
             self.probes.clear();
             self.recover_until = 0;
             self.delivery = delivery::Delivery::default();
@@ -244,6 +247,7 @@ impl Controller {
     pub fn route_changed(&mut self, udp_lan: bool) {
         self.generation = self.generation.wrapping_add(1);
         self.route_at = self.now();
+        self.last_video = None;
         self.lan_starting = udp_lan;
         // Routed private addresses need the same measured ramp as WAN.
         self.recover_until = if udp_lan {
@@ -274,6 +278,7 @@ impl Controller {
     }
     pub fn video_queued(&mut self) {
         self.lan_starting = false;
+        self.last_video = Some(self.now().us());
     }
     // Raising the GoogCC ceiling can immediately trigger a probe at that
     // ceiling. Open one step at a time instead of probing 500 Mbps on an
@@ -330,15 +335,37 @@ impl Controller {
         } else if bounds.maximum < self.bounds.maximum {
             self.recover_until = 0;
         }
+        // When video resumes, GoogCC would size its first cluster against
+        // twice the *old* audio allocation. Publish the new stream ceiling
+        // first only if recent delivery on this route justifies a warm probe.
+        let now = self.now().us();
+        let warm = video
+            && self.available
+            && self.recovering()
+            && self.maximum <= 500_000
+            && maximum > 1_000_000
+            && self.pressure.end.is_some()
+            && !self.clean_lan()
+            && self.probe_ready(now)
+            && self.proven_rate(now) > self.maximum * 2;
         self.maximum = maximum;
         self.bounds = bounds;
+        let allocation = DataRate::from_bits_per_sec(maximum.into());
+        if warm {
+            let update = self.core.on_streams_config(StreamsConfig {
+                at_time: self.now(),
+                max_total_allocated_bitrate: Some(allocation),
+                ..Default::default()
+            });
+            self.apply(update);
+        }
         let update = self
             .core
             .on_target_rate_constraints(constraints(self.now(), maximum, start));
         self.apply(update);
         let update = self.core.on_streams_config(StreamsConfig {
             at_time: self.now(),
-            max_total_allocated_bitrate: Some(DataRate::from_bits_per_sec(maximum.into())),
+            max_total_allocated_bitrate: (!warm).then_some(allocation),
             min_total_allocated_bitrate: Some(DataRate::from_bits_per_sec(
                 bounds.reservation.into(),
             )),
@@ -426,8 +453,10 @@ impl Controller {
         self.apply(update);
         if let Some((when, rate)) = self.delivery.full_queue.take() {
             let at = self.now();
+            // With several windows still in flight, take smaller steps.
+            let keep = if self.rtt.us() >= 150_000 { 92 } else { 85 };
             let next = rate
-                .max(self.target / 100 * 85)
+                .max(self.target / 100 * keep)
                 .max(super::parameters::NETWORK_FLOOR);
             if self.available
                 && at.us() - when < 250_000
@@ -448,11 +477,24 @@ impl Controller {
                 self.retry_at = self.retry_at.max(at.us() + 2_000_000);
             }
         }
+        // A deep capacity dip can outlast the normal startup window.
+        // Re-arm measurements, never the old encoder rate.
+        if self.available
+            && self.rtt.us() >= 150_000
+            && self.proven_rate(self.now().us()) > 0
+            && self.send_budget() < self.target / 2
+        {
+            self.recover_until = self.now().us() + 10_000_000;
+        }
         self.probe_recovery();
     }
     // Keep the first few measurements useful at low rates, but do not
     // double a fast video burst on top of an already lossy stream.
     fn recovery_rate(&self) -> u32 {
+        let now = self.now().us();
+        if self.target <= 500_000 && self.probe_ready(now) {
+            return self.proven_rate(now).max(self.target.saturating_mul(2));
+        }
         if self.target > 8_000_000
             && (self.loss >= 0.01 || self.delivery.disturbed(self.now().us()))
         {
@@ -464,31 +506,45 @@ impl Controller {
     pub(super) fn recovering(&self) -> bool {
         self.now().us() < self.recover_until
     }
+    fn proven_rate(&self, now: i64) -> u32 {
+        self.delivery
+            .proven
+            .filter(|(t, _)| now - *t <= 5_000_000)
+            .map_or(0, |(_, b)| b.min(12_000_000))
+    }
+    fn probe_ready(&self, now: i64) -> bool {
+        self.loss <= 0.10
+            && !self.impaired()
+            && !self.delay_overuse()
+            && self.delivery.queue_ms() < 8
+            && self
+                .delivery
+                .last_feedback
+                .is_some_and(|t| now - t < 250_000)
+    }
+    fn video_demand(&self, now: i64) -> bool {
+        // Pressure buckets are stamped at *send*, not when TWCC arrived.
+        // Long routes also need fresh local demand; audio, padding and
+        // retransmissions cannot keep this window open on their own.
+        self.pressure.end.is_some_and(|end| {
+            let age = now - end * 100_000;
+            age < 300_000
+                || (self.rtt.us() >= 150_000
+                    && age < 300_000 + self.rtt.us().min(1_000_000)
+                    && self.last_video.is_some_and(|at| now - at < 200_000))
+        })
+    }
     fn probe_recovery(&mut self) {
         let at = self.now();
         let now = at.us();
-        let recent = self
-            .delivery
-            .proven
-            .filter(|(t, _)| now - *t <= 5_000_000)
-            .map_or(0, |(_, b)| b.min(12_000_000));
+        let recent = self.proven_rate(now);
         if (now >= self.recover_until && recent <= self.target.saturating_mul(2))
             || now < self.retry_at
             || !self.probes.is_empty()
             || !self.available
             || self.target >= self.bounds.maximum - self.bounds.maximum / 8
-            || self.loss > 0.10
-            || self.impaired()
-            || self.delay_overuse()
-            || self.delivery.queue_ms() >= 8
-            || self
-                .delivery
-                .last_feedback
-                .is_none_or(|t| now - t >= 250_000)
-            || self
-                .pressure
-                .end
-                .is_none_or(|t| now - t * 100_000 >= 300_000)
+            || !self.probe_ready(now)
+            || !self.video_demand(now)
         {
             return;
         }
@@ -508,6 +564,10 @@ impl Controller {
                 } else {
                     3_500_000
                 };
+            // Give the previous cluster time to return before retrying.
+            self.retry_at = self
+                .retry_at
+                .max(now + self.rtt.us().clamp(0, 1_000_000) + 100_000);
             self.probe_from = self.target;
             tracing::info!(
                 target_bps = self.target,
@@ -645,6 +705,11 @@ impl Controller {
             && !self.feedback_stalled()
             && self.send_budget() == self.target
             && cluster.target_data_rate.bps_or(0) <= i64::from(self.maximum)
+            // A queued warm probe must still have evidence when the track
+            // is finally ready. Normal initial probes need no prior feedback.
+            && !(self.target <= 500_000 && self.recovering() && self.pressure.end.is_some()
+                && cluster.target_data_rate.bps_or(0) > i64::from(self.target) * 2
+                && (!self.probe_ready(self.now().us()) || self.proven_rate(self.now().us()) == 0))
             && cluster.at_time >= self.route_at
             && self.now() - cluster.at_time <= TimeDelta::from_seconds(5)
     }
@@ -702,6 +767,7 @@ impl Controller {
         let base = unwrap(feedback.base_sequence_number.into(), 16, self.sequence - 1);
         let mut deltas = feedback.recv_deltas.iter();
         let mut packets = Vec::new();
+        self.delivery.feedback_slack_us = (self.rtt.us() - 100_000).clamp(0, 800_000);
         for (index, status) in statuses.into_iter().enumerate() {
             let received = status != SymbolTypeTcc::PacketNotReceived;
             if matches!(
@@ -1014,6 +1080,93 @@ mod tests {
         c.route_changed(false);
         assert!(!c.probe_is_current(&probe));
         assert!(c.delivery.proven.is_none());
+    }
+
+    #[test]
+    fn satellite_reports_need_current_pictures_and_fresh_feedback() {
+        let mut c = Controller::new(Bounds {
+            reservation: 300_000,
+            maximum: 20_000_000,
+            initial: 3_000_000,
+            probe: 0,
+            expanded: 0,
+        });
+        c.route_changed(false);
+        c.network(true);
+        c.origin -= std::time::Duration::from_secs(2);
+        c.tick(0);
+        c.probes.clear();
+        c.rtt = TimeDelta::from_millis(620);
+        let now = c.now().us();
+        c.pressure.end = Some((now - 670_000) / 100_000);
+        c.delivery.last_feedback = Some(now);
+        c.retry_at = 0;
+        assert!(!c.video_demand(now));
+        c.video_queued();
+        assert!(c.video_demand(now));
+        c.delivery.last_feedback = Some(now - 300_000);
+        c.probe_recovery();
+        assert!(c.probes.is_empty());
+        c.delivery.last_feedback = Some(now);
+        c.probe_recovery();
+        assert_eq!(c.probes.len(), 1);
+        assert!(c.retry_at >= now + 720_000);
+        assert!(!c.video_demand(now + 210_000));
+        c.network(false);
+        assert!(c.last_video.is_none());
+        c.route_changed(false);
+        assert!(!c.video_demand(now));
+    }
+
+    #[test]
+    fn first_probe_after_audio_only_uses_delivery_not_the_old_audio_ceiling() {
+        let normal = Bounds {
+            reservation: 454_000,
+            maximum: 35_154_000,
+            initial: 3_000_000,
+            probe: 0,
+            expanded: 0,
+        };
+        for (age, loss, expected) in [
+            (1_000_000, 0.03, true),
+            (6_000_000, 0.03, false),
+            (1_000_000, 0.15, false),
+        ] {
+            let mut c = Controller::new(normal);
+            c.route_changed(false);
+            c.network(true);
+            c.video_queued();
+            c.origin -= std::time::Duration::from_secs(2);
+            c.tick(0);
+            let now = c.now().us();
+            c.pressure.end = Some(now / 100_000);
+            c.configure(
+                Bounds {
+                    reservation: 154_000,
+                    maximum: 154_000,
+                    initial: 154_000,
+                    probe: 0,
+                    expanded: 0,
+                },
+                false,
+            );
+            c.probes.clear();
+            c.delivery.proven = Some((now - age, 18_000_000));
+            c.delivery.last_feedback = Some(now);
+            c.loss = loss;
+            c.configure(normal, true);
+            let probe = c.probes.pop_front().expect("first allocation probe");
+            let rate = probe.target_data_rate.bps_or(0);
+            if expected {
+                assert_eq!(rate, 12_000_000);
+                assert!(c.probe_is_current(&probe));
+                c.delivery.last_feedback = Some(now - 400_000);
+                assert!(!c.probe_is_current(&probe));
+            } else {
+                assert!(rate <= 308_000);
+            }
+            assert!(c.send_budget() <= 300_000);
+        }
     }
 
     #[test]

@@ -18,6 +18,9 @@ pub struct Delivery {
     pub proven: Option<(i64, u32)>,
     previous_rate: u32,
     packed_rate: Option<u32>,
+    // Extra transit time on long routes, not additional time between reports.
+    pub(super) feedback_slack_us: i64,
+    rebased: Option<i64>,
     pub(super) full_queue: Option<(i64, u32)>,
     slow: u8,
     cap: Option<u32>,
@@ -270,7 +273,8 @@ impl Delivery {
         {
             self.saturated = Some((now, delivered));
             if near_capacity
-                && now - sent < 250_000
+                && now - sent < 250_000 + self.feedback_slack_us
+                && self.rebased.is_none_or(|at| sent > at)
                 && missing * 100 >= sample.sent * 2
                 && sample.received >= 36_000
                 && span.abs_diff(elapsed) <= elapsed as u64 / 10
@@ -283,6 +287,10 @@ impl Delivery {
                     // Correct for the actual load, not an assumed encoder utilization.
                     let sustainable = u64::from(target) * sample.received / sample.sent;
                     // Leave 3% for the queue to drain. The controller caps each step at 15%.
+                    // Do not stack corrections from a batch of pre-backoff sends.
+                    if self.feedback_slack_us > 50_000 {
+                        self.rebased = Some(now);
+                    }
                     self.full_queue = Some((now, (sustainable * 97 / 100) as u32));
                 } else {
                     self.packed_rate = Some(delivered);
@@ -327,9 +335,9 @@ impl Delivery {
             // Sparse desktops can stop producing useful short samples.
             // Fall back to the original long-window recovery in that case.
             if let Some(cap) = self.cap
-                && self
-                    .limited_at
-                    .is_none_or(|at| now - at >= 500_000 || elapsed > 400_000)
+                && self.limited_at.is_none_or(|at| {
+                    now - at >= 500_000 + self.feedback_slack_us || elapsed > 400_000
+                })
             {
                 let next = cap.saturating_add((cap / 3).max(80_000));
                 self.cap = (next < target && elapsed <= 400_000).then_some(next);
@@ -362,6 +370,40 @@ impl Delivery {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn long_path_waits_for_fresh_sends_before_reopening_a_short_cap() {
+        let mut d = Delivery {
+            limited_at: Some(1_000_000),
+            cap: Some(2_000_000),
+            feedback_slack_us: 520_000,
+            ..Default::default()
+        };
+        for seq in 0..=150 {
+            let sent = 800_000 + seq * 1000;
+            d.observe(
+                seq,
+                sent,
+                Some(sent + 310_000),
+                1000,
+                sent + 620_000,
+                10_000_000,
+            );
+        }
+        assert_eq!(d.rate(10_000_000), 2_000_000);
+        for seq in 151..=370 {
+            let sent = 800_000 + seq * 1000;
+            d.observe(
+                seq,
+                sent,
+                Some(sent + 310_000),
+                1000,
+                sent + 620_000,
+                10_000_000,
+            );
+        }
+        assert!(d.rate(10_000_000) > 2_000_000);
+    }
 
     #[test]
     fn a_full_queue_erases_sender_gaps_but_random_loss_does_not() {

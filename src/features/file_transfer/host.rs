@@ -197,6 +197,7 @@ pub(crate) fn failure_reply(bytes: &[u8]) -> Result<bool> {
     Ok((2..=12).contains(&code))
 }
 pub(crate) struct Engine {
+    bulk_window: Arc<std::sync::atomic::AtomicU32>,
     journal: notices::Journal,
     store: Arc<filesystem::Store>,
     output: mpsc::Sender<Packet>,
@@ -225,6 +226,7 @@ impl Engine {
         journal: notices::Journal,
     ) -> Result<Self> {
         Ok(Self {
+            bulk_window: Default::default(),
             journal,
             store: Arc::new(filesystem::Store::new(scope)?),
             output,
@@ -393,6 +395,7 @@ impl Engine {
                     key,
                 },
             );
+            let bulk_window = self.bulk_window.clone();
             self.work.spawn(async move {
                 transfer::run(
                     message,
@@ -402,6 +405,7 @@ impl Engine {
                     stop,
                     discard,
                     capabilities,
+                    bulk_window,
                     journal,
                     download_path,
                 )

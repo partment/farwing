@@ -462,10 +462,9 @@ impl Budget {
         };
         self.debt = self.debt.saturating_add(debt);
     }
-    pub fn media_rate(&self, total: u32, headroom: u32) -> u32 {
+    fn recent_bytes(&self) -> [u64; 3] {
         let now = Instant::now();
-        let sent = self
-            .media_samples
+        self.media_samples
             .iter()
             .filter(|(at, _)| now.duration_since(*at) < Duration::from_secs(1))
             .fold([0u64; 3], |mut sum, (_, bytes)| {
@@ -473,7 +472,17 @@ impl Budget {
                     sum[i] += bytes[i];
                 }
                 sum
-            });
+            })
+    }
+    pub fn wire_bps(&self) -> u32 {
+        self.recent_bytes()
+            .iter()
+            .sum::<u64>()
+            .saturating_mul(8)
+            .min(u64::from(u32::MAX)) as u32
+    }
+    pub fn media_rate(&self, total: u32, headroom: u32) -> u32 {
+        let sent = self.recent_bytes();
         let all = sent.iter().sum::<u64>();
         let overhead = if all > 0 {
             (sent[1] + sent[2]) as f64 / all as f64

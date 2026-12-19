@@ -129,6 +129,7 @@ impl Receiver {
 }
 pub(super) async fn run(
     receiver: Receiver,
+    bulk: Option<Arc<webrtc::data_channel::BulkWindow>>,
     lease: Lease,
     connected: Arc<AtomicBool>,
     cancel: CancellationToken,
@@ -178,7 +179,8 @@ pub(super) async fn run(
         }
         let allowed = lease.file_access() && connected.load(Ordering::Acquire);
         let revision = backend.as_ref().map_or(0, |(_, b)| {
-            b.policy(allowed, lock(&receiver.0).capabilities)
+            let window = bulk.as_ref().and_then(|w| w.limit()).unwrap_or(0);
+            b.policy(allowed, lock(&receiver.0).capabilities, window as u32)
         });
         let sender = backend.as_ref().map(|(_, b)| b.input.clone());
         if let Some((_, b)) = &backend {

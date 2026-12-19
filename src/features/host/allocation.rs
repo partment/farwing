@@ -9,6 +9,31 @@ pub(super) enum View {
     Probe,
 }
 
+/// Quiet screens can lend unused bandwidth without changing the controller's
+/// limits, repair headroom or the estimate used by automatic quality.
+#[derive(Default)]
+pub(super) struct Streams {
+    pub bounds: BTreeMap<usize, Bounds>,
+    pub quiet: BTreeMap<usize, u32>,
+}
+
+impl Streams {
+    pub fn media(&self, index: usize, target: u32) -> u32 {
+        let lend = !self.quiet.is_empty()
+            && self
+                .bounds
+                .keys()
+                .any(|&k| k != usize::MAX && !self.quiet.contains_key(&k));
+        distribute(
+            &self.bounds,
+            index,
+            target,
+            View::Media,
+            lend.then_some(&self.quiet),
+        )
+    }
+}
+
 pub(super) fn total(streams: &BTreeMap<usize, Bounds>) -> Bounds {
     if streams.len() == 1 {
         return *streams.values().next().unwrap();
@@ -38,6 +63,16 @@ pub(super) fn share(
     target: u32,
     view: View,
 ) -> u32 {
+    distribute(streams, index, target, view, None)
+}
+
+fn distribute(
+    streams: &BTreeMap<usize, Bounds>,
+    index: usize,
+    target: u32,
+    view: View,
+    quiet: Option<&BTreeMap<usize, u32>>,
+) -> u32 {
     if target == 0 || !streams.contains_key(&index) {
         return 0;
     }
@@ -60,6 +95,10 @@ pub(super) fn share(
             }
             let maximum = if matches!(view, View::Probe) {
                 b.network_maximum()
+            } else if let Some(&usage) = quiet.and_then(|limits| limits.get(&id)) {
+                // Keep the reservation and twice the measured wire rate for
+                // repeats and repairs. Never borrow from an active display.
+                b.maximum.min(b.reservation.max(usage.saturating_mul(2)))
             } else {
                 b.maximum
             };
@@ -172,6 +211,42 @@ pub(super) fn bulk_window(bps: u32, rtt_ms: u64) -> usize {
     (u64::from(bps) * rtt_ms.clamp(20, 200) / 16_000).clamp(16 * 1024, 512 * 1024) as usize
 }
 
+// Keep the data channel warm instead of refilling megabytes of SCTP backlog
+// just before each repair. Only the file/clipboard channels use this window.
+pub(super) fn busy_window(bps: u32, rtt_ms: u64, video_bps: u32, queued: u64) -> Option<usize> {
+    // Don't reserve the link for idle desktops. A scene cut may already
+    // represent 20 ms of work even before its first outgoing rate sample.
+    if video_bps == 0 && queued == 0 {
+        return None;
+    }
+    let backlog = queued >= u64::from(bps).div_ceil(400).max(2400);
+    if (video_bps == 0 || video_bps < bps / 2) && !backlog {
+        return None;
+    }
+    let spare = bps.saturating_sub(video_bps);
+    // Allow ACK granularity and the next file block without another
+    // full RTT of backlog on a very long route.
+    let rtt = rtt_ms.clamp(20, 800);
+    let bytes = u64::from(spare) * (rtt + (rtt / 2).min(50)) / 8000;
+    Some(bytes.clamp(16 * 1024, 512 * 1024) as usize)
+}
+
+#[test]
+fn bulk_uses_the_spare_bandwidth_delay_product_only_on_busy_links() {
+    assert_eq!(busy_window(8_000_000, 100, 50_000, 0), None);
+    assert_eq!(busy_window(8_000_000, 100, 6_000_000, 0), Some(37_500));
+    assert_eq!(busy_window(8_000_000, 620, 6_000_000, 0), Some(167_500));
+    assert_eq!(
+        busy_window(8_000_000, 100, 8_000_000, 50_000),
+        Some(16 * 1024)
+    );
+    assert_eq!(busy_window(8_000_000, 100, 0, 20_000), Some(150_000));
+    assert_eq!(
+        busy_window(500_000_000, 800, 300_000_000, 0),
+        Some(512 * 1024)
+    );
+}
+
 #[test]
 fn bulk_window_is_bounded_on_slow_and_high_latency_routes() {
     assert_eq!(bulk_window(300_000, 5), 16 * 1024);
@@ -274,4 +349,47 @@ fn additional_capacity_is_shared_only_after_normal_video_and_audio() {
         160_000
     );
     assert_eq!(repair_headroom(&streams, 26_000_000, 50_160_000), 0);
+}
+
+#[test]
+fn lending_never_borrows_audio_or_overbooks_the_link() {
+    let b = Bounds {
+        reservation: 300_000,
+        maximum: 10_000_000,
+        initial: 1_000_000,
+        probe: 20_000_000,
+        expanded: 0,
+    };
+    let audio = Bounds {
+        reservation: 154_000,
+        maximum: 154_000,
+        initial: 154_000,
+        probe: 0,
+        expanded: 0,
+    };
+    let mut streams = Streams {
+        bounds: BTreeMap::from([(0, b), (1, b), (2, b), (usize::MAX, audio)]),
+        quiet: BTreeMap::from([(1, 125_000), (2, 350_000)]),
+    };
+    let target = 9_154_000;
+    assert_eq!(streams.media(usize::MAX, target), 154_000);
+    assert_eq!(streams.media(0, target), 8_000_000);
+    assert_eq!(streams.media(1, target), 300_000);
+    assert_eq!(streams.media(2, target), 700_000);
+    for cap in [
+        0, 1, 50_000, 300_000, 700_000, 2_345_678, target, 18_000_000, 32_000_000,
+    ] {
+        let mut sum = 0;
+        for (&k, b) in &streams.bounds {
+            let got = streams.media(k, cap);
+            assert!(got <= b.maximum);
+            if k == usize::MAX {
+                assert_eq!(got, share(&streams.bounds, k, cap, View::Media));
+            }
+            sum += got;
+        }
+        assert!(sum <= cap);
+    }
+    streams.quiet.insert(0, 0);
+    assert_eq!(streams.media(0, target), 3_000_000);
 }

@@ -16,6 +16,9 @@ use std::{
 const PREFIX: &str = r"\\.\pipe\OpenUUYC.Files.";
 #[derive(prost::Message)]
 struct Request {
+    // Local IPC hint only. It never changes the remote file protocol.
+    #[prost(uint32, tag = "7")]
+    bulk_window: u32,
     #[prost(message, optional, tag = "6")]
     capabilities: Option<Capabilities>,
     #[prost(uint64, tag = "5")]
@@ -36,10 +39,17 @@ struct Reply {
     #[prost(message, repeated, tag = "1")]
     packets: Vec<Packet>,
 }
+#[derive(Default, Clone, Copy)]
+struct Policy {
+    revision: u64,
+    enabled: bool,
+    capabilities: Capabilities,
+    bulk_window: u32,
+}
 pub(crate) struct Backend {
     pub notices: notices::Journal,
     pub input: mpsc::Sender<(u64, Vec<u8>)>,
-    policy: Arc<Mutex<(u64, bool, Capabilities)>>,
+    policy: Arc<Mutex<Policy>>,
     pub ready: Arc<AtomicBool>,
     pub error: Arc<Mutex<Option<String>>>,
     pub output: mpsc::Receiver<(u64, Packet)>,
@@ -50,7 +60,7 @@ impl Backend {
     pub fn new(scope: String, stop: CancellationToken) -> Self {
         let (input, rx) = mpsc::channel(32);
         let (tx, output) = mpsc::channel(32);
-        let policy = Arc::new(Mutex::new((0, false, Capabilities::default())));
+        let policy = Arc::new(Mutex::new(Policy::default()));
         let settings = policy.clone();
         let ready = Arc::new(AtomicBool::new(false));
         let available = ready.clone();
@@ -78,14 +88,15 @@ impl Backend {
             stop,
         }
     }
-    pub fn policy(&self, enabled: bool, capabilities: Capabilities) -> u64 {
+    pub fn policy(&self, enabled: bool, capabilities: Capabilities, bulk_window: u32) -> u64 {
         let mut state = super::super::lock(&self.policy);
-        if state.1 != enabled {
-            state.0 = state.0.wrapping_add(1);
-            state.1 = enabled;
+        if state.enabled != enabled {
+            state.revision = state.revision.wrapping_add(1);
+            state.enabled = enabled;
         }
-        state.2 = capabilities;
-        state.0
+        state.capabilities = capabilities;
+        state.bulk_window = bulk_window;
+        state.revision
     }
     pub async fn close(self) -> Vec<notices::Notice> {
         self.stop.cancel();
@@ -146,6 +157,11 @@ impl Local {
                 self.tx.clone(),
                 self.journal.clone(),
             )?);
+        }
+        if let Some(engine) = &self.engine {
+            engine
+                .bulk_window
+                .store(request.bulk_window, Ordering::Relaxed);
         }
         let mut packets = Vec::new();
         for packet in request.packets {
@@ -256,7 +272,7 @@ fn worker(
     scope: String,
     mut input: mpsc::Receiver<(u64, Vec<u8>)>,
     output: mpsc::Sender<(u64, Packet)>,
-    policy: Arc<Mutex<(u64, bool, Capabilities)>>,
+    policy: Arc<Mutex<Policy>>,
     ready: Arc<AtomicBool>,
     stop: CancellationToken,
     updates: notices::Journal,
@@ -288,7 +304,12 @@ fn worker(
                     Err(_) => break,
                 }
             }
-            let (revision, requested, capabilities) = *super::super::lock(&policy);
+            let Policy {
+                revision,
+                enabled: requested,
+                capabilities,
+                bulk_window,
+            } = *super::super::lock(&policy);
             let packets = packets
                 .into_iter()
                 .filter(|(g, _)| *g == revision)
@@ -309,6 +330,7 @@ fn worker(
             }
             ready.store(local.is_some() || remote.is_some(), Ordering::Release);
             let request = Request {
+                bulk_window,
                 capabilities: Some(capabilities),
                 revision,
                 scope: scope.clone(),
@@ -354,6 +376,7 @@ fn worker(
     })();
     if let Some(remote) = remote {
         let close = Request {
+            bulk_window: 0,
             capabilities: None,
             revision: 0,
             scope,

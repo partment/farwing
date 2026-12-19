@@ -657,7 +657,9 @@ pub(super) fn capture_loop(
                     _ => raw.captured + period,
                 });
             }
-            let peak = transport.media_rate().min(bounds.media_maximum());
+            let peak = transport
+                .picture_rate(raw.is_new || keyframe.load(Ordering::Acquire), quiet)
+                .min(bounds.media_maximum());
             let codec_minimum = crate::features::host::parameters::MIN_ENCODER_RATE;
             if peak < codec_minimum {
                 continue;
@@ -889,7 +891,9 @@ pub(super) fn capture_loop(
                 _ => frame.captured + period,
             });
         }
-        let peak = transport.media_rate().min(bounds.media_maximum());
+        let peak = transport
+            .picture_rate(frame.is_new || keyframe.load(Ordering::Acquire), quiet)
+            .min(bounds.media_maximum());
         // A zero/tiny allocation is a transport pause, not an encoder failure.
         // Do not fabricate bandwidth by clamping it back to a quality floor.
         let codec_minimum = crate::features::host::parameters::MIN_ENCODER_RATE;

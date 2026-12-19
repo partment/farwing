@@ -428,7 +428,7 @@ struct Network {
     counts: [AtomicU64; 4],
     streams: Mutex<Vec<std::sync::Weak<Shared>>>,
     bindings: Mutex<HashMap<u32, std::sync::Weak<Shared>>>,
-    allocations: Mutex<BTreeMap<usize, super::parameters::Bounds>>,
+    allocations: Mutex<super::allocation::Streams>,
     pacer_timer: Mutex<Option<timer::HighResTimer>>,
 }
 struct Shared {
@@ -524,13 +524,17 @@ impl Transport {
             counts: std::array::from_fn(|_| AtomicU64::new(0)),
             streams: Mutex::default(),
             bindings: Mutex::default(),
-            allocations: Mutex::new(BTreeMap::from([(0, bounds)])),
+            allocations: Mutex::new(super::allocation::Streams {
+                bounds: BTreeMap::from([(0, bounds)]),
+                ..Default::default()
+            }),
             pacer_timer: Mutex::new(None),
         });
         Self::with_connection(connection, 0)
     }
     fn with_connection(connection: Arc<Network>, index: usize) -> Self {
         let rate = lock(&connection.allocations)
+            .bounds
             .get(&index)
             .map_or(0, |b| b.initial);
         let transport = Self(Arc::new(Shared {
@@ -646,7 +650,8 @@ impl Transport {
             .audio_repair_bps
             .store(u64::from(repair), Ordering::Release);
         let bitrate = config.map_or(0, |c| c.bitrate + self.audio_overhead_bps(c));
-        let mut allocations = lock(&self.0.allocations);
+        let mut state = lock(&self.0.allocations);
+        let allocations = &mut state.bounds;
         if allocations.get(&usize::MAX).map_or(0, |b| b.maximum) == bitrate {
             return;
         }
@@ -664,8 +669,8 @@ impl Transport {
                 },
             );
         }
-        let bounds = super::allocation::total(&allocations);
-        drop(allocations);
+        let bounds = super::allocation::total(allocations);
+        drop(state);
         if bounds.maximum > 0 {
             lock(&self.0.controller).configure(bounds, false);
         }
@@ -673,12 +678,12 @@ impl Transport {
     pub(crate) fn audio_rate(&self, config: AudioConfig) -> u32 {
         let requested = config.bitrate;
         let target = lock(&self.0.controller).send_budget();
-        let streams = lock(&self.0.allocations);
+        let streams = &lock(&self.0.allocations).bounds;
         if !streams.contains_key(&usize::MAX) {
             return requested;
         }
         let share =
-            super::allocation::share(&streams, usize::MAX, target, super::allocation::View::Media);
+            super::allocation::share(streams, usize::MAX, target, super::allocation::View::Media);
         requested.min(
             share
                 .saturating_sub(self.audio_overhead_bps(config))
@@ -688,22 +693,31 @@ impl Transport {
     pub(crate) fn configure(&self, bounds: super::parameters::Bounds) {
         let bounds = {
             let mut streams = lock(&self.0.allocations);
-            streams.insert(self.0.index, bounds);
-            super::allocation::total(&streams)
+            if streams.bounds.insert(self.0.index, bounds) != Some(bounds) {
+                streams.quiet.remove(&self.0.index);
+            }
+            super::allocation::total(&streams.bounds)
         };
         lock(&self.0.controller).configure(bounds, true);
     }
     fn allocation(&self, target: u32, view: super::allocation::View) -> u32 {
-        super::allocation::share(&lock(&self.0.allocations), self.0.index, target, view)
+        let streams = lock(&self.0.allocations);
+        match view {
+            super::allocation::View::Media => streams.media(self.0.index, target),
+            super::allocation::View::Probe => {
+                super::allocation::share(&streams.bounds, self.0.index, target, view)
+            }
+        }
     }
     pub(crate) fn pause(&self) {
         lock(&self.0.automatic).remove(self.0.index);
         let bounds = {
             let mut streams = lock(&self.0.allocations);
-            if streams.remove(&self.0.index).is_none() {
+            if streams.bounds.remove(&self.0.index).is_none() {
                 return;
             }
-            super::allocation::total(&streams)
+            streams.quiet.remove(&self.0.index);
+            super::allocation::total(&streams.bounds)
         };
         if bounds.maximum > 0 {
             lock(&self.0.controller).configure(bounds, false);
@@ -711,6 +725,7 @@ impl Transport {
         self.invalidate();
     }
     pub(crate) fn invalidate(&self) {
+        lock(&self.0.allocations).quiet.remove(&self.0.index);
         self.0.format_epoch.fetch_add(1, Ordering::AcqRel);
         {
             let mut h = lock(&self.0.history);
@@ -762,6 +777,26 @@ impl Transport {
         }
         Bytes::from_static(&[0, 0, 0])
     }
+    // Wake before querying this frame's rate, not after the first scene cut.
+    pub(super) fn picture_rate(&self, fresh: bool, quiet: Duration) -> u32 {
+        if self.video_headroom() {
+            let mut streams = lock(&self.0.allocations);
+            if fresh || quiet < Duration::from_secs(1) {
+                streams.quiet.remove(&self.0.index);
+            } else if streams.bounds.contains_key(&self.0.index)
+                && streams
+                    .bounds
+                    .keys()
+                    .filter(|&&k| k != usize::MAX)
+                    .nth(1)
+                    .is_some()
+            {
+                let bps = lock(&self.0.budget).wire_bps();
+                streams.quiet.insert(self.0.index, bps);
+            }
+        }
+        self.media_rate()
+    }
     pub(crate) fn media_rate(&self) -> u32 {
         let controller = lock(&self.0.controller);
         let (total, headroom, nominal) = self.media_allocation(&controller);
@@ -788,18 +823,13 @@ impl Transport {
     fn media_allocation(&self, controller: &super::congestion::Controller) -> (u32, u32, u32) {
         let target = self.video_budget(controller.send_budget());
         let streams = lock(&self.0.allocations);
-        let total = super::allocation::share(
-            &streams,
-            self.0.index,
-            target,
-            super::allocation::View::Media,
-        );
+        let total = streams.media(self.0.index, target);
         let headroom = if controller.random_loss() {
-            super::allocation::repair_headroom(&streams, total, target)
+            super::allocation::repair_headroom(&streams.bounds, total, target)
         } else {
             0
         };
-        let nominal = streams.get(&self.0.index).map_or(0, |b| b.maximum);
+        let nominal = streams.bounds.get(&self.0.index).map_or(0, |b| b.maximum);
         (total, headroom, nominal)
     }
     pub(crate) fn automatic_rates(&self) -> super::parameters::NetworkSample {
@@ -854,7 +884,7 @@ impl Transport {
         lock(&self.0.automatic).route(pair);
     }
     pub(crate) fn remote_report(&self, loss: u8, rtt: Duration) {
-        if !self.active() || !lock(&self.0.allocations).contains_key(&self.0.index) {
+        if !self.active() || !lock(&self.0.allocations).bounds.contains_key(&self.0.index) {
             return;
         }
         self.rtt(rtt);
@@ -906,6 +936,7 @@ impl Transport {
     }
     pub(crate) fn network(&self, available: bool) {
         if !available {
+            lock(&self.0.allocations).quiet.clear();
             self.0.audio_repair_bps.store(0, Ordering::Release);
         }
         if self.0.network.swap(available, Ordering::AcqRel) != available {
@@ -921,6 +952,7 @@ impl Transport {
         self.0.rtt_us.store(0, Ordering::Relaxed);
         self.0.audio_repair_bps.store(0, Ordering::Release);
         lock(&self.0.controller).route_changed(local_start);
+        lock(&self.0.allocations).quiet.clear();
         lock(&self.0.automatic).reset_samples();
         for stream in self.streams() {
             lock(&stream.0.budget).reset(true);
@@ -943,14 +975,16 @@ impl Transport {
         while self.active() {
             tokio::select! { _=self.0.cancel.cancelled()=>break, _=interval.tick()=>{} }
             let mut controller = lock(&self.0.controller);
-            controller.tick(self.0.queued.load(Ordering::Relaxed) as usize);
-            if controller.impaired() {
-                let bytes = super::allocation::bulk_window(
-                    controller.send_budget(),
-                    controller.rtt.ms().max(0) as u64,
-                );
-                self.0.bulk.constrain(bytes, Duration::from_millis(350));
-            }
+            let queued = self.0.queued.load(Ordering::Relaxed);
+            controller.tick(queued as usize);
+            let rtt_ms = controller.rtt.ms().max(0) as u64;
+            let impaired = controller.impaired();
+            let competing = self.video_headroom()
+                && !controller.clean_lan()
+                && (controller.smooth_playout()
+                    || rtt_ms >= 150
+                    || controller.delivery.queue_ms() >= 12);
+            let mut video_bps = 0_u32;
             for stream in self.streams() {
                 // Probe headroom is only an observation for automatic quality.
                 // Repair budgets must use the same ordinary share as media.
@@ -962,7 +996,11 @@ impl Transport {
                     lock(&stream.0.send_rate).limit(allocation),
                     Ordering::Release,
                 );
-                lock(&stream.0.budget).update(
+                let mut budget = lock(&stream.0.budget);
+                if competing {
+                    video_bps = video_bps.saturating_add(budget.wire_bps());
+                }
+                budget.update(
                     allocation,
                     controller.loss,
                     controller.delay_overuse(),
@@ -972,6 +1010,7 @@ impl Transport {
                             / (controller.pacing_limits().0 * 8.0),
                     ),
                 );
+                drop(budget);
                 let epoch = stream.0.format_epoch.load(Ordering::Acquire);
                 let tail = lock(&stream.0.fec).as_mut().and_then(|sender| {
                     sender.flush_tail(
@@ -986,6 +1025,22 @@ impl Transport {
                         stream.queue_fec(bound, block, source, epoch, allocation, controller.loss);
                     }
                 }
+            }
+            let bps = controller.send_budget();
+            let ordinary = impaired.then(|| super::allocation::bulk_window(bps, rtt_ms));
+            let busy = if competing {
+                let audio = lock(&self.0.allocations)
+                    .bounds
+                    .get(&usize::MAX)
+                    .map_or(0, |b| b.maximum);
+                let video = self.video_budget(bps).saturating_sub(audio);
+                super::allocation::busy_window(video, rtt_ms, video_bps, queued)
+            } else {
+                None
+            };
+            let bulk_window = ordinary.into_iter().chain(busy).min();
+            if let Some(bytes) = bulk_window {
+                self.0.bulk.constrain(bytes, Duration::from_millis(350));
             }
             if report_at.elapsed() >= Duration::from_secs(5) {
                 let span = report_at.elapsed().as_secs_f64();
@@ -1035,7 +1090,8 @@ impl Transport {
                     rtt_ms = controller.rtt.ms(),
                     bounded_target_bps = controller.estimates().1,
                     burst_bytes = controller.pacing_limits().1 as usize,
-                    queued_bytes = self.0.queued.load(Ordering::Relaxed),
+                    bulk_window_bytes = bulk_window,
+                    queued_bytes = queued,
                     media_packets = self.0.counts[0].load(Ordering::Relaxed),
                     rtx_packets = self.0.counts[1].load(Ordering::Relaxed),
                     fec_packets = self.0.counts[2].load(Ordering::Relaxed),
@@ -1633,7 +1689,9 @@ impl Transport {
             }
             let owner = self.streams().into_iter().find(|stream| {
                 stream.0.tcc_id.load(Ordering::Relaxed) != 0
-                    && lock(&self.0.allocations).contains_key(&stream.0.index)
+                    && lock(&self.0.allocations)
+                        .bounds
+                        .contains_key(&stream.0.index)
                     && !lock(&stream.0.history).packets.is_empty()
             });
             let Some(owner) = owner else {
@@ -2021,6 +2079,7 @@ fn test_transport(adaptive_playout: bool) -> Transport {
             sparse_repeats: true,
             adaptive_playout,
             audio_red: adaptive_playout,
+            video_headroom: adaptive_playout,
             ..Default::default()
         },
         Default::default(),
@@ -2028,10 +2087,48 @@ fn test_transport(adaptive_playout: bool) -> Transport {
 }
 
 #[test]
+fn idle_display_lends_only_unused_wire_rate_until_the_first_new_picture() {
+    for negotiated in [false, true] {
+        let active = test_transport(negotiated);
+        let quiet = active.fork(1);
+        let mut b = lock(&active.0.allocations).bounds[&0];
+        b.reservation = 300_000;
+        active.configure(b);
+        quiet.configure(b);
+        lock(&active.0.controller).target = 4_000_000;
+        let still = Duration::from_secs(2);
+        lock(&quiet.0.budget).record(Kind::Media, 25_000);
+        lock(&quiet.0.budget).record(Kind::Probe, 900_000);
+        assert_eq!(
+            quiet.picture_rate(false, Duration::from_millis(100)),
+            2_000_000
+        );
+        assert_eq!(
+            quiet.picture_rate(false, still),
+            if negotiated { 400_000 } else { 2_000_000 }
+        );
+        assert_eq!(
+            active.media_rate(),
+            if negotiated { 3_600_000 } else { 2_000_000 }
+        );
+        assert_eq!(quiet.picture_rate(true, still), 2_000_000);
+        assert_eq!(active.media_rate(), 2_000_000);
+        quiet.picture_rate(false, still);
+        active.route_changed(false);
+        assert!(lock(&active.0.allocations).quiet.is_empty());
+        quiet.pause();
+        assert_eq!(
+            active.media_rate(),
+            lock(&active.0.controller).send_budget().min(b.maximum)
+        );
+    }
+}
+
+#[test]
 fn expanded_video_uses_only_measured_capacity_after_headers() {
     let stream = test_transport(false);
     let nominal = 12_000_000;
-    let mut bounds = lock(&stream.0.allocations)[&0];
+    let mut bounds = lock(&stream.0.allocations).bounds[&0];
     bounds.maximum = nominal;
     bounds.expanded = 500_000_000;
     stream.configure(bounds);
@@ -2059,7 +2156,7 @@ fn text_refinement_never_raises_the_motion_rate_under_congestion() {
     let stream = test_transport(true);
     let rates = |ms| stream.capture_rates(60, false, Duration::from_millis(ms));
     assert_eq!(rates(0), (60, 30));
-    let mut bounds = lock(&stream.0.allocations)[&0];
+    let mut bounds = lock(&stream.0.allocations).bounds[&0];
     bounds.expanded = 100_000_000;
     stream.configure(bounds);
     assert_eq!(rates(0), (60, 30));
@@ -2171,11 +2268,11 @@ async fn audio_bypasses_video_and_pays_for_headers_once() {
     assert_eq!(stream.0.pacer.lock().await.debt, (size + 28) as f64);
     let config = AudioConfig::negotiated("stereo=1", Some(20)).unwrap();
     stream.audio_budget(Some(config));
-    let reserved = lock(&stream.0.allocations)[&usize::MAX].maximum;
+    let reserved = lock(&stream.0.allocations).bounds[&usize::MAX].maximum;
     assert_eq!(reserved, (size as u32 + 28) * 8 * 50);
     assert_eq!(stream.audio_rate(config), 128_000);
     stream.audio_budget(None);
-    assert!(!lock(&stream.0.allocations).contains_key(&usize::MAX));
+    assert!(!lock(&stream.0.allocations).bounds.contains_key(&usize::MAX));
 }
 
 #[tokio::test]

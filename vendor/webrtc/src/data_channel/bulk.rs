@@ -23,7 +23,8 @@ impl BulkWindow {
         *self.limit.lock().unwrap() = Some((Instant::now() + duration, bytes));
     }
 
-    fn limit(&self) -> Option<usize> {
+    /// Current shared byte limit, if it has not expired.
+    pub fn limit(&self) -> Option<usize> {
         self.limit
             .lock()
             .unwrap()

@@ -768,6 +768,7 @@ impl Peer {
         files.capabilities(file_capabilities);
         let file_worker = tokio::spawn(super::files::run(
             files.clone(),
+            media_extensions.video_headroom.then(|| bulk.clone()),
             handle.clone(),
             connected.clone(),
             cancel.clone(),
