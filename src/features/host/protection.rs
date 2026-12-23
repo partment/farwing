@@ -432,7 +432,13 @@ impl Budget {
         if !self.network {
             return None;
         }
-        let limit = self.allowance();
+        let mut limit = self.allowance();
+        // A full-rate picture leaves no spare budget, yet that is when a
+        // missing packet stalls the most. Without congestion, a repair costs
+        // less than the keyframe that replaces it.
+        if self.state == 0 && !self.suppressed {
+            limit = limit.max((self.bwe * 0.35 / 16.0) as usize);
+        }
         let enough = bytes <= limit.saturating_sub(self.used + self.reserved);
         if enough {
             return Some(self.reserve(bytes, limit, false));
@@ -565,4 +571,24 @@ fn a_burst_cannot_borrow_two_repairs_for_every_missing_packet() {
     }
     assert!((2..=10).contains(&accepted));
     assert!(budget.debt <= 2600);
+}
+#[test]
+fn a_full_rate_picture_can_still_be_repaired_unless_the_link_is_congested() {
+    let repaired = |congested: bool| {
+        let mut b = Budget::default();
+        b.network(true);
+        b.update(16_000_000, 0.05, congested, false, Duration::ZERO);
+        // The picture leaves almost nothing spare.
+        b.sampled = Some(Instant::now());
+        b.rates.media = 15_900_000.0;
+        let mut bytes = 0;
+        while let Some(id) = b.reserve_rtx(1200, 2) {
+            b.finish(id, 1200);
+            bytes += 1200;
+        }
+        bytes
+    };
+    // 35% of the budget over the half-second window.
+    assert!((340_000..=350_000).contains(&repaired(false)));
+    assert!(repaired(true) < 340_000);
 }

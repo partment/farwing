@@ -10,6 +10,7 @@ pub struct Delivery {
     pub reordered: u64,
     pub last_feedback: Option<i64>,
     sample: Sample,
+    bursts: Bursts,
     fast: ArrivalWindow,
     limited_at: Option<i64>,
     clean_since: Option<i64>,
@@ -37,6 +38,56 @@ struct Sample {
     send_gap: i64,
     received: u64,
     sent: u64,
+    burst_rate: u32,
+}
+
+// The fastest run of packets the link just carried. A quiet desktop delivers
+// few bytes on any link, and Wi-Fi jitter stretches some runs but not all.
+// A bottleneck stretches every one of them.
+#[derive(Default)]
+struct Bursts {
+    last: Option<(i64, i64)>,
+    bytes: u64,
+    span: i64,
+}
+
+impl Bursts {
+    const BYTES: u64 = 4_800;
+
+    /// 'base' is the transit time of an empty link. A packet belongs to the run
+    /// if it was sent right after the last one, or while the last one was still
+    /// waiting in the link: a full queue passes only a few of each picture.
+    fn observe(&mut self, sent: i64, arrival: i64, bytes: u64, base: Option<i64>) -> u32 {
+        let last = self.last.replace((sent, arrival));
+        let Some((_, at)) = last.filter(|(s, at)| {
+            arrival >= *at
+                && (sent - s < 10_000 || base.is_some_and(|base| at - sent > base + 1_000))
+        }) else {
+            (self.bytes, self.span) = (0, 0);
+            return 0;
+        };
+        self.bytes += bytes;
+        self.span += arrival - at;
+        if self.bytes < Self::BYTES {
+            return 0;
+        }
+        let rate = self.bytes * 8_000_000 / self.span.max(1) as u64;
+        (self.bytes, self.span) = (0, 0);
+        rate.min(u64::from(u32::MAX)) as u32
+    }
+}
+
+/// Link speed shown by a sample sent at 'sent_rate'. The delivery rate is only
+/// a limit if the sample filled the budget; otherwise ask how fast its bursts
+/// arrived. No burst means no evidence.
+fn link_rate(delivered: u32, sent_rate: u64, budget: u32, burst: u32) -> u32 {
+    if sent_rate >= u64::from(budget) / 4 * 3 {
+        delivered
+    } else if burst > 0 {
+        delivered.max(burst)
+    } else {
+        u32::MAX
+    }
 }
 
 // Measure on the receiver's clock, not the interval between feedback messages.
@@ -52,6 +103,9 @@ struct ArrivalWindow {
     queue_us: i64,
     plateau: Option<(i64, i64)>,
     bytes: u64,
+    burst_rate: u32,
+    // The bursts behind the current 'queue_us'.
+    recent_burst: u32,
 }
 
 // A receiver-clock sample. 'start' is on the sender clock so a feedback
@@ -59,13 +113,16 @@ struct ArrivalWindow {
 struct Arrival {
     start: i64,
     rate: u32,
+    sent_rate: u64,
+    burst_rate: u32,
     delay: i64,
     collapse: bool,
     growing: bool,
 }
 
 impl ArrivalWindow {
-    fn observe(&mut self, sent: i64, arrival: i64, bytes: u64) -> Option<Arrival> {
+    fn observe(&mut self, sent: i64, arrival: i64, bytes: u64, burst: u32) -> Option<Arrival> {
+        self.burst_rate = self.burst_rate.max(burst);
         let transit = arrival - sent;
         let Some((start, received)) = self.first else {
             self.first = Some((sent, arrival));
@@ -80,6 +137,8 @@ impl ArrivalWindow {
         }
         let elapsed = sent - start;
         let delivered = std::mem::take(&mut self.bytes);
+        let burst_rate = std::mem::take(&mut self.burst_rate);
+        self.recent_burst = burst_rate;
         let growth = self.previous_min.map_or(0, |min| self.min_transit - min);
         // The clocks need not agree. Subtract a recent lower envelope,
         // and rebase if a new constant propagation delay settles for 500 ms.
@@ -111,6 +170,8 @@ impl ArrivalWindow {
         Some(Arrival {
             start,
             rate,
+            sent_rate: delivered.saturating_mul(8_000_000) / elapsed as u64,
+            burst_rate,
             delay,
             collapse,
             growing,
@@ -182,6 +243,7 @@ impl Delivery {
             self.packed_rate = None;
             self.full_queue = None;
             self.fast = ArrivalWindow::default();
+            self.bursts = Bursts::default();
         }
         self.last_feedback = Some(now);
         // A single delay spike may warrant smoothing a burst of decodes,
@@ -204,8 +266,14 @@ impl Delivery {
         } else {
             self.run = 0;
         }
-        if let Some(a) = arrival.and_then(|at| self.fast.observe(sent, at, bytes)) {
-            self.adjust(a, now, target);
+        if let Some(at) = arrival {
+            let burst = self
+                .bursts
+                .observe(sent, at, bytes, self.fast.base.map(|(_, base)| base));
+            self.sample.burst_rate = self.sample.burst_rate.max(burst);
+            if let Some(a) = self.fast.observe(sent, at, bytes, burst) {
+                self.adjust(a, now, target);
+            }
         }
         let sample = &mut self.sample;
         let elapsed = sent - *sample.first_send.get_or_insert(sent);
@@ -239,6 +307,9 @@ impl Delivery {
         // about link speed. Do not turn an idle rate into a scene-cut limit.
         let near_capacity =
             busy && sample.sent * 8_000_000 >= u64::from(target) * elapsed as u64 / 4 * 3;
+        let sent_rate = sample.sent * 8_000_000 / elapsed.max(1) as u64;
+        let budget = self.rate(target);
+        let link = |burst| link_rate(delivered, sent_rate, budget, burst);
         // Two complete receiver windows are needed to remember a useful
         // probe rate. This is never a grant to the video encoder.
         let measured = if busy
@@ -305,7 +376,13 @@ impl Delivery {
             && missing * 100 >= sample.sent * 15
             && self.fast.queue_us >= 12_000
         {
-            let limit = (delivered / 100 * 92).max(120_000);
+            // The sample may begin before the link slowed down. Use the bursts
+            // that saw this queue, not the fastest one.
+            let burst = match self.fast.recent_burst {
+                0 => sample.burst_rate,
+                rate => rate,
+            };
+            let limit = (link(burst) / 100 * 92).max(120_000);
             if limit < target {
                 self.cap = Some(limit);
                 self.limited_at = Some(now);
@@ -316,10 +393,11 @@ impl Delivery {
             if self.slow >= 2 {
                 // If two long samples confirm overload and a quarter of
                 // the packets are missing, leave drain room just once.
+                let link = link(sample.burst_rate);
                 let limit = if losing && self.limited_at.is_some() && self.slow == 2 {
-                    (self.rate(target) / 8 * 7).min(delivered)
+                    (self.rate(target) / 8 * 7).min(link)
                 } else {
-                    delivered
+                    link
                 }
                 .max(120_000);
                 if limit < target {
@@ -350,7 +428,8 @@ impl Delivery {
         let cap = self.rate(target);
         let next = if window.collapse || (self.limited_at.is_some() && window.growing) {
             // Keep a small margin while the bottleneck queue is growing.
-            (window.rate / 100 * 96).max(120_000).min(cap)
+            let link = link_rate(window.rate, window.sent_rate, cap, window.burst_rate);
+            (link / 100 * 96).max(120_000).min(cap)
         } else if self.limited_at.is_none_or(|at| window.start < at) {
             return;
         } else if window.delay < 12_000 {
@@ -403,6 +482,78 @@ mod tests {
             );
         }
         assert!(d.rate(10_000_000) > 2_000_000);
+    }
+
+    /// A desktop sending 'packets' every 16.6 ms through a queue of 'room'
+    /// bytes. 'link' gives the speed at a time, or None if packets are
+    /// lost. Returns the limit after each packet, with its send time.
+    fn desktop(
+        target: u32,
+        packets: i64,
+        room: i64,
+        end: i64,
+        link: impl Fn(i64) -> Option<i64>,
+    ) -> Vec<(i64, u32)> {
+        let (mut d, mut free, mut now) = (Delivery::default(), 0, 0);
+        let mut limits = Vec::new();
+        for seq in 0..end / 16_600 * packets {
+            let sent = seq / packets * 16_600 + seq % packets * 100;
+            let arrival = link(sent).and_then(|speed| {
+                let start = free.max(sent);
+                ((start - sent) * speed / 8_000_000 <= room).then(|| {
+                    free = start + 1200 * 8_000_000 / speed;
+                    free + 5_000
+                })
+            });
+            now = now.max((arrival.unwrap_or(sent) + 5_000) / 50_000 * 50_000 + 50_000);
+            d.observe(seq, sent, arrival, 1200, now, target);
+            limits.push((sent, d.rate(target)));
+        }
+        limits
+    }
+
+    #[test]
+    fn an_outage_on_a_quiet_desktop_is_not_a_slow_link() {
+        let target = 50_000_000;
+        for packets in [2, 3, 8] {
+            for offset in (0..160_000).step_by(10_000) {
+                for length in [150_000, 300_000, 450_000] {
+                    let start = 1_000_000 + offset;
+                    let limits = desktop(target, packets, 400_000, 3_000_000, |at| {
+                        (!(start..start + length).contains(&at)).then_some(100_000_000)
+                    });
+                    assert!(
+                        limits.iter().all(|(_, rate)| *rate == target),
+                        "packets={packets} offset={offset} length={length}"
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_quiet_desktop_still_finds_a_link_that_really_slowed_down() {
+        let target = 50_000_000;
+        // A shallow queue overflows inside the sample that began on the fast
+        // link, and then passes only a few packets of each picture.
+        for (packets, speed) in [(8, 2_000_000), (3, 1_000_000), (2, 700_000)] {
+            for room in [12_000, 24_000, 200_000] {
+                for offset in (0..160_000).step_by(10_000) {
+                    let drop = 1_000_000 + offset;
+                    let limits = desktop(target, packets, room, 2_000_000, |at| {
+                        Some(if at < drop { 100_000_000 } else { speed })
+                    });
+                    // Sparse pictures need a second long sample.
+                    let wait = if packets == 8 { 280_000 } else { 400_000 };
+                    let settled = limits.iter().find(|(at, _)| *at >= drop + wait);
+                    let rate = i64::from(settled.unwrap().1);
+                    assert!(
+                        (speed / 2..=speed * 3 / 2).contains(&rate),
+                        "packets={packets} room={room} offset={offset} rate={rate}"
+                    );
+                }
+            }
+        }
     }
 
     #[test]
@@ -588,6 +739,8 @@ mod tests {
         let sample = |start, delay| Arrival {
             start,
             rate: 3_000_000,
+            sent_rate: 8_000_000,
+            burst_rate: 0,
             delay,
             collapse: false,
             growing: false,
